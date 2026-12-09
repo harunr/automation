@@ -1,0 +1,28 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth-state.json
+playwright/.auth/
+
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+.next/
+
+# Reports can be regenerated
+seo/reports/*
+security/reports/*
+!seo/reports/.gitkeep
+!security/reports/.gitkeep
+playwright-report/
+test-results/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

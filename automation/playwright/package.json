@@ -1,0 +1,16 @@
+{
+  "name": "automation-playwright-toolkit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright-based SEO and passive security audit scripts for sites you own.",
+  "scripts": {
+    "install:browsers": "playwright install chromium",
+    "seo": "node scripts/seo-audit.mjs",
+    "security": "node scripts/security-check.mjs",
+    "screenshot": "node scripts/screenshot.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}
