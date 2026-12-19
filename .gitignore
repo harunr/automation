@@ -26,3 +26,14 @@ test-results/
 Thumbs.db
 .idea/
 .vscode/
+
+# AI team: private data and secrets stay on the PC
+ai-team/config/.env
+ai-team/inbox/**
+ai-team/outbox/**
+ai-team/logs/**
+ai-team/state/**
+!ai-team/**/.keep
+!ai-team/state/memory/
+!ai-team/state/memory/*.example.md
+!ai-team/state/suppression.example.csv

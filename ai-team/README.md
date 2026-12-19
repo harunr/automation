@@ -1,0 +1,62 @@
+# Webtricker AI team (ai-team/)
+
+One Lead Engineer agent routes work to seven lead agents. Agents **draft**; you approve; you press send.
+Nothing here sends email, posts, comments, applies, pushes or deploys.
+
+Full manual: "Webtricker AI Automation Team: Setup Guide" (Claude Doc).
+
+## What is where
+- `.claude/agents/` (repo root): the 8 agents. `lead-engineer` routes; the 7 leads do the work.
+- `ai-team/RULES.md`: hard rules and the draft format every agent follows.
+- `ai-team/config/agent-settings.json`: what scheduled agent runs may do. Used only by `run-agent.ps1`,
+  so your own Claude Code sessions in this repo are not restricted by it.
+- `ai-team/config/schedule.json`: which agents run in each daily and weekly run.
+- `ai-team/scripts/`: runner, Zoho, Outcomora and Task Scheduler scripts (PowerShell).
+- `ai-team/state/`: shared memory. Real files are git-ignored; only `*.example.*` templates are committed.
+- `ai-team/inbox`, `outbox`, `logs`: created on first run, git-ignored (lead data never goes to GitHub).
+
+## 1. Fill in your private files (20 min)
+Copy each template and fill it in. These copies are git-ignored and stay on your PC.
+```powershell
+cd <this repo>\ai-team\state\memory
+Get-ChildItem *.example.md | ForEach-Object { Copy-Item $_ ($_.Name -replace '\.example','') }
+Copy-Item ..\suppression.example.csv ..\suppression.csv
+Copy-Item ..\..\config\.env.example ..\..\config\.env
+```
+Fill `nda-deny-list.md` first. Then `company-facts.md` (your Upwork record and the jobs phone number),
+`offers.md` (the offer ladder from Outcomora's Automation 90D tab), `case-studies.md`, `targets.md`.
+
+## 2. Zoho key for this PC (15 min)
+The Zoho drafts made from Claude chat use Claude's own Zoho connector. These scripts need their own key.
+1. Zoho API Console, add a **Self Client**.
+2. Generate a code with scopes:
+   `ZohoMail.messages.CREATE,ZohoMail.messages.READ,ZohoMail.accounts.READ,ZohoMail.folders.READ`
+3. Exchange it for a refresh token (shown on the Self Client page). Put client id, secret and refresh
+   token in `ai-team\config\.env`.
+4. `powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-test.ps1`
+   It saves one test draft to yourself and prints your accountId (put it in `ZOHO_ACCOUNT_ID`).
+
+## 3. First agent test (week 1)
+```powershell
+.\ai-team\scripts\zoho-fetch-inbox.ps1
+.\ai-team\scripts\run-agent.ps1 -Agent lead-communication -Task "Triage today's inbox and draft replies."
+```
+Read `ai-team\outbox\reports\<today>-inbox.md` and the drafts in `ai-team\outbox\drafts\<today>\`.
+Edit `.claude\agents\lead-communication.md` until 3 runs in a row need no edits.
+
+## 4. Approval queue
+- Until Outcomora's agent API is deployed: leave `OUTCOMORA_URL` empty. Drafts go to
+  `ai-team\outbox\approvals.csv`. Set Status to `Approved` or `Rejected` in Excel and save.
+  `zoho-make-drafts.ps1` turns Approved emails into Zoho **drafts**. You send from Zoho.
+- After the Outcomora PR is merged and deployed: set `OUTCOMORA_URL` and `AGENT_TOKEN`
+  (the same value as `AGENT_TOKEN` in Outcomora's environment). Approve on the Automation 90D tab.
+
+## 5. Schedule
+`powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1`
+Saturday to Thursday (Friday off): 07:30 morning, 13:00 midday, 19:30 evening, 23:00 night.
+Sunday 09:30 weekly SEO/content/growth, Saturday 18:00 scorecard. Keep the PC awake then.
+Pause one agent: add its name to `ai-team\config\paused.txt` (or press Pause in Outcomora).
+
+## Not tested yet
+These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
+and one manual `run-agent.ps1` first and fix any error before registering the schedule.

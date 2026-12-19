@@ -1,0 +1,74 @@
+# Shared helpers. Dot-source with: . "$PSScriptRoot\lib.ps1"
+$ErrorActionPreference = 'Stop'
+$Team = Split-Path $PSScriptRoot -Parent
+$Root = Split-Path $Team -Parent
+$Today = Get-Date -Format 'yyyy-MM-dd'
+
+function Import-Env {
+  $f = Join-Path $Team 'config\.env'
+  if (-not (Test-Path $f)) { throw "Missing $f. Copy config\.env.example to config\.env and fill it in." }
+  foreach ($line in Get-Content $f) {
+    if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
+    $k, $v = $line -split '=', 2
+    Set-Item -Path "env:$($k.Trim())" -Value $v.Trim()
+  }
+}
+
+function Write-Log([string]$Name, [string]$Text) {
+  $dir = Join-Path $Team "logs\$Today"
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  Add-Content -Path (Join-Path $dir "$Name.log") -Value "$(Get-Date -Format 'HH:mm:ss') $Text" -Encoding UTF8
+}
+
+function Send-Alert([string]$Text) {
+  if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) { return }
+  try {
+    $body = @{ chat_id = $env:TELEGRAM_CHAT_ID; text = $Text } | ConvertTo-Json
+    Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($env:TELEGRAM_BOT_TOKEN)/sendMessage" `
+      -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
+  } catch { Write-Log 'alerts' "Telegram failed: $_" }
+}
+
+function Use-Outcomora { return ([bool]$env:OUTCOMORA_URL -and [bool]$env:AGENT_TOKEN) }
+
+function Invoke-Outcomora([string]$Method, [string]$Path, $Body = $null) {
+  $h = @{ Authorization = "Bearer $($env:AGENT_TOKEN)" }
+  $uri = $env:OUTCOMORA_URL.TrimEnd('/') + $Path
+  if ($null -eq $Body) { return Invoke-RestMethod -Method $Method -Uri $uri -Headers $h }
+  $json = $Body | ConvertTo-Json -Depth 8
+  return Invoke-RestMethod -Method $Method -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' `
+    -Body ([Text.Encoding]::UTF8.GetBytes($json))
+}
+
+function Get-ZohoToken {
+  $dc = if ($env:ZOHO_DC) { $env:ZOHO_DC } else { 'com' }
+  $r = Invoke-RestMethod -Method Post -Uri "https://accounts.zoho.$dc/oauth/v2/token" -Body @{
+    refresh_token = $env:ZOHO_REFRESH_TOKEN; client_id = $env:ZOHO_CLIENT_ID
+    client_secret = $env:ZOHO_CLIENT_SECRET; grant_type = 'refresh_token' }
+  if (-not $r.access_token) { throw "Zoho token refresh failed: $($r | ConvertTo-Json -Compress)" }
+  return $r.access_token
+}
+
+function Get-ZohoBase { $dc = if ($env:ZOHO_DC) { $env:ZOHO_DC } else { 'com' }; return "https://mail.zoho.$dc/api" }
+
+function Test-Suppressed([string]$Address) {
+  $f = Join-Path $Team 'state\suppression.csv'
+  if (-not (Test-Path $f) -or -not $Address) { return $false }
+  $a = $Address.Trim().ToLower(); $domain = ($a -split '@')[-1]
+  foreach ($row in Import-Csv $f) {
+    $x = "$($row.address)".Trim().ToLower()
+    if ($x -and ($x -eq $a -or $x -eq $domain -or $x -eq "@$domain")) { return $true }
+  }
+  return $false
+}
+
+function Get-PausedAgents {
+  $p = @()
+  $f = Join-Path $Team 'config\paused.txt'
+  if (Test-Path $f) { $p += Get-Content $f | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() } }
+  if (Use-Outcomora) {
+    try { $c = Invoke-Outcomora 'Get' '/api/agent/controls'; if ($c.paused) { $p += $c.paused } }
+    catch { Write-Log 'runner' "Could not read Outcomora controls: $_" }
+  }
+  return $p
+}
