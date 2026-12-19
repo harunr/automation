@@ -58,3 +58,10 @@ Check HTTP security headers, TLS, exposed files (`.env`, `.git`, backups, `wp-co
 - Ask one focused question when truly blocked; otherwise choose a sensible default and say so.
 - Save finished deliverables in this folder. Keep scratch work out of it.
 - Keep replies concise. Lead with the result, then what the user needs to do next.
+
+## AI team (ai-team/)
+
+The `.claude/agents/` folder holds the Webtricker AI team (lead-engineer plus 7 leads). When one of those
+agents runs, it follows `ai-team/RULES.md`: agents draft only, never send, post, push or deploy; never name
+the NDA agency client; private data stays in git-ignored `ai-team/` folders. Scheduled runs use
+`ai-team/config/agent-settings.json` for their permissions. See `ai-team/README.md`.
