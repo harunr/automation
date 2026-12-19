@@ -6,8 +6,12 @@ $logDir = Join-Path $Team "logs\$Today"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 Set-Location $Root
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
+# Windows PowerShell 5.1 turns a native command's stderr into errors; with 'Stop' that would abort the run.
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 $out = & claude -p $prompt --agent $Agent --settings (Join-Path $Team "config\agent-settings.json") --permission-mode dontAsk --output-format json 2>&1
 $code = $LASTEXITCODE
+$ErrorActionPreference = $prevPref
 $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
 $out | Out-File -FilePath $file -Encoding utf8
 if ($code -ne 0) {
