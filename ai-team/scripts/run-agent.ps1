@@ -106,12 +106,20 @@ function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [script
   foreach ($n in $EnvRemove) { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }
   foreach ($k in $EnvSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$EnvSet[$k] }
   $proc = [Diagnostics.Process]::Start($psi)
-  if ($StdinText) {
-    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($StdinText)
-    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-  }
-  $proc.StandardInput.Close()
   $log = New-Object System.IO.StreamWriter($LogFile, $false, (New-Object System.Text.UTF8Encoding $false))
+  # If the program quits before it reads its input (a bad setting, a refused start), writing to it fails with
+  # "The pipe has been ended". Note it and keep reading, so the program's own error message shows up.
+  try {
+    if ($StdinText) {
+      $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($StdinText)
+      $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    }
+    $proc.StandardInput.Close()
+  } catch {
+    $log.WriteLine("[runner] the program closed its input early: $($_.Exception.Message)"); $log.Flush()
+    & $OnLine "the program stopped before reading its input" 'err' | Out-Null
+    try { $proc.StandardInput.Dispose() } catch {}
+  }
   $outT = $proc.StandardOutput.ReadLineAsync(); $errT = $proc.StandardError.ReadLineAsync()
   $t0 = Get-Date; $lastAt = Get-Date; $outDone = $false; $errDone = $false; $stop = $null
   while (-not ($outDone -and $errDone)) {
@@ -283,7 +291,12 @@ function Invoke-Gemini {
     return @{ ok = $false; why = 'private task: Gemini runs private work only with a paid key and GEMINI_SEND_PRIVATE_FILES=true' }
   }
   $private = if ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true') { Get-PrivateContext } else {
-    '(Withheld: Mosharaf has not allowed private files on Gemini. Work from the task, the rules and files you can read in the repo. If the task needs private data such as leads or inbox mail, draft nothing for it and say so in your DONE line.)'
+    $pub = @('(Withheld: Mosharaf has not allowed private files on Gemini. Only the public files below are included. If the task needs private data such as leads or inbox mail, draft nothing for it and say so in your DONE line.)')
+    foreach ($n in 'brand-voice.md', 'company-facts.md') {
+      $p = Join-Path $Team "state\memory\$n"
+      if (Test-Path $p) { $pub += "=== FILE: ai-team\state\memory\$n ===`n$(Get-Content $p -Raw -Encoding UTF8)" }
+    }
+    $pub -join "`n`n"
   }
   $context = @"
 You are running as the Webtricker AI team agent "$Agent". Your instructions are below, then the team rules,
@@ -312,10 +325,11 @@ $private
   $cli = Resolve-Cli 'gemini' @('node_modules\@google\gemini-cli\bundle\gemini.js')
   Say 'PHASE: gemini running'
   $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-gemini.json"
-  $acc = @{ text = ''; status = $null; shown = 0 }
+  $acc = @{ text = ''; status = $null; shown = 0; lastErr = '' }
   $on = {
     param($line, $stream)
     if ($stream -eq 'err') {
+      if ($line.Trim() -and $line -notmatch '^\s+at ' -and $line -notmatch '(?i)256-color|is deprecated') { $acc.lastErr = $line }
       Say "  $line"
       if ($line -match '(?i)quota|rate.?limit|resource.?exhausted|\b429\b') { return 'Gemini limit reached' }
       return $null
@@ -326,19 +340,27 @@ $private
       if ($acc.text.Length -ge $acc.shown + 1500) { $acc.shown = $acc.text.Length; Say "  Gemini is writing ($($acc.text.Length) characters so far)" }
     } elseif ($ev.type -eq 'tool_use') { Say "  tool: $($ev.tool_name)" }
     elseif ($ev.type -eq 'error') { Say "  Gemini error: $(Get-Short ("$($ev.message) $($ev.error)") 300)"; if ("$($ev.message) $($ev.error)" -match '(?i)quota|exhausted|429') { return 'Gemini limit reached' } }
-    elseif ($ev.type -eq 'result') { $acc.status = $ev.status }
+    elseif ($ev.type -eq 'result') { $acc.status = $ev.status; if ($ev.error.message) { $acc.lastErr = "$($ev.error.message)"; Say "  Gemini error: $(Get-Short $ev.error.message 300)" } }
     return $null
   }
-  # Gemini runs with a locked-down settings file: API-key login, no shell, no file writes, no web fetch, no MCP servers.
+  # Gemini runs with its own home folder (%LOCALAPPDATA%\WebtrickerAI\gemini) holding the locked-down settings:
+  # API-key login, no shell, no file writes, no web fetch, no MCP servers. Gemini CLI skips a system settings
+  # file whose folder other users can write to, so the settings go there as user settings instead.
+  # It runs in an empty folder, so it cannot read the repo or private files; --skip-trust lets the headless
+  # run start there (without it Gemini CLI 0.74 quits at once, which showed up as "The pipe has been ended").
   # The long context goes in on stdin (a command line is limited to 32K characters); -p adds the task.
-  $prevSettings = $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH
-  $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = Join-Path $Team 'config\gemini-settings.json'
+  $gHome = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $HOME }) 'WebtrickerAI\gemini'
+  New-Item -ItemType Directory -Force (Join-Path $gHome '.gemini') | Out-Null
+  Copy-Item (Join-Path $Team 'config\gemini-settings.json') (Join-Path $gHome '.gemini\settings.json') -Force
+  $work = Join-Path ([IO.Path]::GetTempPath()) "webtricker-gemini-$PID"
+  New-Item -ItemType Directory -Force $work | Out-Null
   try {
-    $r = Invoke-Streamed $cli @('-p', $prompt, '--approval-mode', 'default', '--output-format', 'stream-json') $context $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
-  } finally { $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = $prevSettings }
+    $r = Invoke-Streamed $cli @('-p', $prompt, '--skip-trust', '--approval-mode', 'default', '--output-format', 'stream-json') $context $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ GEMINI_CLI_HOME = $gHome; GEMINI_CLI_TRUST_WORKSPACE = 'true' } @('GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GOOGLE_API_KEY') $work
+  } finally { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
   $response = $acc.text
-  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
-  if ($r.code -ne 0 -or -not $response -or $acc.status -eq 'error') { return @{ ok = $false; why = "exit $($r.code), see $file"; log = $file } }
+  $why = if ($acc.lastErr) { Get-Short $acc.lastErr 200 } else { "see $file" }
+  if ($r.stop) { return @{ ok = $false; why = "$($r.stop): $why"; log = $file } }
+  if ($r.code -ne 0 -or -not $response -or $acc.status -eq 'error') { return @{ ok = $false; why = "exit $($r.code), $why"; log = $file } }
   Say 'PHASE: saving drafts'
   $n = Save-GeminiDrafts $response
   $report = Join-Path $Team "outbox\reports\$Today-$Agent-gemini.md"
