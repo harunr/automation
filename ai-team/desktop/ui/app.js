@@ -1,0 +1,427 @@
+// Webtricker AI Team desktop UI. Plain JS, no build step.
+// Everything shown from drafts and logs goes in with textContent, never innerHTML.
+(() => {
+  "use strict";
+  const T = window.__TAURI__;
+  const invoke = T.core.invoke;
+  const listen = T.event.listen;
+  const $ = (id) => document.getElementById(id);
+
+  let info = null;
+  let currentRun = null;
+
+  const QUICK = [
+    ["lead-engineer", "Plan today's work and tell me what each lead should draft."],
+    ["lead-collections", "Draft today's cold email and follow-up steps."],
+    ["lead-communication", "Triage today's inbox and chats and draft replies."],
+    ["lead-growth", "Draft job applications for today's job list."],
+    ["lead-marketing", "Draft tomorrow's LinkedIn post from this week's content calendar."],
+    ["lead-seo", "Write this week's SEO report for webtricker.com."],
+  ];
+
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) e.append(k);
+    return e;
+  }
+
+  function out(line, cls) {
+    const o = $("output");
+    o.append(el("span", { class: cls || "", text: line + "\n" }));
+    o.scrollTop = o.scrollHeight;
+  }
+
+  function banner(text) {
+    const b = $("banner");
+    b.hidden = !text;
+    b.textContent = text || "";
+  }
+
+  // ---------- live run status ----------
+  let runStart = 0, lastLineAt = 0, statTimer = null;
+  function fmt(sec) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ":" + String(s).padStart(2, "0"); }
+  function phase(text, kind) {
+    $("run-phase").textContent = text;
+    $("run-dot").className = "dot" + (kind ? " " + kind : "");
+  }
+  function startStatus() {
+    runStart = lastLineAt = Date.now();
+    $("runstat").hidden = false; phase("Starting"); $("run-auth").textContent = ""; $("run-privacy").textContent = "";
+    clearInterval(statTimer);
+    statTimer = setInterval(() => {
+      const now = Date.now();
+      $("run-time").textContent = fmt((now - runStart) / 1000);
+      const quiet = Math.floor((now - lastLineAt) / 1000);
+      $("run-quiet").textContent = quiet >= 15 ? `no output for ${quiet}s` : "";
+      $("run-dot").classList.toggle("warn", quiet >= 60);
+    }, 1000);
+  }
+  function stopStatus(text, kind) { clearInterval(statTimer); phase(text, kind); $("run-quiet").textContent = ""; }
+  const PHASES = { "claude running": "Claude is working", "gemini running": "Gemini is working", "omniroute running": "OmniRoute is working (free LLM)", "saving drafts": "Saving drafts" };
+  function onPhase(p) {
+    if (p.startsWith("falling back to")) phase("Did not finish there. Falling back to " + p.slice(16), "warn");
+    else if (p.startsWith("done on")) phase("Done on " + p.slice(8), "ok");
+    else if (p === "failed") phase("Failed on every engine", "bad");
+    else phase(PHASES[p] || p);
+  }
+
+  function setRunning(id, label) {
+    currentRun = id;
+    $("stop").disabled = id == null;
+    for (const b of document.querySelectorAll("[data-runs]")) b.disabled = id != null;
+    $("run-label").textContent = label ? "· " + label : "";
+  }
+
+  async function call(cmd, args) {
+    try {
+      return await invoke(cmd, args);
+    } catch (e) {
+      out("Error: " + e, "err");
+      banner(String(e));
+      throw e;
+    }
+  }
+
+  // ---------- tabs ----------
+  for (const t of document.querySelectorAll(".tab")) {
+    t.addEventListener("click", () => {
+      for (const x of document.querySelectorAll(".tab")) {
+        x.classList.toggle("active", x === t);
+        x.setAttribute("aria-selected", x === t ? "true" : "false");
+      }
+      for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + t.dataset.view;
+      if (t.dataset.view === "today") loadToday();
+      if (t.dataset.view === "drafts") loadDrafts();
+      if (t.dataset.view === "logs") loadLogs();
+    });
+  }
+
+  // ---------- info ----------
+  async function loadInfo() {
+    info = await call("get_info");
+    $("today").textContent = info.today;
+    $("root").value = info.root;
+    $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
+    $("approvals").value = info.engines.approvals;
+    $("gemini-auth").value = info.engines.gemini_auth;
+    $("mode-text").textContent = info.outcomora_mode
+      ? "Outcomora mode: you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
+      : (info.env_found
+        ? "Local mode: approvals go to ai-team\\outbox\\approvals.csv, which zoho-make-drafts.ps1 reads."
+        : "Local mode. ai-team\\config\\.env is missing, so the scripts will stop until you create it (README step 1).");
+    if (!info.root_ok) banner("Pick your automation folder in Settings first.");
+    else if (!info.env_found) banner("ai-team\\config\\.env is missing. Copy config\\.env.example to config\\.env (README step 1).");
+    else banner("");
+
+    const agentSel = $("agent");
+    const prev = agentSel.value;
+    agentSel.replaceChildren(...info.agents.map((a) => el("option", { value: a, text: a })));
+    if (info.agents.includes(prev)) agentSel.value = prev;
+    else if (info.agents.includes("lead-engineer")) agentSel.value = "lead-engineer";
+
+    $("plan").replaceChildren(...info.plans.map((p) => el("option", { value: p, text: p.replace("_", " ") })));
+
+    $("scripts").replaceChildren(...info.scripts.map((s) =>
+      el("button", { title: s.label, "data-runs": "1", text: s.name, onclick: () => runScript(s.name, s.label) })));
+
+    $("quick").replaceChildren(...QUICK.filter(([a]) => info.agents.includes(a)).map(([a, t]) =>
+      el("button", { text: a.replace("lead-", "") + ": " + t.slice(0, 38) + (t.length > 38 ? "…" : ""), title: t,
+        onclick: () => { $("agent").value = a; $("task").value = t; $("task").focus(); } })));
+
+    $("primary-engine").value = info.engines.primary;
+    $("idle-sec").value = info.engines.idle_seconds;
+    $("max-min").value = info.engines.max_minutes;
+    $("fallback").checked = info.engines.fallback;
+    $("engines-status").textContent = engineText(info.engines) +
+      (info.gemini_key ? "" : " Gemini is off until GEMINI_API_KEY is set in ai-team\\config\\.env.");
+    renderAgents();
+    setRunning(info.running ?? null, info.running ? "a run is still going" : "");
+  }
+
+  function engineText(e) {
+    const other = e.primary === "claude" ? "Gemini" : "Claude";
+    const first = e.primary === "claude" ? "Claude" : "Gemini";
+    return e.fallback ? `${first} runs first; ${other} takes over if it fails.` : `${first} only; no fallback.`;
+  }
+
+  function renderAgents() {
+    $("agents").replaceChildren(...info.agents.map((a) => {
+      const paused = info.paused.includes(a);
+      return el("span", { class: "agent-chip" + (paused ? " paused" : "") },
+        a.replace("lead-", ""),
+        el("button", { text: paused ? "Resume" : "Pause", title: paused ? "Remove from paused.txt" : "Add to paused.txt (skipped in scheduled runs)",
+          onclick: async () => { info.paused = await call("set_paused", { agent: a, paused: !paused }); renderAgents(); } }));
+    }));
+  }
+
+  // ---------- runs ----------
+  async function runAgent() {
+    const agent = $("agent").value;
+    const task = $("task").value.trim();
+    if (!task) { $("task").focus(); return; }
+    const engine = $("engine").value;
+    const id = await call("run_agent", { agent, task, engine });
+    $("output").replaceChildren();
+    out(`> ${agent}: ${task}`, "sys");
+    setRunning(id, agent);
+    startStatus();
+  }
+  async function runPlan() {
+    const plan = $("plan").value;
+    if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
+    const id = await call("run_plan", { plan });
+    $("output").replaceChildren();
+    out(`> plan ${plan}`, "sys");
+    setRunning(id, "plan " + plan);
+    startStatus();
+  }
+  async function runScript(name, label) {
+    const id = await call("run_script", { name });
+    $("output").replaceChildren();
+    out(`> ${name}.ps1 (${label})`, "sys");
+    setRunning(id, name);
+    startStatus(); phase("Running " + name);
+  }
+
+  $("run-agent").dataset.runs = "1";
+  $("run-plan").dataset.runs = "1";
+  $("make-zoho").dataset.runs = "1";
+  $("run-agent").addEventListener("click", runAgent);
+  $("run-plan").addEventListener("click", runPlan);
+  $("task").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) runAgent(); });
+  $("stop").addEventListener("click", async () => { await call("stop_run"); out("Stopped by you.", "err"); setRunning(null); stopStatus("Stopped", "bad"); });
+  $("clear-output").addEventListener("click", () => $("output").replaceChildren());
+
+  listen("run-line", (e) => {
+    if (e.payload.id !== currentRun) return;
+    lastLineAt = Date.now();
+    const line = e.payload.line;
+    if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    if (line.startsWith("PRIVACY: ")) { const pv = line.slice(9).trim(); $("run-privacy").textContent = pv === "public" ? "Public task" : "Private task"; return; }
+    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.startsWith("AUTH: Gemini") ? "Gemini: Pro login" : (line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"); $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
+    out(line, e.payload.stream === "err" ? "err" : "");
+  });
+  listen("run-done", async (e) => {
+    const p = e.payload;
+    if (p.id !== currentRun) return;
+    const ok = p.code === 0;
+    if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
+    else clearInterval(statTimer);
+    if (p.agent_log && !ok) {
+      try {
+        const text = await invoke("read_log", { date: info.today, name: p.agent_log });
+        out("\n--- last lines of " + p.agent_log + " ---", "sys");
+        out(text.trim().split(/\r?\n/).slice(-30).join("\n"));
+      } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
+    }
+    out(p.code === 0 ? "\nDone." : `\nFinished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    setRunning(null);
+    loadToday();
+    if (!$("view-drafts").hidden) loadDrafts();
+  });
+
+  // run-agent.ps1 saves `claude --output-format json`; show the result text if we can find it.
+  function prettyAgentLog(text) {
+    // Stream logs (one JSON event per line): Claude's final "result", or Gemini's message pieces joined.
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().startsWith("{"));
+    if (lines.length > 1) {
+      let result = null, gem = "";
+      for (const l of lines) {
+        try {
+          const ev = JSON.parse(l);
+          if (ev.type === "result" && typeof ev.result === "string") result = ev.result;
+          if (ev.type === "message" && ev.role === "assistant" && ev.content) gem += ev.content;
+        } catch (_) { /* skip */ }
+      }
+      if (result) return result;
+      if (gem) return gem;
+    }
+    try {
+      const j = JSON.parse(text);
+      if (j && typeof j.result === "string") return j.result;
+      if (j && typeof j.response === "string") return j.response; // Gemini CLI
+    } catch (_) { /* not plain JSON: PowerShell may have added lines */ }
+    const m = text.match(/"result"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch (_) { /* fall through */ } }
+    return text;
+  }
+
+  // ---------- drafts ----------
+  async function loadDrafts() {
+    const days = Number($("draft-days").value);
+    const filter = $("draft-filter").value;
+    const all = await call("list_drafts", { days });
+    updateCount(all);
+    const list = filter === "all" ? all : all.filter((d) => d.status === filter);
+    const box = $("drafts");
+    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
+    box.replaceChildren(...list.map(renderDraft));
+  }
+
+  function updateCount(all) {
+    $("pending-count").textContent = String(all.filter((d) => d.status === "Pending").length);
+  }
+  async function refreshPendingCount() {
+    try { updateCount(await invoke("list_drafts", { days: 7 })); } catch (_) { /* ignore */ }
+  }
+
+  function renderDraft(d) {
+    const meta = el("div", { class: "meta" },
+      el("span", { class: "status " + d.status, text: d.status }),
+      el("span", { text: d.date }), el("span", { text: d.agent }), el("span", { text: d.kind + (d.channel ? " · " + d.channel : "") }),
+      d.to ? el("span", { text: "To: " + (d.to_name ? d.to_name + " <" + d.to + ">" : d.to) }) : null,
+      d.send_after ? el("span", { text: "Send after: " + d.send_after }) : null,
+      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f })));
+    const card = el("article", { class: "draft" }, meta);
+    if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
+    if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
+    if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
+    card.append(el("div", { class: "body", text: d.body }));
+    const can = !info.outcomora_mode && d.status !== "InZoho";
+    const actions = el("div", { class: "row" },
+      el("button", { class: "ok", text: "Approve", onclick: () => mark(d, "Approved") }),
+      el("button", { class: "bad", text: "Reject", onclick: () => mark(d, "Rejected") }),
+      d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
+      el("span", { class: "muted small", text: d.file }));
+    if (!can) {
+      for (const b of actions.querySelectorAll("button")) b.disabled = true;
+      actions.append(el("span", { class: "muted small", text: info.outcomora_mode
+        ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
+        : "Already in Zoho Drafts." }));
+    }
+    card.append(actions);
+    return card;
+  }
+
+  async function mark(d, status) {
+    await call("set_draft_status", { date: d.date, file: d.file, status });
+    if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder")) scheduleAutoZoho();
+    loadDrafts();
+  }
+
+  // ---------- automation: Zoho drafts after approving ----------
+  const AUTO_KEY = "autoZohoDrafts";
+  let autoTimer = null;
+  function autoZohoOn() { return localStorage.getItem(AUTO_KEY) !== "off"; }
+  $("auto-zoho").checked = autoZohoOn();
+  $("auto-zoho").addEventListener("change", (e) => localStorage.setItem(AUTO_KEY, e.target.checked ? "on" : "off"));
+  function scheduleAutoZoho() {
+    if (!autoZohoOn() || info.outcomora_mode) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(function tryRun() {
+      if (currentRun != null) { autoTimer = setTimeout(tryRun, 30000); return; }
+      runScript("zoho-make-drafts", "approved emails become Zoho drafts (automatic)").catch(() => {});
+    }, 60000);
+  }
+
+  // ---------- today ----------
+  async function loadToday() {
+    let o;
+    try { o = await invoke("overview"); } catch (e) { banner(String(e)); return; }
+    $("st-pending").textContent = String(o.pending);
+    $("st-old").textContent = o.waiting_24h ? String(o.waiting_24h) : "0";
+    $("st-approved").textContent = String(o.approved_not_in_zoho);
+    $("pending-count").textContent = String(o.pending);
+    $("runner-tail").textContent = o.runner_tail.length ? o.runner_tail.join("\n") : "No runs yet today.";
+    $("checks").replaceChildren(...o.checks.map((c) => el("li", { class: c.ok ? "ok" : "no", text: c.name + ": " + c.note })));
+    if (o.waiting_24h > 0 && info.root_ok && info.env_found) {
+      banner(`${o.waiting_24h} draft(s) have waited over 24 hours. Open Drafts to approve or reject them.`);
+    }
+    try {
+      const decs = await invoke("list_decisions");
+      $("declist").replaceChildren(...decs.map((d) => el("li", { text: d })));
+    } catch (_) { /* ignore */ }
+  }
+
+  $("agy-login").addEventListener("click", async () => {
+    await call("open_agy_login");
+    alert("A PowerShell window opened with agy login. Sign in with the Google account that has Gemini Pro.");
+  });
+  $("claude-login").addEventListener("click", async () => {
+    await call("open_claude_login");
+    $("dec-status").textContent = "";
+    alert("A PowerShell window opened. Type /login there, sign in with your claude.ai account, then type /exit.");
+  });
+  $("go-drafts").addEventListener("click", () => document.querySelector('.tab[data-view="drafts"]').click());
+  $("approve-safe").addEventListener("click", async () => {
+    const all = await call("list_drafts", { days: 30 });
+    const safe = all.filter((d) => d.status === "Pending" && !d.error && d.risk_flags.length === 0);
+    if (!safe.length) { alert("No pending drafts without risk flags."); return; }
+    if (!confirm(`Approve ${safe.length} draft(s) that have no risk flags? Emails then become Zoho drafts. Nothing is sent: you still press Send in Zoho.`)) return;
+    let emails = 0;
+    for (const d of safe) {
+      await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" });
+      if (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder") emails++;
+    }
+    if (emails) scheduleAutoZoho();
+    loadToday();
+  });
+  $("dec-save").addEventListener("click", async () => {
+    const decision = $("dec-text").value.trim();
+    if (!decision) { $("dec-text").focus(); return; }
+    const line = await call("save_decision", { decision, why: $("dec-why").value });
+    $("dec-text").value = ""; $("dec-why").value = "";
+    $("dec-status").textContent = "Saved: " + line;
+    loadToday();
+  });
+
+  // Keep the numbers fresh without any clicks.
+  setInterval(() => { if (!$("view-today").hidden) loadToday(); else refreshPendingCount(); }, 60000);
+  window.addEventListener("focus", () => { if (!$("view-today").hidden) loadToday(); });
+
+  $("refresh-drafts").addEventListener("click", loadDrafts);
+  $("draft-filter").addEventListener("change", loadDrafts);
+  $("draft-days").addEventListener("change", loadDrafts);
+  $("make-zoho").addEventListener("click", async () => {
+    if (!confirm("Turn approved emails into Zoho drafts now? Nothing is sent. You still open Zoho, check each one and press Send.")) return;
+    document.querySelector('.tab[data-view="command"]').click();
+    runScript("zoho-make-drafts", "approved emails become Zoho drafts");
+  });
+
+  // ---------- logs ----------
+  async function loadLogs() {
+    if (!$("log-date").value) $("log-date").value = info.today;
+    const date = $("log-date").value;
+    const files = await call("list_logs", { date });
+    const ul = $("loglist");
+    if (!files.length) { ul.replaceChildren(el("li", { class: "empty", text: "No logs for this day." })); return; }
+    ul.replaceChildren(...files.map((f) => el("li", {}, el("button", { text: f.name, title: f.size + " bytes",
+      onclick: async (ev) => {
+        for (const b of ul.querySelectorAll("button")) b.classList.toggle("active", b === ev.currentTarget);
+        $("log-name").textContent = f.name;
+        const text = await call("read_log", { date, name: f.name });
+        $("log-text").textContent = f.name.endsWith(".json") ? prettyAgentLog(text) : text;
+      } }))));
+  }
+  $("refresh-logs").addEventListener("click", loadLogs);
+  $("log-date").addEventListener("change", loadLogs);
+
+  // ---------- settings ----------
+  $("save-gemini-auth").addEventListener("click", async () => {
+    info.engines = await call("set_engines", { primary: info.engines.primary, fallback: info.engines.fallback, geminiAuth: $("gemini-auth").value });
+    await loadInfo();
+  });
+  $("save-approvals").addEventListener("click", async () => {
+    info.engines = await call("set_engines", { primary: info.engines.primary, fallback: info.engines.fallback, approvals: $("approvals").value });
+    await loadInfo();
+  });
+  $("save-engines").addEventListener("click", async () => {
+    info.engines = await call("set_engines", {
+      primary: $("primary-engine").value, fallback: $("fallback").checked,
+      idleSeconds: Number($("idle-sec").value) || null, maxMinutes: Number($("max-min").value) || null,
+    });
+    $("engines-status").textContent = "Saved. " + engineText(info.engines);
+  });
+  $("save-root").addEventListener("click", async () => {
+    await call("set_root", { path: $("root").value });
+    await loadInfo();
+  });
+
+  loadInfo().then(loadToday).catch(() => {});
+})();

@@ -1,51 +1,113 @@
 {
   "morning": {
-    "before": ["zoho-fetch-inbox.ps1"],
-    "agents": [
-      { "agent": "lead-communication", "task": "Triage today's inbox and chats and draft replies." },
-      { "agent": "lead-collections",   "task": "Draft today's cold email and follow-up steps." },
-      { "agent": "lead-marketing",     "task": "Draft tomorrow's posts from this week's content calendar." },
-      { "agent": "lead-engineer",      "task": "Review today's drafts and write the morning summary." }
+    "before": [
+      "zoho-fetch-inbox.ps1",
+      "zoho-sync-outreach.ps1"
     ],
-    "after": ["push-drafts.ps1", "zoho-make-drafts.ps1"]
+    "agents": [
+      {
+        "agent": "lead-communication",
+        "task": "Triage today's inbox and chats and draft replies."
+      },
+      {
+        "agent": "lead-collections",
+        "task": "Draft today's cold email and follow-up steps."
+      },
+      {
+        "agent": "lead-marketing",
+        "task": "Draft tomorrow's posts from this week's content calendar."
+      },
+      {
+        "agent": "lead-engineer",
+        "task": "Review today's drafts and write the morning summary."
+      }
+    ],
+    "after": [
+      "push-drafts.ps1",
+      "zoho-make-drafts.ps1",
+      "push-tracker.ps1"
+    ]
   },
   "midday": {
-    "before": ["zoho-fetch-inbox.ps1"],
-    "agents": [
-      { "agent": "lead-communication", "task": "Triage new mail since the morning run and draft replies." },
-      { "agent": "lead-engineer",      "task": "Review new drafts since the morning run." }
+    "before": [
+      "zoho-fetch-inbox.ps1"
     ],
-    "after": ["push-drafts.ps1", "zoho-make-drafts.ps1"]
+    "agents": [
+      {
+        "agent": "lead-communication",
+        "task": "Triage new mail since the morning run and draft replies."
+      },
+      {
+        "agent": "lead-engineer",
+        "task": "Review new drafts since the morning run."
+      }
+    ],
+    "after": [
+      "push-drafts.ps1",
+      "zoho-make-drafts.ps1"
+    ]
   },
   "evening": {
     "before": [],
     "agents": [
-      { "agent": "lead-growth",   "task": "Draft job applications for today's job list." },
-      { "agent": "lead-engineer", "task": "Review the job application drafts." }
+      {
+        "agent": "lead-growth",
+        "task": "Draft job applications for today's job list."
+      },
+      {
+        "agent": "lead-engineer",
+        "task": "Review the job application drafts."
+      }
     ],
-    "after": ["push-drafts.ps1"]
+    "after": [
+      "push-drafts.ps1"
+    ]
   },
   "night": {
-    "before": [],
-    "agents": [
-      { "agent": "lead-data-ads", "task": "Log today's KPIs." },
-      { "agent": "lead-engineer", "task": "Write today's five-line day summary." }
+    "before": [
+      "zoho-sync-outreach.ps1"
     ],
-    "after": ["push-metrics.ps1", "zoho-make-drafts.ps1"]
+    "agents": [
+      {
+        "agent": "lead-data-ads",
+        "task": "Log today's KPIs."
+      },
+      {
+        "agent": "lead-engineer",
+        "task": "Write today's five-line day summary."
+      }
+    ],
+    "after": [
+      "push-metrics.ps1",
+      "zoho-make-drafts.ps1",
+      "push-tracker.ps1"
+    ]
   },
   "weekly_sunday": {
     "before": [],
     "agents": [
-      { "agent": "lead-seo",       "task": "Write this week's SEO reports for webtricker.com, markupmarvel.com and outcomora.com." },
-      { "agent": "lead-marketing", "task": "Write this week's content calendar." },
-      { "agent": "lead-growth",    "task": "Write this week's growth memo." }
+      {
+        "agent": "lead-seo",
+        "task": "Write this week's SEO reports for webtricker.com, markupmarvel.com and outcomora.com."
+      },
+      {
+        "agent": "lead-marketing",
+        "task": "Write this week's content calendar."
+      },
+      {
+        "agent": "lead-growth",
+        "task": "Write this week's growth memo."
+      }
     ],
     "after": []
   },
   "weekly_saturday": {
     "before": [],
     "agents": [
-      { "agent": "lead-data-ads", "task": "Write this week's outreach scorecard." }
+      {
+        "agent": "lead-data-ads",
+        "task": "Write this week's outreach scorecard."
+      }
     ],
     "after": []
   }

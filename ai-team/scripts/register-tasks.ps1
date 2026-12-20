@@ -9,4 +9,11 @@ schtasks /Create /F /TN "WebtrickerAI\Evening"   /SC WEEKLY /D $days /ST 19:30 /
 schtasks /Create /F /TN "WebtrickerAI\Night"     /SC WEEKLY /D $days /ST 23:00 /TR "$ps night"
 schtasks /Create /F /TN "WebtrickerAI\SundaySEO" /SC WEEKLY /D SUN /ST 09:30 /TR "$ps weekly_sunday"
 schtasks /Create /F /TN "WebtrickerAI\Scorecard" /SC WEEKLY /D SAT /ST 18:00 /TR "$ps weekly_saturday"
+# Laptop-friendly: run on battery, and catch up a run that was missed while the PC was off or asleep.
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+  -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
+foreach ($n in 'Morning', 'Midday', 'Evening', 'Night', 'SundaySEO', 'Scorecard') {
+  try { Set-ScheduledTask -TaskPath '\WebtrickerAI\' -TaskName $n -Settings $settings | Out-Null }
+  catch { Write-Host "Could not set catch-up settings on $n : $_" }
+}
 Write-Host "Done. Open Task Scheduler > WebtrickerAI to check. To stop everything, disable those tasks."

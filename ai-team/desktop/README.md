@@ -1,0 +1,99 @@
+# Webtricker AI Team desktop app (ai-team/desktop)
+
+A small Windows app (Tauri 2) for commanding the AI team from your PC. It runs the same
+`ai-team\scripts\*.ps1` files you already have, on your machine only.
+
+**It drafts and queues. It never sends.** There is no button or command that sends email, posts,
+comments, connects, applies, pays, pushes or deploys. You still send from Zoho yourself.
+
+## What it does
+- **Today (opens first):** drafts waiting for you, ones waiting over 24 hours (a yellow note reminds you),
+  approved emails not yet in Zoho, today's run log, setup checks (.env, Zoho key, Gemini, Telegram, private
+  files), **Approve all without risk flags** (one press, with a confirm), and **Record a decision**: writes
+  `- yyyy-MM-dd: decision. Why: why.` to `state\memory\decisions.md`; every agent follows it from the next run.
+  The numbers refresh every minute by themselves.
+- **Auto Zoho drafts:** about a minute after you approve emails, the app runs `zoho-make-drafts` by itself
+  (Settings > Automation to turn off). That only saves Zoho drafts; you still press Send.
+- **Command:** pick an agent (`.claude\agents\*.md`), type a task, press Run agent (Ctrl+Enter).
+  It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
+  `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
+  The agent's answer shows in the Output panel when the run ends.
+- **Live status:** while a run is going, the Output panel shows what the agent is doing as it happens
+  (its messages, the files it reads, the tools it uses), a timer, the phase (Claude working, falling back to
+  Gemini, saving drafts, done or failed) and "no output for N s". **Stop** ends the whole run, Claude or
+  Gemini included. A run that prints nothing for 120 seconds, hits a Claude usage limit or runs over
+  20 minutes counts as failed, so Auto mode moves to the other engine. Change both numbers in Settings.
+- **Private vs public work:** `ai-team\config\agent-privacy.json` marks agents public (lead-marketing,
+  lead-seo) or private (all others; unknown = private). A public agent's task that mentions leads, inbox, clients,
+  invoices or an email address becomes private. Private work runs only on Claude (claude.ai login) and Gemini,
+  and on Gemini only with `GEMINI_SEND_PRIVATE_FILES=true`. Public work goes to **OmniRoute first** (your
+  free-LLM router; set `OMNIROUTE_BASE_URL`, `OMNIROUTE_TOKEN`, `OMNIROUTE_MODEL`, `OMNIROUTE_API` in
+  `config\.env`), then Claude, then Gemini. OmniRoute gets only the agent instructions, `RULES.md`,
+  `brand-voice.md` and `company-facts.md`, no tools. The status bar shows Public or Private task and the engine.
+- **Claude login:** AI team runs use only your claude.ai login, through their own Claude folder
+  (`%LOCALAPPDATA%\WebtrickerAI\claude`), never the gateway in your personal Claude settings. Log in once
+  with the Today screen's **Log in Claude for the AI team** button. The status bar shows "Claude: claude.ai login".
+- **Engines (Claude first, Gemini as fallback):** if a Claude Code run fails (usage limit or error),
+  `run-agent.ps1` runs the same task on Gemini CLI (`gemini -p`) and the Output panel shows which engine
+  ran. Settings > AI engine picks which runs first and whether to fall back; it writes
+  `ai-team\config\engines.json` (git-ignored). Scheduled runs use the same setting. The Engine box above
+  the task lets you force one engine for a single run (handy for testing Gemini).
+  On Gemini, the agent gets its `.claude\agents\<agent>.md` instructions and `RULES.md` in the prompt
+  (plus your memory files and recent inbox only if `GEMINI_SEND_PRIVATE_FILES=true`), and runs with `config\gemini-settings.json`: no shell, no
+  file writes, no web fetch, no MCP servers. It returns drafts as json blocks; the runner saves them to
+  `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
+- **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
+  `zoho-fetch-inbox`, `zoho-sync-outreach` (logs mail you sent into `outreach.md`, reads only), `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
+  `zoho-test`, `push-metrics`, `push-tracker` (new rows to your Google Sheets tracker). Only these; there is no free-form shell.
+- **Pause / Resume** an agent (edits `ai-team\config\paused.txt`).
+- **Drafts:** every JSON draft in `ai-team\outbox\drafts\<date>\`. Approve / Reject / Back to pending
+  writes the Status column of `ai-team\outbox\approvals.csv`, the same file `push-drafts.ps1` and
+  `zoho-make-drafts.ps1` use. After approving, press **Make Zoho drafts from approved**, then open
+  Zoho, check each draft and its date, and press Send yourself.
+  If `OUTCOMORA_URL` is filled in `ai-team\config\.env`, you approve on Outcomora's Automation 90D tab
+  instead and this app only lists the drafts.
+- **Logs:** everything in `ai-team\logs\<date>\`.
+- **Settings:** the automation folder (default `D:\automation`).
+
+It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It never shows or copies secrets.
+
+## Build and run on Windows (first time, about 20 minutes)
+1. Install the Tauri prerequisites once:
+   - Microsoft C++ Build Tools: "Desktop development with C++".
+   - Rust: https://rustup.rs (default options).
+   - Node.js LTS (you probably have it).
+   - WebView2 is already on Windows 11.
+2. Get this branch and start the app in dev mode:
+   ```powershell
+   cd D:\automation
+   git fetch origin
+   git checkout claude/ai-team-desktop   # after merge: git checkout main; git pull
+   cd ai-team\desktop
+   npm install
+   npm run dev
+   ```
+   The first build compiles Rust and takes a few minutes. Later starts are fast.
+3. Build an installer you can pin to the taskbar:
+   ```powershell
+   npm run build
+   ```
+   The installer is in `ai-team\desktop\src-tauri\target\release\bundle\nsis\`. Install it, then open
+   Settings in the app and check the folder is `D:\automation`.
+
+For the Gemini fallback, once: `npm install -g @google/gemini-cli`, then put a Google AI Studio key in
+`ai-team\config\.env` as `GEMINI_API_KEY`. With no key the fallback stays off. ("Sign in with Google"
+no longer works for Gemini CLI on a personal Gemini Pro account; Google points those users to Antigravity,
+which has no command-line mode.) Private files (memory, leads, inbox) go to Gemini only with
+`GEMINI_SEND_PRIVATE_FILES=true`; keep it `false` on a free key, because Google may use free-tier prompts.
+
+The app needs README steps 1 and 2 done first (private files, `config\.env`, Zoho key). Without
+`config\.env` every script stops at `Import-Env`, and the app shows a yellow note saying so.
+
+## Files
+- `ui/`: the window (plain HTML, CSS, JS; no build step).
+- `src-tauri/src/lib.rs`: the commands the window may call (allowlisted scripts, drafts, logs).
+- `src-tauri/capabilities/default.json`: Tauri permissions (core events only).
+
+## Not tested yet
+Built and unit-tested on Linux (Rust tests for path checks, `.env` check and the approvals.csv format).
+Not yet run on Windows. If `npm run dev` or a button fails, send the error text.

@@ -1,0 +1,1161 @@
+//! Webtricker AI Team desktop app (local only).
+//!
+//! What this app can do:
+//! - run one of the existing ai-team PowerShell scripts (fixed allowlist) or one agent with a task,
+//! - list agent drafts in ai-team\outbox\drafts and mark them Approved / Rejected / Pending in
+//!   ai-team\outbox\approvals.csv (the same file push-drafts.ps1 and zoho-make-drafts.ps1 use),
+//! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
+//! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI).
+//!
+//! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
+//! command for any of that, no free-form shell, and it never reads secret values from config\.env
+//! (it only checks whether OUTCOMORA_URL, AGENT_TOKEN and GEMINI_API_KEY are filled in).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Scripts the app may run, with the fixed arguments each one accepts.
+/// None of these send anything: zoho-make-drafts.ps1 only saves Zoho drafts (mode 'draft'), and
+/// zoho-sync-outreach.ps1 only reads the Sent folder and writes the local outreach log.
+const SCRIPTS: &[(&str, &str)] = &[
+    ("zoho-fetch-inbox", "Fetch new Zoho mail into ai-team\\inbox"),
+    ("zoho-sync-outreach", "Log mail you sent from Zoho into outreach.md (reads Sent only)"),
+    ("push-drafts", "Queue today's drafts for approval (Outcomora or approvals.csv)"),
+    ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
+    ("zoho-test", "Zoho key test: saves one test draft to yourself"),
+    ("push-metrics", "Push today's KPIs to Outcomora"),
+    ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
+];
+const PLANS: &[&str] = &["morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday"];
+const STATUSES: &[&str] = &["Pending", "Approved", "Rejected"];
+const CSV_HEADERS: &[&str] = &[
+    "Id", "Date", "Agent", "Kind", "Channel", "To", "Subject", "Body", "Why", "Flags", "Status", "File",
+];
+const MAX_TASK_CHARS: usize = 2000;
+
+#[derive(Default)]
+struct AppState {
+    root: Mutex<Option<PathBuf>>,
+    running: Arc<Mutex<Option<RunningJob>>>,
+}
+
+struct RunningJob {
+    id: u64,
+    child: Child,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Settings {
+    root: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Info {
+    root: String,
+    root_ok: bool,
+    today: String,
+    outcomora_mode: bool,
+    env_found: bool,
+    agents: Vec<String>,
+    paused: Vec<String>,
+    plans: Vec<String>,
+    scripts: Vec<ScriptInfo>,
+    running: Option<u64>,
+    engines: Engines,
+    gemini_key: bool,
+}
+
+/// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
+#[derive(Serialize, Deserialize, Clone)]
+struct Engines {
+    primary: String,
+    fallback: bool,
+    /// A run that prints nothing this long counts as stuck; auto mode then tries the other engine.
+    #[serde(default = "default_idle")]
+    idle_seconds: u32,
+    /// A run longer than this is stopped.
+    #[serde(default = "default_max")]
+    max_minutes: u32,
+    /// "app" = approve in this app (outbox\\approvals.csv); "outcomora" = on Outcomora's Automation 90D tab.
+    #[serde(default = "default_approvals")]
+    approvals: String,
+    /// "api_key" = Gemini CLI with GEMINI_API_KEY; "google_login" = Antigravity CLI (agy) with the Google AI Pro login.
+    #[serde(default = "default_gemini_auth")]
+    gemini_auth: String,
+}
+
+fn default_gemini_auth() -> String {
+    "api_key".into()
+}
+
+fn default_approvals() -> String {
+    "app".into()
+}
+
+fn default_idle() -> u32 {
+    120
+}
+fn default_max() -> u32 {
+    20
+}
+
+impl Default for Engines {
+    fn default() -> Self {
+        Engines {
+            primary: "claude".into(),
+            fallback: true,
+            idle_seconds: default_idle(),
+            max_minutes: default_max(),
+            approvals: default_approvals(),
+            gemini_auth: default_gemini_auth(),
+        }
+    }
+}
+
+fn read_engines(team: &Path) -> Engines {
+    fs::read_to_string(team.join("config").join("engines.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Engines>(s.trim_start_matches('\u{feff}')).ok())
+        .filter(|e| e.primary == "claude" || e.primary == "gemini")
+        .unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct ScriptInfo {
+    name: String,
+    label: String,
+}
+
+#[derive(Serialize, Clone)]
+struct RunLine {
+    id: u64,
+    stream: String,
+    line: String,
+}
+
+#[derive(Serialize, Clone)]
+struct RunDone {
+    id: u64,
+    code: Option<i32>,
+    label: String,
+    agent_log: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Draft {
+    date: String,
+    file: String,
+    agent: String,
+    kind: String,
+    channel: String,
+    to: String,
+    to_name: String,
+    subject: String,
+    body: String,
+    why: String,
+    risk_flags: Vec<String>,
+    send_after: String,
+    status: String,
+    queued: bool,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LogFile {
+    name: String,
+    size: u64,
+}
+
+// ---------- paths and settings ----------
+
+fn settings_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+
+fn looks_like_repo(p: &Path) -> bool {
+    p.join("ai-team").join("RULES.md").is_file()
+}
+
+fn default_root() -> PathBuf {
+    if let Ok(v) = std::env::var("WEBTRICKER_AUTOMATION_ROOT") {
+        let p = PathBuf::from(v);
+        if looks_like_repo(&p) {
+            return p;
+        }
+    }
+    // Dev builds: src-tauri sits at <repo>\ai-team\desktop\src-tauri.
+    let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..");
+    if looks_like_repo(&dev) {
+        if let Ok(c) = dev.canonicalize() {
+            return strip_verbatim(c);
+        }
+    }
+    PathBuf::from(r"D:\automation")
+}
+
+/// Windows canonicalize() returns \\?\D:\...; PowerShell -File does not like that prefix.
+fn strip_verbatim(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy().to_string();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => p,
+    }
+}
+
+fn root(app: &AppHandle, state: &State<AppState>) -> PathBuf {
+    let mut guard = state.root.lock().unwrap();
+    if let Some(r) = guard.as_ref() {
+        return r.clone();
+    }
+    let saved = settings_path(app)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
+        .and_then(|s| s.root)
+        .map(PathBuf::from)
+        .filter(|p| looks_like_repo(p));
+    let r = saved.unwrap_or_else(default_root);
+    *guard = Some(r.clone());
+    r
+}
+
+fn team(app: &AppHandle, state: &State<AppState>) -> PathBuf {
+    root(app, state).join("ai-team")
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn valid_date(s: &str) -> bool {
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok() && s.len() == 10
+}
+
+/// A single file name with no folders, no "..", nothing absolute.
+fn safe_name(s: &str) -> bool {
+    let p = Path::new(s);
+    !s.is_empty()
+        && p.components().count() == 1
+        && matches!(p.components().next(), Some(Component::Normal(_)))
+        && !s.contains('/')
+        && !s.contains('\\')
+}
+
+fn list_agents(root: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(root.join(".claude").join("agents"))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n.strip_suffix(".md").map(|s| s.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn read_paused(team: &Path) -> Vec<String> {
+    fs::read_to_string(team.join("config").join("paused.txt"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// Only checks whether a key has a value. Never returns or logs the value.
+fn env_has_value(team: &Path, key: &str) -> (bool, bool) {
+    let Ok(text) = fs::read_to_string(team.join("config").join(".env")) else {
+        return (false, false);
+    };
+    let has = text.lines().any(|line| {
+        let line = line.trim();
+        if line.starts_with('#') {
+            return false;
+        }
+        match line.split_once('=') {
+            Some((k, v)) => k.trim() == key && !v.trim().is_empty(),
+            None => false,
+        }
+    });
+    (true, has)
+}
+
+// ---------- info and settings commands ----------
+
+#[tauri::command]
+fn get_info(app: AppHandle, state: State<AppState>) -> Info {
+    let r = root(&app, &state);
+    let t = r.join("ai-team");
+    // Same test as Use-Outcomora in lib.ps1: both values must be filled.
+    let (env_found, url) = env_has_value(&t, "OUTCOMORA_URL");
+    let outcomora = url && env_has_value(&t, "AGENT_TOKEN").1 && read_engines(&t).approvals == "outcomora";
+    let gemini_key = env_has_value(&t, "GEMINI_API_KEY").1;
+    let running = state.running.lock().unwrap().as_ref().map(|j| j.id);
+    Info {
+        root: r.to_string_lossy().to_string(),
+        root_ok: looks_like_repo(&r),
+        today: today(),
+        outcomora_mode: outcomora,
+        env_found,
+        agents: list_agents(&r),
+        paused: read_paused(&t),
+        plans: PLANS.iter().map(|s| s.to_string()).collect(),
+        scripts: SCRIPTS
+            .iter()
+            .map(|(n, l)| ScriptInfo { name: n.to_string(), label: l.to_string() })
+            .collect(),
+        running,
+        engines: read_engines(&t),
+        gemini_key,
+    }
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri passes each setting as its own argument.
+fn set_engines(
+    app: AppHandle,
+    state: State<AppState>,
+    primary: String,
+    fallback: bool,
+    idle_seconds: Option<u32>,
+    max_minutes: Option<u32>,
+    approvals: Option<String>,
+    gemini_auth: Option<String>,
+) -> Result<Engines, String> {
+    if primary != "claude" && primary != "gemini" {
+        return Err(format!("Unknown engine: {primary}"));
+    }
+    let t = team(&app, &state);
+    let old = read_engines(&t);
+    let e = Engines {
+        primary,
+        fallback,
+        idle_seconds: idle_seconds.unwrap_or(old.idle_seconds).clamp(30, 1800),
+        max_minutes: max_minutes.unwrap_or(old.max_minutes).clamp(2, 120),
+        approvals: match approvals.as_deref() {
+            Some("outcomora") => "outcomora".into(),
+            Some("app") => "app".into(),
+            _ => old.approvals,
+        },
+        gemini_auth: match gemini_auth.as_deref() {
+            Some("google_login") => "google_login".into(),
+            Some("api_key") => "api_key".into(),
+            _ => old.gemini_auth,
+        },
+    };
+    fs::write(t.join("config").join("engines.json"), serde_json::to_string_pretty(&e).unwrap()).map_err(|e| e.to_string())?;
+    Ok(read_engines(&t))
+}
+
+#[tauri::command]
+fn set_root(app: AppHandle, state: State<AppState>, path: String) -> Result<String, String> {
+    let p = PathBuf::from(path.trim());
+    if !looks_like_repo(&p) {
+        return Err(format!("{} has no ai-team\\RULES.md. Pick the folder you cloned the automation repo into.", p.display()));
+    }
+    if let Some(sp) = settings_path(&app) {
+        if let Some(dir) = sp.parent() {
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let s = Settings { root: Some(p.to_string_lossy().to_string()) };
+        fs::write(&sp, serde_json::to_string_pretty(&s).unwrap()).map_err(|e| e.to_string())?;
+    }
+    *state.root.lock().unwrap() = Some(p.clone());
+    Ok(p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn set_paused(app: AppHandle, state: State<AppState>, agent: String, paused: bool) -> Result<Vec<String>, String> {
+    let r = root(&app, &state);
+    if !list_agents(&r).contains(&agent) {
+        return Err(format!("Unknown agent: {agent}"));
+    }
+    let t = r.join("ai-team");
+    let file = t.join("config").join("paused.txt");
+    let mut list = read_paused(&t);
+    list.retain(|a| a != &agent);
+    if paused {
+        list.push(agent);
+    }
+    let mut text = list.join("\r\n");
+    if !text.is_empty() {
+        text.push_str("\r\n");
+    }
+    fs::write(&file, text).map_err(|e| e.to_string())?;
+    Ok(read_paused(&t))
+}
+
+// ---------- running scripts and agents ----------
+
+fn next_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(1);
+    N.fetch_add(1, Ordering::SeqCst)
+}
+
+/// Builds: powershell -NoProfile -ExecutionPolicy Bypass -File <script> <args...>
+/// Arguments are passed as separate argv entries, never through a shell string.
+fn powershell(root: &Path, script: &str, args: &[String]) -> Command {
+    let exe = if cfg!(windows) { "powershell.exe" } else { "pwsh" };
+    let mut c = Command::new(exe);
+    c.arg("-NoProfile")
+        .arg("-NonInteractive")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-File")
+        .arg(root.join("ai-team").join("scripts").join(format!("{script}.ps1")))
+        .args(args)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
+fn pump<R: Read + Send + 'static>(app: AppHandle, id: u64, stream: &'static str, r: R) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut reader = BufReader::new(r);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+                    let _ = app.emit("run-line", RunLine { id, stream: stream.to_string(), line });
+                }
+            }
+        }
+    })
+}
+
+/// Newest log file run-agent.ps1 wrote for this agent today: logs\<today>\<agent>-HHmm.json
+fn newest_agent_log(team: &Path, agent: &str) -> Option<String> {
+    let dir = team.join("logs").join(today());
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for e in fs::read_dir(&dir).ok()?.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with(&format!("{agent}-")) && name.ends_with(".json") {
+            let m = e.metadata().ok()?.modified().ok()?;
+            if best.as_ref().map(|(t, _)| m > *t).unwrap_or(true) {
+                best = Some((m, e.path()));
+            }
+        }
+    }
+    best.map(|(_, p)| p.file_name().unwrap().to_string_lossy().to_string())
+}
+
+fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String>, label: String, agent: Option<String>) -> Result<u64, String> {
+    let r = root(&app, state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set. Open Settings and pick it.".into());
+    }
+    let mut slot = state.running.lock().unwrap();
+    if slot.is_some() {
+        return Err("Another run is still going. Wait for it or press Stop.".into());
+    }
+    let id = next_id();
+    let mut child = powershell(&r, script, &args)
+        .spawn()
+        .map_err(|e| format!("Could not start PowerShell: {e}"))?;
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    let h1 = pump(app.clone(), id, "out", out);
+    let h2 = pump(app.clone(), id, "err", err);
+    *slot = Some(RunningJob { id, child });
+    drop(slot);
+
+    let running = state.running.clone();
+    let team_dir = r.join("ai-team");
+    thread::spawn(move || {
+        let _ = h1.join();
+        let _ = h2.join();
+        // Output pipes are closed; wait for the process itself.
+        let code = loop {
+            let mut g = running.lock().unwrap();
+            match g.as_mut() {
+                Some(job) if job.id == id => match job.child.try_wait() {
+                    Ok(Some(status)) => {
+                        *g = None;
+                        break status.code();
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        *g = None;
+                        break None;
+                    }
+                },
+                _ => break None, // stopped by the user
+            }
+            drop(g);
+            thread::sleep(std::time::Duration::from_millis(200));
+        };
+        let agent_log = agent.and_then(|a| newest_agent_log(&team_dir, &a));
+        let _ = app.emit("run-done", RunDone { id, code, label, agent_log });
+    });
+    Ok(id)
+}
+
+/// Runs one agent with a task through run-agent.ps1: Claude Code (claude -p --agent, agent-settings.json),
+/// with Gemini CLI as fallback per engines.json. engine = auto | claude | gemini.
+#[tauri::command]
+fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String, engine: Option<String>) -> Result<u64, String> {
+    let engine = engine.unwrap_or_else(|| "auto".into());
+    if !["auto", "claude", "gemini", "omniroute"].contains(&engine.as_str()) {
+        return Err(format!("Unknown engine: {engine}"));
+    }
+    let r = root(&app, &state);
+    if !list_agents(&r).contains(&agent) {
+        return Err(format!("Unknown agent: {agent}"));
+    }
+    // One line, no double quotes: PowerShell -File argument parsing breaks on embedded quotes.
+    let task: String = task
+        .chars()
+        .map(|c| match c {
+            '"' => '\'',
+            '\r' | '\n' | '\t' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if task.is_empty() {
+        return Err("Type a task first.".into());
+    }
+    if task.chars().count() > MAX_TASK_CHARS {
+        return Err(format!("Task is too long (max {MAX_TASK_CHARS} characters)."));
+    }
+    let label = format!("{agent}: {task}");
+    let args = vec!["-Agent".into(), agent.clone(), "-Task".into(), task, "-Engine".into(), engine];
+    start(app, &state, "run-agent", args, label, Some(agent))
+}
+
+#[tauri::command]
+fn run_plan(app: AppHandle, state: State<AppState>, plan: String) -> Result<u64, String> {
+    if !PLANS.contains(&plan.as_str()) {
+        return Err(format!("Unknown plan: {plan}"));
+    }
+    start(app, &state, "run-plan", vec!["-Plan".into(), plan.clone()], format!("Plan: {plan}"), None)
+}
+
+#[tauri::command]
+fn run_script(app: AppHandle, state: State<AppState>, name: String) -> Result<u64, String> {
+    if !SCRIPTS.iter().any(|(n, _)| *n == name) {
+        return Err(format!("Not an allowed script: {name}"));
+    }
+    start(app, &state, &name, vec![], format!("Script: {name}"), None)
+}
+
+#[tauri::command]
+fn stop_run(state: State<AppState>) -> Result<(), String> {
+    let mut g = state.running.lock().unwrap();
+    if let Some(mut job) = g.take() {
+        // Kill the whole tree: PowerShell, and the claude / gemini / node processes it started.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/T", "/F", "/PID", &job.child.id().to_string()])
+                .creation_flags(0x0800_0000)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = job.child.kill();
+        let _ = job.child.wait();
+    }
+    Ok(())
+}
+
+// ---------- drafts and approvals.csv ----------
+
+fn approvals_path(team: &Path) -> PathBuf {
+    team.join("outbox").join("approvals.csv")
+}
+
+/// Reads approvals.csv (Export-Csv writes UTF-8 with a BOM). Returns header and rows as maps.
+fn read_approvals(path: &Path) -> Result<Vec<BTreeMap<String, String>>, String> {
+    let Ok(bytes) = fs::read(path) else { return Ok(vec![]) };
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim_start_matches('\u{feff}');
+    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
+    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    let mut rows = vec![];
+    for rec in rdr.records() {
+        let rec = rec.map_err(|e| format!("approvals.csv: {e}"))?;
+        let mut m = BTreeMap::new();
+        for (i, h) in headers.iter().enumerate() {
+            m.insert(h.to_string(), rec.get(i).unwrap_or("").to_string());
+        }
+        rows.push(m);
+    }
+    Ok(rows)
+}
+
+/// Writes approvals.csv the way Windows PowerShell's Export-Csv -Encoding UTF8 does: BOM, all fields quoted.
+fn write_approvals(path: &Path, rows: &[BTreeMap<String, String>]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut w = csv::WriterBuilder::new().quote_style(csv::QuoteStyle::Always).from_writer(vec![]);
+    w.write_record(CSV_HEADERS).map_err(|e| e.to_string())?;
+    for r in rows {
+        let rec: Vec<&str> = CSV_HEADERS.iter().map(|h| r.get(*h).map(|s| s.as_str()).unwrap_or("")).collect();
+        w.write_record(&rec).map_err(|e| e.to_string())?;
+    }
+    let mut out = vec![0xEF, 0xBB, 0xBF];
+    out.extend(w.into_inner().map_err(|e| e.to_string())?);
+    // Write to a temp file first so a crash never leaves a half-written approvals.csv.
+    let tmp = path.with_extension("csv.tmp");
+    fs::write(&tmp, out).map_err(|e| format!("Could not write approvals.csv (is it open in Excel?): {e}"))?;
+    fs::rename(&tmp, path).map_err(|e| format!("Could not replace approvals.csv (is it open in Excel?): {e}"))
+}
+
+/// Drafts belong in outbox\\drafts\\<date>\\. An agent that wrote a .json straight into outbox\\drafts\\ gets it
+/// moved into the folder of the day the file was written (new name if taken). Nothing is deleted.
+fn move_stray_drafts(base: &Path) {
+    let Ok(rd) = fs::read_dir(base) else { return };
+    for e in rd.filter_map(|e| e.ok()) {
+        let path = e.path();
+        if !path.is_file() || path.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let date = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|_| today());
+        let dir = base.join(&date);
+        if fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let mut target = dir.join(format!("{stem}.json"));
+        let mut i = 2;
+        while target.exists() {
+            target = dir.join(format!("{stem}-{i}.json"));
+            i += 1;
+        }
+        let _ = fs::rename(&path, &target);
+    }
+}
+
+fn jstr(v: &serde_json::Value, k: &str) -> String {
+    match v.get(k) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+#[tauri::command]
+fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Result<Vec<Draft>, String> {
+    let t = team(&app, &state);
+    let days = days.unwrap_or(7).clamp(1, 60) as i64;
+    let rows = read_approvals(&approvals_path(&t))?;
+    let status_of = |date: &str, file: &str| -> Option<String> {
+        rows.iter()
+            .rev()
+            .find(|r| r.get("File").map(|f| f == file).unwrap_or(false) && r.get("Date").map(|d| d == date).unwrap_or(true))
+            .and_then(|r| r.get("Status").cloned())
+    };
+    let base = t.join("outbox").join("drafts");
+    move_stray_drafts(&base);
+    let mut out = vec![];
+    let now = chrono::Local::now().date_naive();
+    for i in 0..days {
+        let date = (now - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+        let dir = base.join(&date);
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut files: Vec<_> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.ends_with(".json"))
+            .collect();
+        files.sort();
+        for file in files {
+            let path = dir.join(&file);
+            let queued = dir.join(format!("{file}.pushed")).exists();
+            let status = status_of(&date, &file).unwrap_or_else(|| "Pending".into());
+            let text = fs::read_to_string(&path).unwrap_or_default();
+            let text = text.trim_start_matches('\u{feff}');
+            match serde_json::from_str::<serde_json::Value>(text) {
+                Ok(v) => out.push(Draft {
+                    date: date.clone(),
+                    file,
+                    agent: jstr(&v, "agent"),
+                    kind: jstr(&v, "kind"),
+                    channel: jstr(&v, "channel"),
+                    to: jstr(&v, "to"),
+                    to_name: jstr(&v, "to_name"),
+                    subject: jstr(&v, "subject"),
+                    body: jstr(&v, "body"),
+                    why: jstr(&v, "why"),
+                    risk_flags: v
+                        .get("risk_flags")
+                        .and_then(|f| f.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                        .unwrap_or_default(),
+                    send_after: jstr(&v, "send_after"),
+                    status,
+                    queued,
+                    error: None,
+                }),
+                Err(e) => out.push(Draft {
+                    date: date.clone(),
+                    file,
+                    agent: String::new(),
+                    kind: String::new(),
+                    channel: String::new(),
+                    to: String::new(),
+                    to_name: String::new(),
+                    subject: String::new(),
+                    body: String::new(),
+                    why: String::new(),
+                    risk_flags: vec![],
+                    send_after: String::new(),
+                    status,
+                    queued,
+                    error: Some(format!("Not valid JSON: {e}")),
+                }),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
+/// for zoho-make-drafts.ps1, which saves a Zoho DRAFT. Mosharaf still opens Zoho and presses Send.
+#[tauri::command]
+fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: String, status: String) -> Result<(), String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    if !STATUSES.contains(&status.as_str()) {
+        return Err(format!("Unknown status: {status}"));
+    }
+    let t = team(&app, &state);
+    if env_has_value(&t, "OUTCOMORA_URL").1 && env_has_value(&t, "AGENT_TOKEN").1 && read_engines(&t).approvals == "outcomora" {
+        return Err("Settings say you approve on Outcomora's Automation 90D tab. Switch Settings > Approvals to this app to approve here.".into());
+    }
+    let dir = t.join("outbox").join("drafts").join(&date);
+    let draft_path = dir.join(&file);
+    let text = fs::read_to_string(&draft_path).map_err(|e| format!("Draft not found: {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+
+    let csv_path = approvals_path(&t);
+    let mut rows = read_approvals(&csv_path)?;
+    let mut found = false;
+    for r in rows.iter_mut() {
+        let same_file = r.get("File").map(|f| f == &file).unwrap_or(false);
+        let same_date = r.get("Date").map(|d| d == &date).unwrap_or(true);
+        if same_file && same_date {
+            // Rows already turned into Zoho drafts stay as they are.
+            if r.get("Status").map(|s| s == "InZoho").unwrap_or(false) {
+                return Err("This one is already in Zoho Drafts.".into());
+            }
+            r.insert("Status".into(), status.clone());
+            found = true;
+        }
+    }
+    if !found {
+        let flags = v
+            .get("risk_flags")
+            .and_then(|f| f.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(";"))
+            .unwrap_or_default();
+        let id = format!("{:08x}", (chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0) as u64) & 0xffff_ffff);
+        let mut m = BTreeMap::new();
+        for (k, val) in [
+            ("Id", id),
+            ("Date", date.clone()),
+            ("Agent", jstr(&v, "agent")),
+            ("Kind", jstr(&v, "kind")),
+            ("Channel", jstr(&v, "channel")),
+            ("To", jstr(&v, "to")),
+            ("Subject", jstr(&v, "subject")),
+            ("Body", jstr(&v, "body")),
+            ("Why", jstr(&v, "why")),
+            ("Flags", flags),
+            ("Status", status.clone()),
+            ("File", file.clone()),
+        ] {
+            m.insert(k.to_string(), val);
+        }
+        rows.push(m);
+    }
+    write_approvals(&csv_path, &rows)?;
+    // Mark as queued so push-drafts.ps1 does not add a second row for the same draft.
+    let marker = dir.join(format!("{file}.pushed"));
+    if !marker.exists() {
+        let _ = fs::write(marker, "");
+    }
+    Ok(())
+}
+
+// ---------- Claude login for the AI team ----------
+
+/// %LOCALAPPDATA%\\WebtrickerAI\\claude: the AI team's own Claude Code config folder (see lib.ps1).
+fn team_claude_home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("WebtrickerAI").join("claude"))
+}
+
+/// True when that folder holds a login. Only checks that the file exists; never reads it.
+fn team_claude_logged_in() -> bool {
+    team_claude_home().map(|h| h.join(".credentials.json").is_file()).unwrap_or(false)
+}
+
+/// Opens a PowerShell window that runs ai-team\\scripts\\claude-login.ps1, where you type /login once.
+#[tauri::command]
+fn open_claude_login(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let script = team(&app, &state).join("scripts").join("claude-login.ps1");
+    if !script.is_file() {
+        return Err("claude-login.ps1 is missing. Run git pull in your automation folder.".into());
+    }
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/c", "start", "", "powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .spawn()
+            .map_err(|e| format!("Could not open PowerShell: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = script;
+        Err("This opens a Windows PowerShell window; run claude-login.ps1 on your PC.".into())
+    }
+}
+
+/// Opens a PowerShell window running `agy login`: one-time Google sign-in for Gemini Pro through Antigravity CLI.
+#[tauri::command]
+fn open_agy_login() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/c", "start", "", "powershell", "-NoExit", "-Command", "agy login; agy login --status; if ($LASTEXITCODE -eq 0) { 'Signed in. You can close this window.' }"])
+            .spawn()
+            .map_err(|e| format!("Could not open PowerShell: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("Run agy login on your PC.".into())
+}
+
+// ---------- decisions ----------
+
+fn dhaka_today() -> String {
+    let off = chrono::FixedOffset::east_opt(6 * 3600).unwrap();
+    chrono::Utc::now().with_timezone(&off).format("%Y-%m-%d").to_string()
+}
+
+/// One line of text, trimmed, no trailing full stop (the line format adds its own).
+fn clean_line(s: &str) -> String {
+    let one: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    one.trim().trim_end_matches('.').trim().to_string()
+}
+
+fn decision_line(date: &str, decision: &str, why: &str) -> Result<String, String> {
+    let d = clean_line(decision);
+    let w = clean_line(why);
+    if d.is_empty() {
+        return Err("Write the decision first.".into());
+    }
+    if d.chars().count() > 400 || w.chars().count() > 400 {
+        return Err("Keep the decision and the why under 400 characters each.".into());
+    }
+    Ok(if w.is_empty() { format!("- {date}: {d}.") } else { format!("- {date}: {d}. Why: {w}.") })
+}
+
+/// Appends "- YYYY-MM-DD: <decision>. Why: <why>." to ai-team\state\memory\decisions.md (Dhaka date).
+/// Every agent reads that file before it works (RULES.md).
+#[tauri::command]
+fn save_decision(app: AppHandle, state: State<AppState>, decision: String, why: String) -> Result<String, String> {
+    let line = decision_line(&dhaka_today(), &decision, &why)?;
+    let dir = team(&app, &state).join("state").join("memory");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join("decisions.md");
+    let mut text = fs::read_to_string(&file).unwrap_or_else(|_| "# Decisions and why (Lead Engineer keeps this)\n".into());
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&line);
+    text.push('\n');
+    fs::write(&file, text).map_err(|e| format!("Could not write decisions.md: {e}"))?;
+    Ok(line)
+}
+
+#[tauri::command]
+fn list_decisions(app: AppHandle, state: State<AppState>) -> Vec<String> {
+    let file = team(&app, &state).join("state").join("memory").join("decisions.md");
+    let text = fs::read_to_string(file).unwrap_or_default();
+    let lines: Vec<String> = text.lines().filter(|l| l.trim_start().starts_with("- ")).map(|l| l.trim().to_string()).collect();
+    lines.into_iter().rev().take(15).collect()
+}
+
+// ---------- today overview ----------
+
+#[derive(Serialize)]
+struct Overview {
+    pending: usize,
+    waiting_24h: usize,
+    approved_not_in_zoho: usize,
+    oldest_pending_hours: Option<u64>,
+    runner_tail: Vec<String>,
+    checks: Vec<Check>,
+}
+
+#[derive(Serialize)]
+struct Check {
+    name: String,
+    ok: bool,
+    note: String,
+}
+
+#[tauri::command]
+fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> {
+    let drafts = list_drafts(app.clone(), state.clone(), Some(30))?;
+    let t = team(&app, &state);
+    let now = std::time::SystemTime::now();
+    let mut pending = 0;
+    let mut waiting = 0;
+    let mut approved = 0;
+    let mut oldest: Option<u64> = None;
+    for d in &drafts {
+        if d.status == "Approved" {
+            approved += 1;
+        }
+        if d.status != "Pending" || d.error.is_some() {
+            continue;
+        }
+        pending += 1;
+        let path = t.join("outbox").join("drafts").join(&d.date).join(&d.file);
+        let age_h = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .map(|a| a.as_secs() / 3600)
+            .unwrap_or(0);
+        if age_h >= 24 {
+            waiting += 1;
+        }
+        oldest = Some(oldest.map_or(age_h, |o: u64| o.max(age_h)));
+    }
+    let runner = fs::read_to_string(t.join("logs").join(today()).join("runner.log")).unwrap_or_default();
+    let lines: Vec<&str> = runner.lines().collect();
+    let runner_tail = lines[lines.len().saturating_sub(12)..].iter().map(|s| s.to_string()).collect();
+    let (env_found, _) = env_has_value(&t, "ZOHO_REFRESH_TOKEN");
+    let mut checks = vec![Check {
+        name: "config\\.env".into(),
+        ok: env_found,
+        note: if env_found { "found".into() } else { "missing: copy config\\.env.example to config\\.env".into() },
+    }];
+    for (key, name, ok_note, bad_note) in [
+        ("ZOHO_REFRESH_TOKEN", "Zoho key", "set", "not set: inbox fetch, outreach sync and Zoho drafts are off"),
+        ("ZOHO_ACCOUNT_ID", "Zoho account id", "set", "not set: run zoho-test once and copy the id it prints"),
+        ("GEMINI_API_KEY", "Gemini API key", "set", "not set (only needed in API key mode)"),
+        ("OMNIROUTE_BASE_URL", "OmniRoute for public work", "on", "off: no OMNIROUTE_BASE_URL"),
+        ("TELEGRAM_BOT_TOKEN", "Telegram alerts", "on", "off: no TELEGRAM_BOT_TOKEN"),
+    ] {
+        let ok = env_has_value(&t, key).1;
+        checks.push(Check { name: name.into(), ok, note: if ok { ok_note.into() } else { bad_note.into() } });
+    }
+    let gauth = read_engines(&t).gemini_auth;
+    checks.push(Check {
+        name: "Gemini mode".into(),
+        ok: true,
+        note: if gauth == "google_login" { "your Google AI Pro login, through Antigravity CLI (agy)".into() } else { "API key (Gemini CLI)".into() },
+    });
+    let logged = team_claude_logged_in();
+    checks.push(Check {
+        name: "Claude login for the AI team".into(),
+        ok: logged,
+        note: if logged { "done (your claude.ai login, no gateway)".into() } else { "not yet: press Log in Claude below, once".into() },
+    });
+    for (f, name) in [("nda-deny-list.md", "NDA deny list"), ("company-facts.md", "Company facts"), ("offers.md", "Offers")] {
+        let ok = t.join("state").join("memory").join(f).is_file();
+        checks.push(Check {
+            name: name.into(),
+            ok,
+            note: if ok { "filled".into() } else { format!("missing: state\\memory\\{f} (README step 1)") },
+        });
+    }
+    Ok(Overview { pending, waiting_24h: waiting, approved_not_in_zoho: approved, oldest_pending_hours: oldest, runner_tail, checks })
+}
+
+// ---------- logs ----------
+
+#[tauri::command]
+fn list_logs(app: AppHandle, state: State<AppState>, date: Option<String>) -> Result<Vec<LogFile>, String> {
+    let date = date.unwrap_or_else(today);
+    if !valid_date(&date) {
+        return Err("Bad date.".into());
+    }
+    let dir = team(&app, &state).join("logs").join(&date);
+    let mut v: Vec<LogFile> = fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let size = e.metadata().ok()?.len();
+                    Some(LogFile { name: e.file_name().to_string_lossy().to_string(), size })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(v)
+}
+
+#[tauri::command]
+fn read_log(app: AppHandle, state: State<AppState>, date: String, name: String) -> Result<String, String> {
+    if !valid_date(&date) || !safe_name(&name) {
+        return Err("Bad log reference.".into());
+    }
+    let path = team(&app, &state).join("logs").join(&date).join(&name);
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string();
+    // Big logs: show the last 200 KB.
+    const MAX: usize = 200_000;
+    if text.len() > MAX {
+        let mut cut = text.len() - MAX;
+        while !text.is_char_boundary(cut) {
+            cut += 1;
+        }
+        return Ok(format!("... (showing the end of the file)\n{}", &text[cut..]));
+    }
+    Ok(text)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_info,
+            set_root,
+            set_paused,
+            set_engines,
+            save_decision,
+            list_decisions,
+            overview,
+            open_claude_login,
+            open_agy_login,
+            run_agent,
+            run_plan,
+            run_script,
+            stop_run,
+            list_drafts,
+            set_draft_status,
+            list_logs,
+            read_log
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the Webtricker AI Team app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_single_files() {
+        assert!(safe_name("lead-seo-email-x.json"));
+        assert!(!safe_name("../x.json"));
+        assert!(!safe_name("a/b.json"));
+        assert!(!safe_name("a\\b.json"));
+        assert!(!safe_name(".."));
+        assert!(!safe_name(""));
+    }
+
+    #[test]
+    fn dates_are_strict() {
+        assert!(valid_date("2026-12-20"));
+        assert!(!valid_date("2026-12-20/.."));
+        assert!(!valid_date("..\\x"));
+    }
+
+    #[test]
+    fn approvals_round_trip_with_bom() {
+        let dir = std::env::temp_dir().join(format!("aiteam-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("approvals.csv");
+        // What Windows PowerShell 5.1 Export-Csv -Encoding UTF8 writes.
+        let ps = "\u{feff}\"Id\",\"Date\",\"Agent\",\"Kind\",\"Channel\",\"To\",\"Subject\",\"Body\",\"Why\",\"Flags\",\"Status\",\"File\"\r\n\"ab12cd34\",\"2026-12-20\",\"lead-collections\",\"email\",\"zoho\",\"a@b.com\",\"Hi\",\"Line 1\r\nLine \"\"2\"\"\",\"why\",\"new_recipient\",\"Pending\",\"x.json\"\r\n";
+        fs::write(&p, ps).unwrap();
+        let mut rows = read_approvals(&p).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["Body"], "Line 1\r\nLine \"2\"");
+        rows[0].insert("Status".into(), "Approved".into());
+        write_approvals(&p, &rows).unwrap();
+        let again = read_approvals(&p).unwrap();
+        assert_eq!(again[0]["Status"], "Approved");
+        assert_eq!(again[0]["Body"], "Line 1\r\nLine \"2\"");
+        assert!(fs::read(&p).unwrap().starts_with(&[0xEF, 0xBB, 0xBF]));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn engines_default_and_parse() {
+        let dir = std::env::temp_dir().join(format!("aiteam-eng-{}", std::process::id()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        assert_eq!(read_engines(&dir).primary, "claude");
+        assert!(read_engines(&dir).fallback);
+        fs::write(dir.join("config").join("engines.json"), "\u{feff}{\"primary\":\"gemini\",\"fallback\":false}").unwrap();
+        let e = read_engines(&dir);
+        assert_eq!((e.primary.as_str(), e.fallback), ("gemini", false));
+        fs::write(dir.join("config").join("engines.json"), "{\"primary\":\"gpt\",\"fallback\":true}").unwrap();
+        assert_eq!(read_engines(&dir).primary, "claude");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn decision_lines() {
+        assert_eq!(
+            decision_line("2026-12-20", " No bids on Fiverr.  ", "Low rates.").unwrap(),
+            "- 2026-12-20: No bids on Fiverr. Why: Low rates."
+        );
+        assert_eq!(decision_line("2026-12-20", "Pause SEO\nagent", "").unwrap(), "- 2026-12-20: Pause SEO agent.");
+        assert!(decision_line("2026-12-20", "  ", "x").is_err());
+    }
+
+    #[test]
+    fn stray_drafts_move_into_a_date_folder() {
+        let base = std::env::temp_dir().join(format!("aiteam-stray-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("2026-12-21-linkedin.json"), "{}").unwrap();
+        move_stray_drafts(&base);
+        assert!(!base.join("2026-12-21-linkedin.json").exists());
+        let moved: Vec<_> = fs::read_dir(&base).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).collect();
+        assert_eq!(moved.len(), 1);
+        assert!(moved[0].path().join("2026-12-21-linkedin.json").exists());
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn env_check_never_needs_values() {
+        let dir = std::env::temp_dir().join(format!("aiteam-env-{}", std::process::id()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config").join(".env"), "# c\nOUTCOMORA_URL=\nAGENT_TOKEN=secret\n").unwrap();
+        assert_eq!(env_has_value(&dir, "OUTCOMORA_URL"), (true, false));
+        assert_eq!(env_has_value(&dir, "AGENT_TOKEN"), (true, true));
+        fs::remove_dir_all(&dir).ok();
+    }
+}

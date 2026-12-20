@@ -1,24 +1,533 @@
-param([Parameter(Mandatory)][string]$Agent, [Parameter(Mandatory)][string]$Task)
+param(
+  [Parameter(Mandatory)][string]$Agent,
+  [Parameter(Mandatory)][string]$Task,
+  # auto = use config\engines.json (default: Claude first, Gemini CLI if Claude fails). claude / gemini = that engine only.
+  [ValidateSet('auto','claude','gemini','omniroute')][string]$Engine = 'auto'
+)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
-New-Item -ItemType Directory -Force (Join-Path $Team "outbox\drafts\$Today") | Out-Null
+# claude and gemini print UTF-8; without this Windows PowerShell 5.1 garbles non-English text.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+# Progress lines for the desktop app and the console. Not Write-Output: inside a function that would
+# become part of the function's return value.
+function Say([string]$Text) { [Console]::Out.WriteLine($Text) }
+
+$draftDir = Join-Path $Team "outbox\drafts\$Today"
+New-Item -ItemType Directory -Force $draftDir | Out-Null
 $logDir = Join-Path $Team "logs\$Today"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 Set-Location $Root
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
-# Windows PowerShell 5.1 turns a native command's stderr into errors; with 'Stop' that would abort the run.
-$prevPref = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-$out = & claude -p $prompt --agent $Agent --settings (Join-Path $Team "config\agent-settings.json") --permission-mode dontAsk --output-format json 2>&1
-$code = $LASTEXITCODE
-$ErrorActionPreference = $prevPref
-$file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
-$out | Out-File -FilePath $file -Encoding utf8
-if ($code -ne 0) {
-  Write-Log 'runner' "$Agent FAILED (exit $code), see $file"
-  Send-Alert "Webtricker AI: $Agent failed. Log: $file"
+
+# Private or public task. Private work never goes to a free engine. When unsure: private.
+function Get-TaskPrivacy {
+  $f = Join-Path $Team 'config\agent-privacy.json'
+  $pub = @()
+  if (Test-Path $f) { try { $pub = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json).public) } catch {} }
+  if ($pub -notcontains $Agent) { return 'private' }
+  # A public agent asked about leads, inbox, clients, invoices or a person's address becomes private.
+  if ($Task -match '(?i)\blead|inbox|outreach|client|invoice|zoho|reply to|email to|follow.?up|case.?stud|nda|@[a-z0-9.-]+\.[a-z]{2,}') { return 'private' }
+  return 'public'
+}
+$privacy = Get-TaskPrivacy
+Say "PRIVACY: $privacy"
+
+# Which engines to try, in order.
+# Private (main, secure) work: only Claude (claude.ai login) and Gemini; never OmniRoute.
+# Public work (light research, posts, SEO): OmniRoute first to save Claude quota, then Claude, then Gemini.
+$cfg = Get-EngineConfig
+$order = @(switch ($Engine) {
+  'claude' { @('claude') }
+  'gemini' { @('gemini') }
+  'omniroute' { @('omniroute') }
+  default {
+    $first = if ($cfg.primary -eq 'gemini') { 'gemini' } else { 'claude' }
+    $second = if ($first -eq 'claude') { 'gemini' } else { 'claude' }
+    $main = if ($cfg.fallback) { @($first, $second) } else { @($first) }
+    if ($privacy -eq 'public' -and $env:OMNIROUTE_BASE_URL) { @('omniroute') + $main } else { $main }
+  }
+})
+
+# ---- Running a CLI with live output, an idle limit and a total time limit ----
+
+# Windows command-line quoting (the rules CommandLineToArgvW and node use).
+function ConvertTo-CmdArg([string]$a) {
+  if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append('"'); $bs = 0
+  foreach ($ch in $a.ToCharArray()) {
+    if ($ch -eq [char]'\') { $bs++; continue }
+    if ($ch -eq [char]'"') { [void]$sb.Append('\' * ($bs * 2 + 1)); [void]$sb.Append('"'); $bs = 0; continue }
+    if ($bs) { [void]$sb.Append('\' * $bs); $bs = 0 }
+    [void]$sb.Append($ch)
+  }
+  [void]$sb.Append('\' * ($bs * 2)); [void]$sb.Append('"')
+  return $sb.ToString()
+}
+
+# Finds the real program behind a command. npm installs a .cmd/.ps1 shim; running node with the package's
+# script directly lets this runner read its output line by line and stop it cleanly.
+function Resolve-Cli([string]$Name, [string[]]$Targets) {
+  $cmd = Get-Command $Name -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $cmd) { return $null }
+  $path = $cmd.Source
+  if ($path -match '\.exe$') { return @{ exe = $path; pre = @(); viaCmd = $false } }
+  $dir = Split-Path $path
+  foreach ($rel in $Targets) {
+    $t = Join-Path $dir $rel
+    if (-not (Test-Path $t)) { continue }
+    if ($t -match '\.exe$') { return @{ exe = $t; pre = @(); viaCmd = $false } }
+    $node = Join-Path $dir 'node.exe'
+    if (-not (Test-Path $node)) { $n = Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1; $node = if ($n) { $n.Source } else { $null } }
+    if ($node) { return @{ exe = $node; pre = @($t); viaCmd = $false } }
+  }
+  $shim = [IO.Path]::ChangeExtension($path, '.cmd')
+  if (-not (Test-Path $shim)) { $shim = $path }
+  return @{ exe = 'cmd.exe'; pre = @('/d', '/c', $shim); viaCmd = $true }
+}
+
+# Runs the program, calls $OnLine for every output line (it may return a reason to stop), and stops the
+# program if it prints nothing for $IdleSec seconds or runs longer than $MaxSec seconds.
+function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile, [hashtable]$EnvSet = @{}, [string[]]$EnvRemove = @(), [string]$WorkDir = $Root) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Cli.exe
+  $argv = @($Cli.pre) + @($Arguments)
+  if ($Cli.viaCmd) { $argv = $argv | ForEach-Object { $_ -replace '[&|<>^%]', ' ' } }
+  $psi.Arguments = (@($argv | ForEach-Object { ConvertTo-CmdArg $_ })) -join ' '
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.RedirectStandardInput = $true
+  $psi.CreateNoWindow = $true
+  $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+  $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+  $psi.WorkingDirectory = $WorkDir
+  foreach ($n in $EnvRemove) { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }
+  foreach ($k in $EnvSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$EnvSet[$k] }
+  $proc = [Diagnostics.Process]::Start($psi)
+  if ($StdinText) {
+    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($StdinText)
+    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+  }
+  $proc.StandardInput.Close()
+  $log = New-Object System.IO.StreamWriter($LogFile, $false, (New-Object System.Text.UTF8Encoding $false))
+  $outT = $proc.StandardOutput.ReadLineAsync(); $errT = $proc.StandardError.ReadLineAsync()
+  $t0 = Get-Date; $lastAt = Get-Date; $outDone = $false; $errDone = $false; $stop = $null
+  while (-not ($outDone -and $errDone)) {
+    $any = $false
+    if (-not $outDone -and $outT.Wait(250)) {
+      $ln = $outT.Result
+      if ($null -eq $ln) { $outDone = $true } else {
+        $any = $true; $lastAt = Get-Date; $log.WriteLine($ln); $log.Flush()
+        $stop = & $OnLine $ln 'out'; if ($stop) { break }
+        $outT = $proc.StandardOutput.ReadLineAsync()
+      }
+    }
+    if (-not $errDone -and $errT.IsCompleted) {
+      $ln = $errT.Result
+      if ($null -eq $ln) { $errDone = $true } else {
+        $any = $true; $lastAt = Get-Date; $log.WriteLine("[stderr] $ln"); $log.Flush()
+        $stop = & $OnLine $ln 'err'; if ($stop) { break }
+        $errT = $proc.StandardError.ReadLineAsync()
+      }
+    }
+    if (((Get-Date) - $lastAt).TotalSeconds -gt $IdleSec) { $stop = "no output for $IdleSec seconds"; break }
+    if (((Get-Date) - $t0).TotalSeconds -gt $MaxSec) { $stop = "still running after $([int]($MaxSec / 60)) minutes"; break }
+    if (-not $any -and $outDone) { Start-Sleep -Milliseconds 200 }
+  }
+  $code = $null
+  if ($stop) {
+    Stop-Tree $proc
+    $log.WriteLine("[runner] stopped: $stop")
+  } else {
+    $proc.WaitForExit(); $code = $proc.ExitCode
+  }
+  $log.Close()
+  return @{ code = $code; stop = $stop }
+}
+
+# Ends the program and everything it started (node, sub-agents). No PowerShell stderr redirection here:
+# with ErrorActionPreference 'Stop' Windows PowerShell 5.1 can turn it into an error.
+function Stop-Tree($Proc) {
+  try {
+    $k = New-Object System.Diagnostics.ProcessStartInfo
+    $k.FileName = 'taskkill.exe'; $k.Arguments = "/T /F /PID $($Proc.Id)"
+    $k.UseShellExecute = $false; $k.CreateNoWindow = $true; $k.RedirectStandardOutput = $true; $k.RedirectStandardError = $true
+    $kp = [Diagnostics.Process]::Start($k); [void]$kp.WaitForExit(10000)
+  } catch {}
+  try { if (-not $Proc.HasExited) { $Proc.Kill() } } catch {}
+}
+
+function Get-Short([string]$Text, [int]$Max) {
+  $t = ($Text -replace '\s+', ' ').Trim()
+  if ($t.Length -gt $Max) { return $t.Substring(0, $Max) + '...' }
+  return $t
+}
+
+function Invoke-Claude {
+  $cli = Resolve-Cli 'claude' @('node_modules\@anthropic-ai\claude-code\bin\claude.exe', 'node_modules\@anthropic-ai\claude-code\cli.js')
+  if (-not $cli) { return @{ ok = $false; why = 'claude is not installed' } }
+  # Fail closed: only Anthropic with the claude.ai login. A gateway or custom URL means no Claude run.
+  $route = @(Get-RepoClaudeRouteSettings)
+  if ($route.Count -gt 0) { return @{ ok = $false; why = "repo Claude settings point to another route ($($route -join ', ')); not running Claude" } }
+  $teamHome = Get-TeamClaudeHome
+  Say 'PHASE: claude running'
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
+  $acc = @{ result = $null; isError = $false }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match "(?i)unknown option.*include-partial-messages") { return 'old-claude' }
+      if ($line -match '(?i)run /login|not logged in|invalid api key|please log ?in|authentication') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
+      if ($line -match '(?i)usage limit|limit reached|rate.?limit|quota|overloaded|credit balance') { return 'Claude usage limit or rate limit' }
+      return $null
+    }
+    try { $ev = $line | ConvertFrom-Json } catch { Say "  $line"; return $null }
+    if ($ev.type -eq 'system' -and $ev.subtype -eq 'init') {
+      $src = "$($ev.apiKeySource)"
+      if ($src -and $src -ne 'none') { Say "AUTH: Claude tried an API key ($src); stopped, AI team runs use only your claude.ai login"; return "Claude was not on your claude.ai login ($src)" }
+      if ($ev.model -and "$($ev.model)" -notmatch '^claude-') { Say "AUTH: Claude reported model '$($ev.model)', not an Anthropic model; stopped"; return 'Claude was not on an Anthropic model' }
+      Say 'AUTH: Claude is using your claude.ai login'
+      if ($ev.model) { Say "  model: $($ev.model)" }
+    } elseif ($ev.type -eq 'assistant') {
+      foreach ($c in @($ev.message.content)) {
+        if ($c.type -eq 'text' -and $c.text) {
+          if ($c.text -match '(?i)usage limit reached|limit reached\|') { return 'Claude usage limit' }
+          Say ('  Claude: ' + (Get-Short $c.text 300))
+        } elseif ($c.type -eq 'tool_use') {
+          $hint = ''; if ($c.input.file_path) { $hint = $c.input.file_path } elseif ($c.input.pattern) { $hint = $c.input.pattern } elseif ($c.input.query) { $hint = $c.input.query } elseif ($c.input.url) { $hint = $c.input.url }
+          Say ("  tool: $($c.name) $hint")
+        }
+      }
+    } elseif ($ev.type -eq 'result') {
+      $acc.result = $ev.result; $acc.isError = [bool]$ev.is_error
+      if ($ev.is_error -and "$($ev.result)" -match '(?i)/login|not logged in|invalid api key') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
+      if ($ev.is_error -and "$($ev.result)" -match '(?i)limit|quota|overloaded') { return 'Claude usage limit' }
+    }
+    return $null
+  }
+  $claudeArgs = @('-p', $prompt, '--agent', $Agent, '--settings', (Join-Path $Team 'config\agent-settings.json'),
+    '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--include-partial-messages')
+  $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
+  if ($r.stop -eq 'old-claude') {
+    # Older Claude Code without live progress events: run again without that flag.
+    $claudeArgs = @($claudeArgs | Where-Object { $_ -ne '--include-partial-messages' })
+    $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
+  }
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or $acc.isError -or $null -eq $acc.result) { return @{ ok = $false; why = "exit $($r.code)"; log = $file } }
+  Say ('Claude answer: ' + (Get-Short $acc.result 1500))
+  return @{ ok = $true; log = $file }
+}
+
+function Get-AgentInstructions {
+  $raw = Get-Content (Join-Path $Root ".claude\agents\$Agent.md") -Raw -Encoding UTF8
+  # Drop the front matter (name, model, ...); keep the instructions.
+  return ($raw -replace '(?s)^---.*?\r?\n---\r?\n', '')
+}
+
+# Gemini CLI does not read files that git ignores, so the private files (memory, suppression list, recent
+# inbox, leads) go into the prompt. config\.env and other secrets are never included.
+function Get-PrivateContext {
+  $parts = New-Object System.Collections.Generic.List[string]
+  $budget = 400000
+  $files = @()
+  $files += Get-ChildItem (Join-Path $Team 'state\memory') -Filter *.md -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.example.md' }
+  $files += Get-ChildItem (Join-Path $Team 'state') -Filter suppression.csv -File -ErrorAction SilentlyContinue
+  $files += Get-ChildItem (Join-Path $Team 'inbox') -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne '.keep' -and $_.LastWriteTime -gt (Get-Date).AddDays(-3) } | Sort-Object LastWriteTime -Descending
+  foreach ($f in $files) {
+    if ($f.Name -like '*.env*' -or $f.Extension -in '.pem', '.key') { continue }
+    $body = Get-Content $f.FullName -Raw -Encoding UTF8
+    if (-not $body) { continue }
+    $rel = $f.FullName.Substring($Root.Length).TrimStart('\', '/')
+    if ($budget - $body.Length -lt 0) { $parts.Add("(Older files left out to keep the prompt small, starting with $rel.)"); break }
+    $budget -= $body.Length
+    $parts.Add("=== FILE: $rel ===`n$body")
+  }
+  return ($parts -join "`n`n")
+}
+
+function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
+  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','proposal')
+  $saved = 0
+  foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
+    try { $d = $m.Groups[1].Value | ConvertFrom-Json } catch { Write-Log 'runner' 'gemini: skipped a block that is not valid JSON'; continue }
+    if (-not $d.kind -or $kinds -notcontains $d.kind -or -not $d.body) { Write-Log 'runner' 'gemini: skipped a block without a known kind or a body'; continue }
+    $d | Add-Member -NotePropertyName agent -NotePropertyValue $Agent -Force
+    $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+    $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + $Flag | Select-Object -Unique) -Force
+    $label = if ($d.subject) { "$($d.subject)" } elseif ($d.to_name) { "$($d.to_name)" } else { 'item' }
+    $slug = (($label.ToLower() -replace '[^a-z0-9]+', '-').Trim('-'))
+    if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).Trim('-') }
+    if (-not $slug) { $slug = 'item' }
+    $name = "$Agent-$($d.kind)-$slug.json"; $i = 2
+    while (Test-Path (Join-Path $draftDir $name)) { $name = "$Agent-$($d.kind)-$slug-$i.json"; $i++ }
+    [IO.File]::WriteAllText((Join-Path $draftDir $name), ($d | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
+    $saved++
+  }
+  return $saved
+}
+
+function Invoke-Gemini {
+  if ($cfg.gemini_auth -eq 'google_login') { return Invoke-Agy }
+  if (-not $env:GEMINI_API_KEY) {
+    return @{ ok = $false; why = 'Gemini fallback is off: no GEMINI_API_KEY in ai-team\config\.env' }
+  }
+  if (-not (Get-Command gemini -ErrorAction SilentlyContinue)) {
+    return @{ ok = $false; why = 'gemini is not installed (npm install -g @google/gemini-cli)' }
+  }
+  if ($privacy -eq 'private' -and $env:GEMINI_SEND_PRIVATE_FILES -ne 'true') {
+    return @{ ok = $false; why = 'private task: Gemini runs private work only with a paid key and GEMINI_SEND_PRIVATE_FILES=true' }
+  }
+  $private = if ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true') { Get-PrivateContext } else {
+    '(Withheld: Mosharaf has not allowed private files on Gemini. Work from the task, the rules and files you can read in the repo. If the task needs private data such as leads or inbox mail, draft nothing for it and say so in your DONE line.)'
+  }
+  $context = @"
+You are running as the Webtricker AI team agent "$Agent". Your instructions are below, then the team rules,
+then private files from this PC. Follow them exactly.
+
+IMPORTANT for this run (you are on Gemini CLI, not Claude Code):
+- You cannot write files, run commands or open web pages in this run. Do not try.
+- Instead of writing draft files, put EACH draft in your answer as its own fenced block that starts with
+  ``````json and holds one object in the draft format from the rules. The runner saves each block as a draft.
+- Put report text (summaries, notes) in plain text outside the json blocks.
+- You only draft. Nothing you write is sent except by Mosharaf himself, after he approves it.
+- End with the DONE line the rules ask for.
+
+===== AGENT INSTRUCTIONS ($Agent) =====
+$(Get-AgentInstructions)
+
+===== TEAM RULES (ai-team\RULES.md) =====
+$(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
+
+===== MOSHARAF'S DECISIONS (ai-team\state\memory\decisions.md; newer ones win) =====
+$(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+
+===== PRIVATE FILES (from this PC) =====
+$private
+"@
+  $cli = Resolve-Cli 'gemini' @('node_modules\@google\gemini-cli\bundle\gemini.js')
+  Say 'PHASE: gemini running'
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-gemini.json"
+  $acc = @{ text = ''; status = $null; shown = 0 }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match '(?i)quota|rate.?limit|resource.?exhausted|\b429\b') { return 'Gemini limit reached' }
+      return $null
+    }
+    try { $ev = $line | ConvertFrom-Json } catch { return $null }
+    if ($ev.type -eq 'message' -and $ev.role -eq 'assistant' -and $ev.content) {
+      $acc.text += $ev.content
+      if ($acc.text.Length -ge $acc.shown + 1500) { $acc.shown = $acc.text.Length; Say "  Gemini is writing ($($acc.text.Length) characters so far)" }
+    } elseif ($ev.type -eq 'tool_use') { Say "  tool: $($ev.tool_name)" }
+    elseif ($ev.type -eq 'error') { Say "  Gemini error: $(Get-Short ("$($ev.message) $($ev.error)") 300)"; if ("$($ev.message) $($ev.error)" -match '(?i)quota|exhausted|429') { return 'Gemini limit reached' } }
+    elseif ($ev.type -eq 'result') { $acc.status = $ev.status }
+    return $null
+  }
+  # Gemini runs with a locked-down settings file: API-key login, no shell, no file writes, no web fetch, no MCP servers.
+  # The long context goes in on stdin (a command line is limited to 32K characters); -p adds the task.
+  $prevSettings = $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH
+  $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = Join-Path $Team 'config\gemini-settings.json'
+  try {
+    $r = Invoke-Streamed $cli @('-p', $prompt, '--approval-mode', 'default', '--output-format', 'stream-json') $context $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+  } finally { $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = $prevSettings }
+  $response = $acc.text
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or -not $response -or $acc.status -eq 'error') { return @{ ok = $false; why = "exit $($r.code), see $file"; log = $file } }
+  Say 'PHASE: saving drafts'
+  $n = Save-GeminiDrafts $response
+  $report = Join-Path $Team "outbox\reports\$Today-$Agent-gemini.md"
+  New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+  Add-Content -Path $report -Value "# $Agent on Gemini, $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
+  Say "Gemini saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini.md"
+  return @{ ok = $true; log = $file }
+}
+
+# Gemini through Antigravity CLI (agy) with your Google AI Pro login. Google: consumer prompts are used for
+# training only while Antigravity's "Enable Telemetry" is on, so private files go only with
+# AGY_SEND_PRIVATE_FILES=true (set it after turning telemetry off). agy runs in an empty folder of its own,
+# read-only (--mode plan), with the instructions in a file there; it returns drafts as json blocks.
+function Invoke-Agy {
+  $cli = Get-Command agy -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $cli) { return @{ ok = $false; why = 'Antigravity CLI (agy) is not installed: install it from antigravity.google/download' } }
+  if ($privacy -eq 'private' -and $env:AGY_SEND_PRIVATE_FILES -ne 'true') {
+    return @{ ok = $false; why = 'private task: Gemini Pro login gets private work only with AGY_SEND_PRIVATE_FILES=true, after you turn off Enable Telemetry in Antigravity' }
+  }
+  $exe = Resolve-Cli 'agy' @()
+  # Signed in? (agy login --status exits 0 when signed in)
+  $chk = Invoke-Streamed $exe @('login', '--status') $null { param($l, $s) return $null } 30 60 (Join-Path $logDir 'agy-status.txt') @{} @('GEMINI_API_KEY', 'GOOGLE_API_KEY')
+  if ($chk.code -ne 0) { return @{ ok = $false; why = 'Antigravity is not signed in: press "Log in Gemini Pro (Antigravity)" on the Today screen once' } }
+  $private = if ($privacy -eq 'private') { Get-PrivateContext } else { '(Public task: no private files.)' }
+  $work = Join-Path $env:TEMP "webtricker-agy-$PID"
+  New-Item -ItemType Directory -Force $work | Out-Null
+  $ctx = @"
+You are the Webtricker AI team agent "$Agent". Today is $Today (Asia/Dhaka).
+TASK: $Task
+
+Do not run commands or change files. Answer in text. Put EACH draft as its own fenced block that starts with
+``````json and holds one object in the draft format from the rules; the runner saves it. Report text goes outside
+the json blocks. You only draft; Mosharaf approves and sends himself. End with the DONE line from the rules.
+
+===== AGENT INSTRUCTIONS =====
+$(Get-AgentInstructions)
+
+===== TEAM RULES =====
+$(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
+
+===== MOSHARAF'S DECISIONS =====
+$(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+
+===== FILES =====
+$private
+"@
+  [IO.File]::WriteAllText((Join-Path $work 'context.md'), $ctx, (New-Object System.Text.UTF8Encoding $false))
+  Say 'PHASE: gemini running'
+  Say 'AUTH: Gemini is using your Google AI Pro login (Antigravity CLI)'
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-agy.txt"
+  $acc = @{ text = New-Object System.Text.StringBuilder }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match '(?i)quota|rate.?limit|resource.?exhausted|\b429\b') { return 'Gemini Pro limit reached' }
+      if ($line -match '(?i)not (signed|logged) in|login required|unauthenticated') { return 'Antigravity is not signed in: press "Log in Gemini Pro (Antigravity)" on the Today screen' }
+      return $null
+    }
+    [void]$acc.text.AppendLine($line)
+    return $null
+  }
+  $agyArgs = @('-p', 'Read context.md in this folder and do the TASK in it, following every rule there. Reply with your answer only.',
+    '--output-format', 'text', '--mode', 'plan')
+  # agy prints its answer when the turn ends, so only the total time limit applies here.
+  try {
+    $r = Invoke-Streamed $exe $agyArgs $null $on ($cfg.max_minutes * 60) ($cfg.max_minutes * 60) $file @{} @('GEMINI_API_KEY', 'GOOGLE_API_KEY') $work
+  } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+  $response = $acc.text.ToString().Trim()
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or -not $response) { return @{ ok = $false; why = "Antigravity exit $($r.code), see $file"; log = $file } }
+  Say 'PHASE: saving drafts'
+  $n = Save-GeminiDrafts $response 'engine_gemini_pro'
+  $report = Join-Path $Team "outbox\reports\$Today-$Agent-gemini-pro.md"
+  New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+  Add-Content -Path $report -Value "# $Agent on Gemini Pro (Antigravity), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
+  Say "Gemini Pro saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini-pro.md"
+  return @{ ok = $true; log = $file }
+}
+
+# OmniRoute: your free-LLM router (outside free APIs, data leaves the PC). Public work only, public files only,
+# no tools: one request with the instructions in it. Settings: OMNIROUTE_BASE_URL, OMNIROUTE_TOKEN,
+# OMNIROUTE_MODEL (default auto), OMNIROUTE_API (anthropic or openai) in config\.env.
+function Invoke-OmniRoute {
+  if ($privacy -ne 'public') { return @{ ok = $false; why = 'private task: OmniRoute (free LLMs) gets public work only' } }
+  if (-not $env:OMNIROUTE_BASE_URL) { return @{ ok = $false; why = 'OmniRoute is off: no OMNIROUTE_BASE_URL in ai-team\config\.env' } }
+  Say 'PHASE: omniroute running'
+  $public = @()
+  foreach ($n in 'brand-voice.md', 'company-facts.md') {
+    $p = Join-Path $Team "state\memory\$n"
+    if (Test-Path $p) { $public += "=== FILE: ai-team\state\memory\$n ===`n$(Get-Content $p -Raw -Encoding UTF8)" }
+  }
+  $system = @"
+You are the Webtricker AI team agent "$Agent", running through a router with no tools: you cannot read files,
+run commands or browse. Follow the instructions and rules below. Put EACH draft in your answer as its own
+fenced block that starts with ``````json and holds one object in the draft format from the rules; the runner
+saves it. Report text goes outside the json blocks. You only draft; Mosharaf approves and sends himself.
+Never name the NDA agency client or its projects; if unsure about a client name, leave it out.
+
+===== AGENT INSTRUCTIONS =====
+$(Get-AgentInstructions)
+
+===== TEAM RULES =====
+$(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
+
+===== PUBLIC FILES =====
+$($public -join "`n`n")
+"@
+  $base = $env:OMNIROUTE_BASE_URL.TrimEnd('/')
+  $model = if ($env:OMNIROUTE_MODEL) { $env:OMNIROUTE_MODEL } else { 'auto' }
+  $h = @{}
+  if ($env:OMNIROUTE_TOKEN) { $h['Authorization'] = "Bearer $($env:OMNIROUTE_TOKEN)"; $h['x-api-key'] = $env:OMNIROUTE_TOKEN }
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-omniroute.json"
+  try {
+    if ($env:OMNIROUTE_API -eq 'openai') {
+      $body = @{ model = $model; max_tokens = 4096; messages = @(@{ role = 'system'; content = $system }, @{ role = 'user'; content = $prompt }) }
+      $r = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) -TimeoutSec ($cfg.max_minutes * 60)
+      $text = "$($r.choices[0].message.content)"; $used = "$($r.model)"
+    } else {
+      $h['anthropic-version'] = '2023-06-01'
+      $body = @{ model = $model; max_tokens = 4096; system = $system; messages = @(@{ role = 'user'; content = $prompt }) }
+      $r = Invoke-RestMethod -Method Post -Uri "$base/v1/messages" -Headers $h -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) -TimeoutSec ($cfg.max_minutes * 60)
+      $text = (@($r.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n"; $used = "$($r.model)"
+    }
+  } catch { return @{ ok = $false; why = "OmniRoute request failed: $(Get-Short "$_" 200)" } }
+  ($r | ConvertTo-Json -Depth 8) | Out-File -FilePath $file -Encoding utf8
+  if (-not $text) { return @{ ok = $false; why = 'OmniRoute returned no text'; log = $file } }
+  if ($used) { Say "  OmniRoute model: $used" }
+  Say 'PHASE: saving drafts'
+  $n = Save-GeminiDrafts $text 'engine_omniroute'
+  $report = Join-Path $Team "outbox\reports\$Today-$Agent-omniroute.md"
+  New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+  Add-Content -Path $report -Value "# $Agent on OmniRoute ($used), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$text`n" -Encoding UTF8
+  Say "OmniRoute saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-omniroute.md"
+  return @{ ok = $true; log = $file }
+}
+
+# Agents must never overwrite a draft. Keep a copy of every existing draft; after the run, a changed draft
+# is put back and the new text is saved next to it under a new name.
+function Get-DraftSnapshot {
+  $snap = @{}
+  foreach ($f in Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue) {
+    if ($f.Length -lt 2MB) { $snap[$f.FullName] = [IO.File]::ReadAllBytes($f.FullName) }
+  }
+  return $snap
+}
+function Restore-OverwrittenDrafts($Snap) {
+  foreach ($path in @($Snap.Keys)) {
+    if (-not (Test-Path $path)) { continue }   # moved (e.g. to rejected\) or deleted: leave it
+    $now = [IO.File]::ReadAllBytes($path)
+    if ([Convert]::ToBase64String($now) -eq [Convert]::ToBase64String($Snap[$path])) { continue }
+    $dir = Split-Path $path; $base = [IO.Path]::GetFileNameWithoutExtension($path); $i = 2
+    $new = Join-Path $dir "$base-$i.json"
+    while (Test-Path $new) { $i++; $new = Join-Path $dir "$base-$i.json" }
+    [IO.File]::WriteAllBytes($new, $now)
+    [IO.File]::WriteAllBytes($path, $Snap[$path])
+    Say "Kept your earlier draft $(Split-Path $path -Leaf); the new version is saved as $(Split-Path $new -Leaf)"
+    Write-Log 'runner' "Overwrite blocked: $path -> $new"
+  }
+}
+$snapshot = Get-DraftSnapshot
+
+$result = $null; $used = $null; $tried = @()
+foreach ($e in $order) {
+  Say "ENGINE: $e ($Agent)"
+  $r = switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } }
+  if ($r.ok) { $result = $r; $used = $e; break }
+  $tried += "$e ($($r.why))"
+  Say "$e failed: $($r.why)"
+  if ($e -ne $order[-1]) { Say "PHASE: falling back to $($order[$order.IndexOf($e) + 1])" }
+  Write-Log 'runner' "$Agent on $e failed: $($r.why)"
+}
+
+Restore-OverwrittenDrafts $snapshot
+Move-StrayDrafts
+
+if (-not $result) {
+  $msg = "$Agent failed on every engine: $($tried -join '; ')"
+  Say $msg
+  Say 'PHASE: failed'
+  Write-Log 'runner' $msg
+  Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today"
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
 }
-Write-Log 'runner' "$Agent ok"
-if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $true; summary = $Task } | Out-Null } catch { Write-Log 'runner' "Run log to Outcomora failed: $_" } }
+if ($tried.Count -gt 0) { Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" }
+Say "Done on $used. Log: $($result.log)"
+Say "PHASE: done on $used"
+Write-Log 'runner' "$Agent ok on $used"
+if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $true; summary = "[$used] $Task" } | Out-Null } catch { Write-Log 'runner' "Run log to Outcomora failed: $_" } }

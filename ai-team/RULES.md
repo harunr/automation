@@ -15,6 +15,8 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
 - Write in Mosharaf's voice: direct, short, plain English, no filler, one clear ask.
   Emails open with "Hi <first name>," and end with "Mosharaf". No em dashes.
 - Facts about Webtricker come only from ai-team\state\memory\company-facts.md.
+- Read ai-team\state\memory\decisions.md before you start. Mosharaf's decisions there override the
+  defaults in your instructions; a newer decision overrides an older one.
 - If a task needs something you cannot do within these rules, stop and say so in your output.
 - End every run with one line: DONE: <what you produced, how many drafts, any problem>.
 
@@ -33,4 +35,6 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
   "risk_flags": ["new_recipient | personal_address | money | first_of_kind | legal_tone"],
   "send_after": "2026-12-21T10:00:00+06:00"
 }
-File name: <agent>-<kind>-<short-slug>.json
+File name: <agent>-<kind>-<short-slug>.json, always inside ai-team\outbox\drafts\<today>\ (never directly in
+ai-team\outbox\drafts\). Never overwrite or edit an existing draft file: if the name is taken, add -2, -3 and so on.
+The runner keeps the old file and saves your version under a new name if you do.

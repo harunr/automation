@@ -14,6 +14,7 @@ Full manual: "Webtricker AI Automation Team: Setup Guide" (Claude Doc).
 - `ai-team/scripts/`: runner, Zoho, Outcomora and Task Scheduler scripts (PowerShell).
 - `ai-team/state/`: shared memory. Real files are git-ignored; only `*.example.*` templates are committed.
 - `ai-team/inbox`, `outbox`, `logs`: created on first run, git-ignored (lead data never goes to GitHub).
+- `ai-team/desktop/`: the desktop app (command box, draft approvals, logs). See its README.
 
 ## 1. Fill in your private files (20 min)
 Copy each template and fill it in. These copies are git-ignored and stay on your PC.
@@ -36,6 +37,17 @@ The Zoho drafts made from Claude chat use Claude's own Zoho connector. These scr
 4. `powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-test.ps1`
    It saves one test draft to yourself and prints your accountId (put it in `ZOHO_ACCOUNT_ID`).
 
+## 2b. Claude login for the AI team (5 min, once)
+AI team runs use their own Claude Code folder (`%LOCALAPPDATA%\WebtrickerAI\claude`), so the env block in your
+personal `~\.claude\settings.json` (a gateway such as OmniRoute, tokens, model) never applies to them and your
+private files only go to Anthropic. Log in there once with your claude.ai account:
+```powershell
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\claude-login.ps1
+```
+Type `/login`, sign in, then `/exit` (or press **Log in Claude for the AI team** on the app's Today screen).
+Runs refuse Claude, and fall back to Gemini, if the repo's own Claude settings point to another route or Claude
+reports an API key or a non-Anthropic model.
+
 ## 3. First agent test (week 1)
 ```powershell
 .\ai-team\scripts\zoho-fetch-inbox.ps1
@@ -51,11 +63,40 @@ Edit `.claude\agents\lead-communication.md` until 3 runs in a row need no edits.
 - After the Outcomora PR is merged and deployed: set `OUTCOMORA_URL` and `AGENT_TOKEN`
   (the same value as `AGENT_TOKEN` in Outcomora's environment). Approve on the Automation 90D tab.
 
+## 4b. Outreach log stays current by itself
+`ai-team\scripts\zoho-sync-outreach.ps1` reads your Zoho **Sent** folder (read only: it never sends, drafts,
+moves or deletes) and adds new rows to `state\memory\outreach.md`: date (Dhaka) | name | email | step | status.
+Step counts up per address; a mail with "close the loop" or "last email" gets `sent, closed`. Rows you already
+wrote by hand (same date and address) are not added again. It runs before the morning and night runs, and from
+the desktop app's Scripts list. Mail to your own domains is skipped; add other addresses or `@domain` lines to
+`state\outreach-skip.txt` to skip them too. First run looks back 7 days (`-Days 14` for more).
+```powershell
+.\ai-team\scripts\zoho-sync-outreach.ps1
+```
+
+## 4c. Your Google Sheets tracker and Outcomora get the same updates
+- **Outcomora:** each outreach sync sends that day's sent-mail count to the Automation 90D KPIs
+  (`/api/agent/metrics`), and the night run sends the full KPI row. Needs `OUTCOMORA_URL` and `AGENT_TOKEN`.
+- **Tracker (Google Sheet):** `push-tracker.ps1` adds new outreach rows, decisions and daily KPIs to three tabs
+  it creates in your tracker ("AI Outreach Log", "AI Decisions", "AI Daily KPIs"). Append only; your other tabs
+  are not touched. Setup, once: paste `ai-team\integrations\tracker-append.gs` into the tracker
+  (Extensions > Apps Script), set the script property `TRACKER_SECRET`, deploy it as a Web app (Execute as: Me,
+  Who has access: Anyone), then put `TRACKER_WEBHOOK_URL` and `TRACKER_WEBHOOK_SECRET` in `config\.env`.
+  Runs after the morning and night runs.
+
 ## 5. Schedule
 `powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1`
 Saturday to Thursday (Friday off): 07:30 morning, 13:00 midday, 19:30 evening, 23:00 night.
 Sunday 09:30 weekly SEO/content/growth, Saturday 18:00 scorecard. Keep the PC awake then.
 Pause one agent: add its name to `ai-team\config\paused.txt` (or press Pause in Outcomora).
+
+## 6. Desktop app (optional, recommended)
+`ai-team\desktop\` is a small Windows app: a command box to run any agent with a task, buttons for
+the daily runs and scripts, a Drafts list with Approve / Reject (writes `outbox\approvals.csv`), and
+logs. It never sends. Claude Code runs agents first; if it fails (usage limit or error),
+`run-agent.ps1` reruns the task on Gemini CLI (one-time setup: `npm install -g @google/gemini-cli`
+and `GEMINI_API_KEY` in `config\.env`; no key = no fallback). Change the order in the app's Settings (`config\engines.json`). Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
+`npm install` and `npm run dev` in `ai-team\desktop`).
 
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
