@@ -79,7 +79,9 @@ function Get-EngineConfig {
   # idle_seconds: a run that prints nothing this long counts as stuck (then the other engine takes over).
   # max_minutes: a run longer than this is stopped.
   # approvals: 'app' = approve in the desktop app (outbox\approvals.csv); 'outcomora' = on Outcomora's Automation 90D tab.
-  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true; idle_seconds = 120; max_minutes = 20; approvals = 'app' }
+  # gemini_auth: 'api_key' = Gemini CLI with GEMINI_API_KEY; 'google_login' = Antigravity CLI (agy) with your
+  # Google AI Pro login (Gemini CLI no longer accepts personal Google logins).
+  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true; idle_seconds = 120; max_minutes = 20; approvals = 'app'; gemini_auth = 'api_key' }
   $f = Join-Path $Team 'config\engines.json'
   if (Test-Path $f) {
     try {
@@ -89,6 +91,7 @@ function Get-EngineConfig {
       if ([int]$j.idle_seconds -ge 30) { $c.idle_seconds = [int]$j.idle_seconds }
       if ([int]$j.max_minutes -ge 2) { $c.max_minutes = [int]$j.max_minutes }
       if ($j.approvals -in 'app', 'outcomora') { $c.approvals = $j.approvals }
+      if ($j.gemini_auth -in 'api_key', 'google_login') { $c.gemini_auth = $j.gemini_auth }
     } catch { Write-Log 'runner' "engines.json unreadable, using Claude first with Gemini fallback: $_" }
   }
   return $c

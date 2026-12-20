@@ -109,6 +109,7 @@
     $("root").value = info.root;
     $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
     $("approvals").value = info.engines.approvals;
+    $("gemini-auth").value = info.engines.gemini_auth;
     $("mode-text").textContent = info.outcomora_mode
       ? "Outcomora mode: you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
       : (info.env_found
@@ -203,7 +204,7 @@
     const line = e.payload.line;
     if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
     if (line.startsWith("PRIVACY: ")) { const pv = line.slice(9).trim(); $("run-privacy").textContent = pv === "public" ? "Public task" : "Private task"; return; }
-    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"; $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
+    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.startsWith("AUTH: Gemini") ? "Gemini: Pro login" : (line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"); $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
     out(line, e.payload.stream === "err" ? "err" : "");
   });
   listen("run-done", async (e) => {
@@ -338,6 +339,10 @@
     } catch (_) { /* ignore */ }
   }
 
+  $("agy-login").addEventListener("click", async () => {
+    await call("open_agy_login");
+    alert("A PowerShell window opened with agy login. Sign in with the Google account that has Gemini Pro.");
+  });
   $("claude-login").addEventListener("click", async () => {
     await call("open_claude_login");
     $("dec-status").textContent = "";
@@ -398,6 +403,10 @@
   $("log-date").addEventListener("change", loadLogs);
 
   // ---------- settings ----------
+  $("save-gemini-auth").addEventListener("click", async () => {
+    info.engines = await call("set_engines", { primary: info.engines.primary, fallback: info.engines.fallback, geminiAuth: $("gemini-auth").value });
+    await loadInfo();
+  });
   $("save-approvals").addEventListener("click", async () => {
     info.engines = await call("set_engines", { primary: info.engines.primary, fallback: info.engines.fallback, approvals: $("approvals").value });
     await loadInfo();

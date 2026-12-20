@@ -86,6 +86,13 @@ struct Engines {
     /// "app" = approve in this app (outbox\\approvals.csv); "outcomora" = on Outcomora's Automation 90D tab.
     #[serde(default = "default_approvals")]
     approvals: String,
+    /// "api_key" = Gemini CLI with GEMINI_API_KEY; "google_login" = Antigravity CLI (agy) with the Google AI Pro login.
+    #[serde(default = "default_gemini_auth")]
+    gemini_auth: String,
+}
+
+fn default_gemini_auth() -> String {
+    "api_key".into()
 }
 
 fn default_approvals() -> String {
@@ -107,6 +114,7 @@ impl Default for Engines {
             idle_seconds: default_idle(),
             max_minutes: default_max(),
             approvals: default_approvals(),
+            gemini_auth: default_gemini_auth(),
         }
     }
 }
@@ -312,6 +320,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri passes each setting as its own argument.
 fn set_engines(
     app: AppHandle,
     state: State<AppState>,
@@ -320,6 +329,7 @@ fn set_engines(
     idle_seconds: Option<u32>,
     max_minutes: Option<u32>,
     approvals: Option<String>,
+    gemini_auth: Option<String>,
 ) -> Result<Engines, String> {
     if primary != "claude" && primary != "gemini" {
         return Err(format!("Unknown engine: {primary}"));
@@ -335,6 +345,11 @@ fn set_engines(
             Some("outcomora") => "outcomora".into(),
             Some("app") => "app".into(),
             _ => old.approvals,
+        },
+        gemini_auth: match gemini_auth.as_deref() {
+            Some("google_login") => "google_login".into(),
+            Some("api_key") => "api_key".into(),
+            _ => old.gemini_auth,
         },
     };
     fs::write(t.join("config").join("engines.json"), serde_json::to_string_pretty(&e).unwrap()).map_err(|e| e.to_string())?;
@@ -830,6 +845,21 @@ fn open_claude_login(app: AppHandle, state: State<AppState>) -> Result<(), Strin
     }
 }
 
+/// Opens a PowerShell window running `agy login`: one-time Google sign-in for Gemini Pro through Antigravity CLI.
+#[tauri::command]
+fn open_agy_login() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/c", "start", "", "powershell", "-NoExit", "-Command", "agy login; agy login --status; if ($LASTEXITCODE -eq 0) { 'Signed in. You can close this window.' }"])
+            .spawn()
+            .map_err(|e| format!("Could not open PowerShell: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("Run agy login on your PC.".into())
+}
+
 // ---------- decisions ----------
 
 fn dhaka_today() -> String {
@@ -942,13 +972,19 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
     for (key, name, ok_note, bad_note) in [
         ("ZOHO_REFRESH_TOKEN", "Zoho key", "set", "not set: inbox fetch, outreach sync and Zoho drafts are off"),
         ("ZOHO_ACCOUNT_ID", "Zoho account id", "set", "not set: run zoho-test once and copy the id it prints"),
-        ("GEMINI_API_KEY", "Gemini fallback", "on", "off: no GEMINI_API_KEY"),
+        ("GEMINI_API_KEY", "Gemini API key", "set", "not set (only needed in API key mode)"),
         ("OMNIROUTE_BASE_URL", "OmniRoute for public work", "on", "off: no OMNIROUTE_BASE_URL"),
         ("TELEGRAM_BOT_TOKEN", "Telegram alerts", "on", "off: no TELEGRAM_BOT_TOKEN"),
     ] {
         let ok = env_has_value(&t, key).1;
         checks.push(Check { name: name.into(), ok, note: if ok { ok_note.into() } else { bad_note.into() } });
     }
+    let gauth = read_engines(&t).gemini_auth;
+    checks.push(Check {
+        name: "Gemini mode".into(),
+        ok: true,
+        note: if gauth == "google_login" { "your Google AI Pro login, through Antigravity CLI (agy)".into() } else { "API key (Gemini CLI)".into() },
+    });
     let logged = team_claude_logged_in();
     checks.push(Check {
         name: "Claude login for the AI team".into(),
@@ -1021,6 +1057,7 @@ pub fn run() {
             list_decisions,
             overview,
             open_claude_login,
+            open_agy_login,
             run_agent,
             run_plan,
             run_script,

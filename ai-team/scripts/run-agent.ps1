@@ -89,7 +89,7 @@ function Resolve-Cli([string]$Name, [string[]]$Targets) {
 
 # Runs the program, calls $OnLine for every output line (it may return a reason to stop), and stops the
 # program if it prints nothing for $IdleSec seconds or runs longer than $MaxSec seconds.
-function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile, [hashtable]$EnvSet = @{}, [string[]]$EnvRemove = @()) {
+function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile, [hashtable]$EnvSet = @{}, [string[]]$EnvRemove = @(), [string]$WorkDir = $Root) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $Cli.exe
   $argv = @($Cli.pre) + @($Arguments)
@@ -102,7 +102,7 @@ function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [script
   $psi.CreateNoWindow = $true
   $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
   $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
-  $psi.WorkingDirectory = $Root
+  $psi.WorkingDirectory = $WorkDir
   foreach ($n in $EnvRemove) { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }
   foreach ($k in $EnvSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$EnvSet[$k] }
   $proc = [Diagnostics.Process]::Start($psi)
@@ -272,6 +272,7 @@ function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
 }
 
 function Invoke-Gemini {
+  if ($cfg.gemini_auth -eq 'google_login') { return Invoke-Agy }
   if (-not $env:GEMINI_API_KEY) {
     return @{ ok = $false; why = 'Gemini fallback is off: no GEMINI_API_KEY in ai-team\config\.env' }
   }
@@ -344,6 +345,77 @@ $private
   New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
   Add-Content -Path $report -Value "# $Agent on Gemini, $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
   Say "Gemini saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini.md"
+  return @{ ok = $true; log = $file }
+}
+
+# Gemini through Antigravity CLI (agy) with your Google AI Pro login. Google: consumer prompts are used for
+# training only while Antigravity's "Enable Telemetry" is on, so private files go only with
+# AGY_SEND_PRIVATE_FILES=true (set it after turning telemetry off). agy runs in an empty folder of its own,
+# read-only (--mode plan), with the instructions in a file there; it returns drafts as json blocks.
+function Invoke-Agy {
+  $cli = Get-Command agy -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $cli) { return @{ ok = $false; why = 'Antigravity CLI (agy) is not installed: install it from antigravity.google/download' } }
+  if ($privacy -eq 'private' -and $env:AGY_SEND_PRIVATE_FILES -ne 'true') {
+    return @{ ok = $false; why = 'private task: Gemini Pro login gets private work only with AGY_SEND_PRIVATE_FILES=true, after you turn off Enable Telemetry in Antigravity' }
+  }
+  $exe = Resolve-Cli 'agy' @()
+  # Signed in? (agy login --status exits 0 when signed in)
+  $chk = Invoke-Streamed $exe @('login', '--status') $null { param($l, $s) return $null } 30 60 (Join-Path $logDir 'agy-status.txt') @{} @('GEMINI_API_KEY', 'GOOGLE_API_KEY')
+  if ($chk.code -ne 0) { return @{ ok = $false; why = 'Antigravity is not signed in: press "Log in Gemini Pro (Antigravity)" on the Today screen once' } }
+  $private = if ($privacy -eq 'private') { Get-PrivateContext } else { '(Public task: no private files.)' }
+  $work = Join-Path $env:TEMP "webtricker-agy-$PID"
+  New-Item -ItemType Directory -Force $work | Out-Null
+  $ctx = @"
+You are the Webtricker AI team agent "$Agent". Today is $Today (Asia/Dhaka).
+TASK: $Task
+
+Do not run commands or change files. Answer in text. Put EACH draft as its own fenced block that starts with
+``````json and holds one object in the draft format from the rules; the runner saves it. Report text goes outside
+the json blocks. You only draft; Mosharaf approves and sends himself. End with the DONE line from the rules.
+
+===== AGENT INSTRUCTIONS =====
+$(Get-AgentInstructions)
+
+===== TEAM RULES =====
+$(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
+
+===== MOSHARAF'S DECISIONS =====
+$(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+
+===== FILES =====
+$private
+"@
+  [IO.File]::WriteAllText((Join-Path $work 'context.md'), $ctx, (New-Object System.Text.UTF8Encoding $false))
+  Say 'PHASE: gemini running'
+  Say 'AUTH: Gemini is using your Google AI Pro login (Antigravity CLI)'
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-agy.txt"
+  $acc = @{ text = New-Object System.Text.StringBuilder }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match '(?i)quota|rate.?limit|resource.?exhausted|\b429\b') { return 'Gemini Pro limit reached' }
+      if ($line -match '(?i)not (signed|logged) in|login required|unauthenticated') { return 'Antigravity is not signed in: press "Log in Gemini Pro (Antigravity)" on the Today screen' }
+      return $null
+    }
+    [void]$acc.text.AppendLine($line)
+    return $null
+  }
+  $agyArgs = @('-p', 'Read context.md in this folder and do the TASK in it, following every rule there. Reply with your answer only.',
+    '--output-format', 'text', '--mode', 'plan')
+  # agy prints its answer when the turn ends, so only the total time limit applies here.
+  try {
+    $r = Invoke-Streamed $exe $agyArgs $null $on ($cfg.max_minutes * 60) ($cfg.max_minutes * 60) $file @{} @('GEMINI_API_KEY', 'GOOGLE_API_KEY') $work
+  } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+  $response = $acc.text.ToString().Trim()
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or -not $response) { return @{ ok = $false; why = "Antigravity exit $($r.code), see $file"; log = $file } }
+  Say 'PHASE: saving drafts'
+  $n = Save-GeminiDrafts $response 'engine_gemini_pro'
+  $report = Join-Path $Team "outbox\reports\$Today-$Agent-gemini-pro.md"
+  New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+  Add-Content -Path $report -Value "# $Agent on Gemini Pro (Antigravity), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
+  Say "Gemini Pro saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini-pro.md"
   return @{ ok = $true; log = $file }
 }
 
