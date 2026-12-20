@@ -31,6 +31,12 @@
           <h2>Give a task</h2>
           <label for="agent">Agent</label>
           <select id="agent"></select>
+          <label for="engine">Engine</label>
+          <select id="engine">
+            <option value="auto">Auto (from Settings)</option>
+            <option value="claude">Claude only</option>
+            <option value="gemini">Gemini only</option>
+          </select>
           <label for="task">Task</label>
           <textarea id="task" rows="5" placeholder="e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
           <div class="row">
@@ -112,6 +118,18 @@
           <button id="save-root">Save</button>
         </div>
         <p class="small" id="root-status"></p>
+        <h2>AI engine</h2>
+        <p class="muted">Which engine runs agents first, for scheduled runs too. If it fails (usage limit or error), the other one runs the same task.</p>
+        <div class="row">
+          <select id="primary-engine">
+            <option value="claude">Claude Code first</option>
+            <option value="gemini">Gemini CLI first</option>
+          </select>
+          <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
+          <button id="save-engines">Save</button>
+        </div>
+        <p class="small" id="engines-status"></p>
+        <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code>, then run <code>gemini</code> and sign in with your Gemini Pro Google account. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
         <h2>Approval mode</h2>
         <p class="muted" id="mode-text"></p>
       </div>

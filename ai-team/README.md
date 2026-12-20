@@ -61,7 +61,9 @@ Pause one agent: add its name to `ai-team\config\paused.txt` (or press Pause in 
 ## 6. Desktop app (optional, recommended)
 `ai-team\desktop\` is a small Windows app: a command box to run any agent with a task, buttons for
 the daily runs and scripts, a Drafts list with Approve / Reject (writes `outbox\approvals.csv`), and
-logs. It never sends. Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
+logs. It never sends. Claude Code runs agents first; if it fails (usage limit or error),
+`run-agent.ps1` reruns the task on Gemini CLI (one-time setup: `npm install -g @google/gemini-cli`,
+then `gemini` to sign in). Change the order in the app's Settings (`config\engines.json`). Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
 `npm install` and `npm run dev` in `ai-team\desktop`).
 
 ## Not tested yet

@@ -1,0 +1,24 @@
+{
+  "tools": {
+    "exclude": [
+      "run_shell_command",
+      "write_file",
+      "replace",
+      "web_fetch",
+      "write_todos",
+      "invoke_agent",
+      "activate_skill",
+      "take_snapshot",
+      "ask_user",
+      "tracker_create_task",
+      "tracker_update_task",
+      "tracker_add_dependency"
+    ]
+  },
+  "mcp": {
+    "allowed": ["no-mcp-servers-for-ai-team-runs"]
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  }
+}

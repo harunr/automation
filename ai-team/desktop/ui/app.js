@@ -103,8 +103,17 @@
       el("button", { text: a.replace("lead-", "") + ": " + t.slice(0, 38) + (t.length > 38 ? "…" : ""), title: t,
         onclick: () => { $("agent").value = a; $("task").value = t; $("task").focus(); } })));
 
+    $("primary-engine").value = info.engines.primary;
+    $("fallback").checked = info.engines.fallback;
+    $("engines-status").textContent = engineText(info.engines);
     renderAgents();
     setRunning(info.running ?? null, info.running ? "a run is still going" : "");
+  }
+
+  function engineText(e) {
+    const other = e.primary === "claude" ? "Gemini" : "Claude";
+    const first = e.primary === "claude" ? "Claude" : "Gemini";
+    return e.fallback ? `${first} runs first; ${other} takes over if it fails.` : `${first} only; no fallback.`;
   }
 
   function renderAgents() {
@@ -122,10 +131,11 @@
     const agent = $("agent").value;
     const task = $("task").value.trim();
     if (!task) { $("task").focus(); return; }
-    const id = await call("run_agent", { agent, task });
+    const engine = $("engine").value;
+    const id = await call("run_agent", { agent, task, engine });
     $("output").replaceChildren();
     out(`> ${agent}: ${task}`, "sys");
-    out("Claude Code is working. Agent runs can take a few minutes; the agent's answer shows here when it finishes.", "sys");
+    out("Working. Agent runs can take a few minutes; the agent's answer shows here when it finishes.", "sys");
     setRunning(id, agent);
   }
   async function runPlan() {
@@ -176,6 +186,7 @@
     try {
       const j = JSON.parse(text);
       if (j && typeof j.result === "string") return j.result;
+      if (j && typeof j.response === "string") return j.response; // Gemini CLI
     } catch (_) { /* not plain JSON: PowerShell may have added lines */ }
     const m = text.match(/"result"\s*:\s*"((?:[^"\\]|\\.)*)"/);
     if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch (_) { /* fall through */ } }
@@ -257,6 +268,10 @@
   $("log-date").addEventListener("change", loadLogs);
 
   // ---------- settings ----------
+  $("save-engines").addEventListener("click", async () => {
+    info.engines = await call("set_engines", { primary: $("primary-engine").value, fallback: $("fallback").checked });
+    $("engines-status").textContent = "Saved. " + engineText(info.engines);
+  });
   $("save-root").addEventListener("click", async () => {
     await call("set_root", { path: $("root").value });
     await loadInfo();

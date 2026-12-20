@@ -4,7 +4,8 @@
 //! - run one of the existing ai-team PowerShell scripts (fixed allowlist) or one agent with a task,
 //! - list agent drafts in ai-team\outbox\drafts and mark them Approved / Rejected / Pending in
 //!   ai-team\outbox\approvals.csv (the same file push-drafts.ps1 and zoho-make-drafts.ps1 use),
-//! - show run logs, pause or resume an agent (ai-team\config\paused.txt).
+//! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
+//! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI).
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
 //! command for any of that, no free-form shell, and it never reads secret values from config\.env
@@ -64,6 +65,28 @@ struct Info {
     plans: Vec<String>,
     scripts: Vec<ScriptInfo>,
     running: Option<u64>,
+    engines: Engines,
+}
+
+/// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
+#[derive(Serialize, Deserialize, Clone)]
+struct Engines {
+    primary: String,
+    fallback: bool,
+}
+
+impl Default for Engines {
+    fn default() -> Self {
+        Engines { primary: "claude".into(), fallback: true }
+    }
+}
+
+fn read_engines(team: &Path) -> Engines {
+    fs::read_to_string(team.join("config").join("engines.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Engines>(s.trim_start_matches('\u{feff}')).ok())
+        .filter(|e| e.primary == "claude" || e.primary == "gemini")
+        .unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -250,7 +273,19 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
             .map(|(n, l)| ScriptInfo { name: n.to_string(), label: l.to_string() })
             .collect(),
         running,
+        engines: read_engines(&t),
     }
+}
+
+#[tauri::command]
+fn set_engines(app: AppHandle, state: State<AppState>, primary: String, fallback: bool) -> Result<Engines, String> {
+    if primary != "claude" && primary != "gemini" {
+        return Err(format!("Unknown engine: {primary}"));
+    }
+    let t = team(&app, &state);
+    let e = Engines { primary, fallback };
+    fs::write(t.join("config").join("engines.json"), serde_json::to_string_pretty(&e).unwrap()).map_err(|e| e.to_string())?;
+    Ok(read_engines(&t))
 }
 
 #[tauri::command]
@@ -408,9 +443,14 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
     Ok(id)
 }
 
-/// Runs one agent with a task through run-agent.ps1 (claude -p --agent ... with agent-settings.json).
+/// Runs one agent with a task through run-agent.ps1: Claude Code (claude -p --agent, agent-settings.json),
+/// with Gemini CLI as fallback per engines.json. engine = auto | claude | gemini.
 #[tauri::command]
-fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String) -> Result<u64, String> {
+fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String, engine: Option<String>) -> Result<u64, String> {
+    let engine = engine.unwrap_or_else(|| "auto".into());
+    if !["auto", "claude", "gemini"].contains(&engine.as_str()) {
+        return Err(format!("Unknown engine: {engine}"));
+    }
     let r = root(&app, &state);
     if !list_agents(&r).contains(&agent) {
         return Err(format!("Unknown agent: {agent}"));
@@ -434,7 +474,8 @@ fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String
         return Err(format!("Task is too long (max {MAX_TASK_CHARS} characters)."));
     }
     let label = format!("{agent}: {task}");
-    start(app, &state, "run-agent", vec!["-Agent".into(), agent.clone(), "-Task".into(), task], label, Some(agent))
+    let args = vec!["-Agent".into(), agent.clone(), "-Task".into(), task, "-Engine".into(), engine];
+    start(app, &state, "run-agent", args, label, Some(agent))
 }
 
 #[tauri::command]
@@ -710,6 +751,7 @@ pub fn run() {
             get_info,
             set_root,
             set_paused,
+            set_engines,
             run_agent,
             run_plan,
             run_script,
@@ -761,6 +803,20 @@ mod tests {
         assert_eq!(again[0]["Status"], "Approved");
         assert_eq!(again[0]["Body"], "Line 1\r\nLine \"2\"");
         assert!(fs::read(&p).unwrap().starts_with(&[0xEF, 0xBB, 0xBF]));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn engines_default_and_parse() {
+        let dir = std::env::temp_dir().join(format!("aiteam-eng-{}", std::process::id()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        assert_eq!(read_engines(&dir).primary, "claude");
+        assert!(read_engines(&dir).fallback);
+        fs::write(dir.join("config").join("engines.json"), "\u{feff}{\"primary\":\"gemini\",\"fallback\":false}").unwrap();
+        let e = read_engines(&dir);
+        assert_eq!((e.primary.as_str(), e.fallback), ("gemini", false));
+        fs::write(dir.join("config").join("engines.json"), "{\"primary\":\"gpt\",\"fallback\":true}").unwrap();
+        assert_eq!(read_engines(&dir).primary, "claude");
         fs::remove_dir_all(&dir).ok();
     }
 

@@ -61,3 +61,5 @@ button.ok { color: var(--ok); } button.bad { color: var(--danger); }
 .empty { color: var(--muted); padding: 20px; text-align: center; }
 @media (max-width: 1000px) { .grid2, .grid-logs { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+code { font-family: var(--mono); font-size: 12px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }

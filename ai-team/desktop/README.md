@@ -11,6 +11,15 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
   The agent's answer shows in the Output panel when the run ends.
+- **Engines (Claude first, Gemini as fallback):** if a Claude Code run fails (usage limit or error),
+  `run-agent.ps1` runs the same task on Gemini CLI (`gemini -p`) and the Output panel shows which engine
+  ran. Settings > AI engine picks which runs first and whether to fall back; it writes
+  `ai-team\config\engines.json` (git-ignored). Scheduled runs use the same setting. The Engine box above
+  the task lets you force one engine for a single run (handy for testing Gemini).
+  On Gemini, the agent gets its `.claude\agents\<agent>.md` instructions, `RULES.md`, your private memory
+  files and recent inbox files in the prompt, and runs with `config\gemini-settings.json`: no shell, no
+  file writes, no web fetch, no MCP servers. It returns drafts as json blocks; the runner saves them to
+  `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
   `zoho-fetch-inbox`, `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
   `zoho-test`, `push-metrics`. Only these; there is no free-form shell.
@@ -48,6 +57,10 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
    ```
    The installer is in `ai-team\desktop\src-tauri\target\release\bundle\nsis\`. Install it, then open
    Settings in the app and check the folder is `D:\automation`.
+
+For the Gemini fallback, once: `npm install -g @google/gemini-cli`, then run `gemini` and sign in with
+your Gemini Pro Google account. Gemini will see the same private files Claude sees (memory, leads,
+inbox), so check the data-use setting of that Google account.
 
 The app needs README steps 1 and 2 done first (private files, `config\.env`, Zoho key). Without
 `config\.env` every script stops at `Import-Env`, and the app shows a yellow note saying so.
