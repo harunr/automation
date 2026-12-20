@@ -14,6 +14,7 @@ Full manual: "Webtricker AI Automation Team: Setup Guide" (Claude Doc).
 - `ai-team/scripts/`: runner, Zoho, Outcomora and Task Scheduler scripts (PowerShell).
 - `ai-team/state/`: shared memory. Real files are git-ignored; only `*.example.*` templates are committed.
 - `ai-team/inbox`, `outbox`, `logs`: created on first run, git-ignored (lead data never goes to GitHub).
+- `ai-team/desktop/`: the desktop app (command box, draft approvals, logs). See its README.
 
 ## 1. Fill in your private files (20 min)
 Copy each template and fill it in. These copies are git-ignored and stay on your PC.
@@ -56,6 +57,12 @@ Edit `.claude\agents\lead-communication.md` until 3 runs in a row need no edits.
 Saturday to Thursday (Friday off): 07:30 morning, 13:00 midday, 19:30 evening, 23:00 night.
 Sunday 09:30 weekly SEO/content/growth, Saturday 18:00 scorecard. Keep the PC awake then.
 Pause one agent: add its name to `ai-team\config\paused.txt` (or press Pause in Outcomora).
+
+## 6. Desktop app (optional, recommended)
+`ai-team\desktop\` is a small Windows app: a command box to run any agent with a task, buttons for
+the daily runs and scripts, a Drafts list with Approve / Reject (writes `outbox\approvals.csv`), and
+logs. It never sends. Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
+`npm install` and `npm run dev` in `ai-team\desktop`).
 
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`

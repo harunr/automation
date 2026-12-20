@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Webtricker AI Team</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <strong>Webtricker AI Team</strong>
+      <span class="muted" id="today"></span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
+      <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
+      <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
+      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
+    </nav>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+  <p class="rule">Agents draft. You approve here. You send from Zoho yourself. This app never sends, posts or applies.</p>
+
+  <main>
+    <!-- Command -->
+    <section class="view" id="view-command">
+      <div class="grid2">
+        <div class="card">
+          <h2>Give a task</h2>
+          <label for="agent">Agent</label>
+          <select id="agent"></select>
+          <label for="task">Task</label>
+          <textarea id="task" rows="5" placeholder="e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+          <div class="row">
+            <button class="primary" id="run-agent">Run agent</button>
+            <button id="stop" disabled>Stop</button>
+            <span class="muted small">Ctrl+Enter runs</span>
+          </div>
+          <div class="quick" id="quick"></div>
+        </div>
+        <div class="card">
+          <h2>Runs and scripts</h2>
+          <label for="plan">Daily or weekly run</label>
+          <div class="row">
+            <select id="plan"></select>
+            <button id="run-plan">Run now</button>
+          </div>
+          <label>Scripts</label>
+          <div class="scripts" id="scripts"></div>
+          <label>Agents</label>
+          <div class="agents" id="agents"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <h2>Output <span class="muted small" id="run-label"></span></h2>
+          <button id="clear-output">Clear</button>
+        </div>
+        <pre class="output" id="output" aria-live="polite"></pre>
+      </div>
+    </section>
+
+    <!-- Drafts -->
+    <section class="view" id="view-drafts" hidden>
+      <div class="row between">
+        <div class="row">
+          <select id="draft-filter">
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+            <option value="InZoho">In Zoho</option>
+            <option value="all">All</option>
+          </select>
+          <select id="draft-days">
+            <option value="1">Today</option>
+            <option value="7" selected>Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+          <button id="refresh-drafts">Refresh</button>
+        </div>
+        <button id="make-zoho" title="Runs zoho-make-drafts.ps1: approved emails become Zoho drafts. Nothing is sent.">Make Zoho drafts from approved</button>
+      </div>
+      <div class="drafts" id="drafts"></div>
+    </section>
+
+    <!-- Logs -->
+    <section class="view" id="view-logs" hidden>
+      <div class="grid-logs">
+        <div class="card">
+          <div class="row">
+            <input type="date" id="log-date">
+            <button id="refresh-logs">Refresh</button>
+          </div>
+          <ul class="loglist" id="loglist"></ul>
+        </div>
+        <div class="card">
+          <h2 id="log-name">Pick a log</h2>
+          <pre class="output tall" id="log-text"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="view" id="view-settings" hidden>
+      <div class="card">
+        <h2>Automation folder</h2>
+        <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
+        <div class="row">
+          <input type="text" id="root" class="grow" spellcheck="false">
+          <button id="save-root">Save</button>
+        </div>
+        <p class="small" id="root-status"></p>
+        <h2>Approval mode</h2>
+        <p class="muted" id="mode-text"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

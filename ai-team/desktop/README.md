@@ -1,0 +1,62 @@
+# Webtricker AI Team desktop app (ai-team/desktop)
+
+A small Windows app (Tauri 2) for commanding the AI team from your PC. It runs the same
+`ai-team\scripts\*.ps1` files you already have, on your machine only.
+
+**It drafts and queues. It never sends.** There is no button or command that sends email, posts,
+comments, connects, applies, pays, pushes or deploys. You still send from Zoho yourself.
+
+## What it does
+- **Command:** pick an agent (`.claude\agents\*.md`), type a task, press Run agent (Ctrl+Enter).
+  It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
+  `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
+  The agent's answer shows in the Output panel when the run ends.
+- **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
+  `zoho-fetch-inbox`, `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
+  `zoho-test`, `push-metrics`. Only these; there is no free-form shell.
+- **Pause / Resume** an agent (edits `ai-team\config\paused.txt`).
+- **Drafts:** every JSON draft in `ai-team\outbox\drafts\<date>\`. Approve / Reject / Back to pending
+  writes the Status column of `ai-team\outbox\approvals.csv`, the same file `push-drafts.ps1` and
+  `zoho-make-drafts.ps1` use. After approving, press **Make Zoho drafts from approved**, then open
+  Zoho, check each draft and its date, and press Send yourself.
+  If `OUTCOMORA_URL` is filled in `ai-team\config\.env`, you approve on Outcomora's Automation 90D tab
+  instead and this app only lists the drafts.
+- **Logs:** everything in `ai-team\logs\<date>\`.
+- **Settings:** the automation folder (default `D:\automation`).
+
+It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It never shows or copies secrets.
+
+## Build and run on Windows (first time, about 20 minutes)
+1. Install the Tauri prerequisites once:
+   - Microsoft C++ Build Tools: "Desktop development with C++".
+   - Rust: https://rustup.rs (default options).
+   - Node.js LTS (you probably have it).
+   - WebView2 is already on Windows 11.
+2. Get this branch and start the app in dev mode:
+   ```powershell
+   cd D:\automation
+   git fetch origin
+   git checkout claude/ai-team-desktop   # after merge: git checkout main; git pull
+   cd ai-team\desktop
+   npm install
+   npm run dev
+   ```
+   The first build compiles Rust and takes a few minutes. Later starts are fast.
+3. Build an installer you can pin to the taskbar:
+   ```powershell
+   npm run build
+   ```
+   The installer is in `ai-team\desktop\src-tauri\target\release\bundle\nsis\`. Install it, then open
+   Settings in the app and check the folder is `D:\automation`.
+
+The app needs README steps 1 and 2 done first (private files, `config\.env`, Zoho key). Without
+`config\.env` every script stops at `Import-Env`, and the app shows a yellow note saying so.
+
+## Files
+- `ui/`: the window (plain HTML, CSS, JS; no build step).
+- `src-tauri/src/lib.rs`: the commands the window may call (allowlisted scripts, drafts, logs).
+- `src-tauri/capabilities/default.json`: Tauri permissions (core events only).
+
+## Not tested yet
+Built and unit-tested on Linux (Rust tests for path checks, `.env` check and the approvals.csv format).
+Not yet run on Windows. If `npm run dev` or a button fails, send the error text.

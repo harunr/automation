@@ -1,0 +1,14 @@
+{
+  "name": "webtricker-ai-team-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local desktop control panel for the Webtricker AI team (draft-only).",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check": "node --check ui/app.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

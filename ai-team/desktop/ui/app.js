@@ -1,0 +1,266 @@
+// Webtricker AI Team desktop UI. Plain JS, no build step.
+// Everything shown from drafts and logs goes in with textContent, never innerHTML.
+(() => {
+  "use strict";
+  const T = window.__TAURI__;
+  const invoke = T.core.invoke;
+  const listen = T.event.listen;
+  const $ = (id) => document.getElementById(id);
+
+  let info = null;
+  let currentRun = null;
+
+  const QUICK = [
+    ["lead-engineer", "Plan today's work and tell me what each lead should draft."],
+    ["lead-collections", "Draft today's cold email and follow-up steps."],
+    ["lead-communication", "Triage today's inbox and chats and draft replies."],
+    ["lead-growth", "Draft job applications for today's job list."],
+    ["lead-marketing", "Draft tomorrow's LinkedIn post from this week's content calendar."],
+    ["lead-seo", "Write this week's SEO report for webtricker.com."],
+  ];
+
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) e.append(k);
+    return e;
+  }
+
+  function out(line, cls) {
+    const o = $("output");
+    o.append(el("span", { class: cls || "", text: line + "\n" }));
+    o.scrollTop = o.scrollHeight;
+  }
+
+  function banner(text) {
+    const b = $("banner");
+    b.hidden = !text;
+    b.textContent = text || "";
+  }
+
+  function setRunning(id, label) {
+    currentRun = id;
+    $("stop").disabled = id == null;
+    for (const b of document.querySelectorAll("[data-runs]")) b.disabled = id != null;
+    $("run-label").textContent = label ? "· " + label : "";
+  }
+
+  async function call(cmd, args) {
+    try {
+      return await invoke(cmd, args);
+    } catch (e) {
+      out("Error: " + e, "err");
+      banner(String(e));
+      throw e;
+    }
+  }
+
+  // ---------- tabs ----------
+  for (const t of document.querySelectorAll(".tab")) {
+    t.addEventListener("click", () => {
+      for (const x of document.querySelectorAll(".tab")) {
+        x.classList.toggle("active", x === t);
+        x.setAttribute("aria-selected", x === t ? "true" : "false");
+      }
+      for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + t.dataset.view;
+      if (t.dataset.view === "drafts") loadDrafts();
+      if (t.dataset.view === "logs") loadLogs();
+    });
+  }
+
+  // ---------- info ----------
+  async function loadInfo() {
+    info = await call("get_info");
+    $("today").textContent = info.today;
+    $("root").value = info.root;
+    $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
+    $("mode-text").textContent = info.outcomora_mode
+      ? "Outcomora mode: OUTCOMORA_URL is set in ai-team\\config\\.env, so you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
+      : (info.env_found
+        ? "Local mode: approvals go to ai-team\\outbox\\approvals.csv, which zoho-make-drafts.ps1 reads."
+        : "Local mode. ai-team\\config\\.env is missing, so the scripts will stop until you create it (README step 1).");
+    if (!info.root_ok) banner("Pick your automation folder in Settings first.");
+    else if (!info.env_found) banner("ai-team\\config\\.env is missing. Copy config\\.env.example to config\\.env (README step 1).");
+    else banner("");
+
+    const agentSel = $("agent");
+    const prev = agentSel.value;
+    agentSel.replaceChildren(...info.agents.map((a) => el("option", { value: a, text: a })));
+    if (info.agents.includes(prev)) agentSel.value = prev;
+    else if (info.agents.includes("lead-engineer")) agentSel.value = "lead-engineer";
+
+    $("plan").replaceChildren(...info.plans.map((p) => el("option", { value: p, text: p.replace("_", " ") })));
+
+    $("scripts").replaceChildren(...info.scripts.map((s) =>
+      el("button", { title: s.label, "data-runs": "1", text: s.name, onclick: () => runScript(s.name, s.label) })));
+
+    $("quick").replaceChildren(...QUICK.filter(([a]) => info.agents.includes(a)).map(([a, t]) =>
+      el("button", { text: a.replace("lead-", "") + ": " + t.slice(0, 38) + (t.length > 38 ? "…" : ""), title: t,
+        onclick: () => { $("agent").value = a; $("task").value = t; $("task").focus(); } })));
+
+    renderAgents();
+    setRunning(info.running ?? null, info.running ? "a run is still going" : "");
+  }
+
+  function renderAgents() {
+    $("agents").replaceChildren(...info.agents.map((a) => {
+      const paused = info.paused.includes(a);
+      return el("span", { class: "agent-chip" + (paused ? " paused" : "") },
+        a.replace("lead-", ""),
+        el("button", { text: paused ? "Resume" : "Pause", title: paused ? "Remove from paused.txt" : "Add to paused.txt (skipped in scheduled runs)",
+          onclick: async () => { info.paused = await call("set_paused", { agent: a, paused: !paused }); renderAgents(); } }));
+    }));
+  }
+
+  // ---------- runs ----------
+  async function runAgent() {
+    const agent = $("agent").value;
+    const task = $("task").value.trim();
+    if (!task) { $("task").focus(); return; }
+    const id = await call("run_agent", { agent, task });
+    $("output").replaceChildren();
+    out(`> ${agent}: ${task}`, "sys");
+    out("Claude Code is working. Agent runs can take a few minutes; the agent's answer shows here when it finishes.", "sys");
+    setRunning(id, agent);
+  }
+  async function runPlan() {
+    const plan = $("plan").value;
+    if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
+    const id = await call("run_plan", { plan });
+    $("output").replaceChildren();
+    out(`> plan ${plan}`, "sys");
+    setRunning(id, "plan " + plan);
+  }
+  async function runScript(name, label) {
+    const id = await call("run_script", { name });
+    $("output").replaceChildren();
+    out(`> ${name}.ps1 (${label})`, "sys");
+    setRunning(id, name);
+  }
+
+  $("run-agent").dataset.runs = "1";
+  $("run-plan").dataset.runs = "1";
+  $("make-zoho").dataset.runs = "1";
+  $("run-agent").addEventListener("click", runAgent);
+  $("run-plan").addEventListener("click", runPlan);
+  $("task").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) runAgent(); });
+  $("stop").addEventListener("click", async () => { await call("stop_run"); out("Stopped.", "err"); setRunning(null); });
+  $("clear-output").addEventListener("click", () => $("output").replaceChildren());
+
+  listen("run-line", (e) => {
+    if (e.payload.id !== currentRun) return;
+    out(e.payload.line, e.payload.stream === "err" ? "err" : "");
+  });
+  listen("run-done", async (e) => {
+    const p = e.payload;
+    if (p.id !== currentRun) return;
+    if (p.agent_log) {
+      try {
+        const text = await invoke("read_log", { date: info.today, name: p.agent_log });
+        out("\n--- agent answer (" + p.agent_log + ") ---", "sys");
+        out(prettyAgentLog(text));
+      } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
+    }
+    out(p.code === 0 ? "\nDone." : `\nFinished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    setRunning(null);
+    refreshPendingCount();
+  });
+
+  // run-agent.ps1 saves `claude --output-format json`; show the result text if we can find it.
+  function prettyAgentLog(text) {
+    try {
+      const j = JSON.parse(text);
+      if (j && typeof j.result === "string") return j.result;
+    } catch (_) { /* not plain JSON: PowerShell may have added lines */ }
+    const m = text.match(/"result"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch (_) { /* fall through */ } }
+    return text;
+  }
+
+  // ---------- drafts ----------
+  async function loadDrafts() {
+    const days = Number($("draft-days").value);
+    const filter = $("draft-filter").value;
+    const all = await call("list_drafts", { days });
+    updateCount(all);
+    const list = filter === "all" ? all : all.filter((d) => d.status === filter);
+    const box = $("drafts");
+    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
+    box.replaceChildren(...list.map(renderDraft));
+  }
+
+  function updateCount(all) {
+    $("pending-count").textContent = String(all.filter((d) => d.status === "Pending").length);
+  }
+  async function refreshPendingCount() {
+    try { updateCount(await invoke("list_drafts", { days: 7 })); } catch (_) { /* ignore */ }
+  }
+
+  function renderDraft(d) {
+    const meta = el("div", { class: "meta" },
+      el("span", { class: "status " + d.status, text: d.status }),
+      el("span", { text: d.date }), el("span", { text: d.agent }), el("span", { text: d.kind + (d.channel ? " · " + d.channel : "") }),
+      d.to ? el("span", { text: "To: " + (d.to_name ? d.to_name + " <" + d.to + ">" : d.to) }) : null,
+      d.send_after ? el("span", { text: "Send after: " + d.send_after }) : null,
+      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f })));
+    const card = el("article", { class: "draft" }, meta);
+    if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
+    if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
+    if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
+    card.append(el("div", { class: "body", text: d.body }));
+    const can = !info.outcomora_mode && d.status !== "InZoho";
+    const actions = el("div", { class: "row" },
+      el("button", { class: "ok", text: "Approve", onclick: () => mark(d, "Approved") }),
+      el("button", { class: "bad", text: "Reject", onclick: () => mark(d, "Rejected") }),
+      d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
+      el("span", { class: "muted small", text: d.file }));
+    if (!can) for (const b of actions.querySelectorAll("button")) b.disabled = true;
+    card.append(actions);
+    return card;
+  }
+
+  async function mark(d, status) {
+    await call("set_draft_status", { date: d.date, file: d.file, status });
+    loadDrafts();
+  }
+
+  $("refresh-drafts").addEventListener("click", loadDrafts);
+  $("draft-filter").addEventListener("change", loadDrafts);
+  $("draft-days").addEventListener("change", loadDrafts);
+  $("make-zoho").addEventListener("click", async () => {
+    if (!confirm("Turn approved emails into Zoho drafts now? Nothing is sent. You still open Zoho, check each one and press Send.")) return;
+    document.querySelector('.tab[data-view="command"]').click();
+    runScript("zoho-make-drafts", "approved emails become Zoho drafts");
+  });
+
+  // ---------- logs ----------
+  async function loadLogs() {
+    if (!$("log-date").value) $("log-date").value = info.today;
+    const date = $("log-date").value;
+    const files = await call("list_logs", { date });
+    const ul = $("loglist");
+    if (!files.length) { ul.replaceChildren(el("li", { class: "empty", text: "No logs for this day." })); return; }
+    ul.replaceChildren(...files.map((f) => el("li", {}, el("button", { text: f.name, title: f.size + " bytes",
+      onclick: async (ev) => {
+        for (const b of ul.querySelectorAll("button")) b.classList.toggle("active", b === ev.currentTarget);
+        $("log-name").textContent = f.name;
+        const text = await call("read_log", { date, name: f.name });
+        $("log-text").textContent = f.name.endsWith(".json") ? prettyAgentLog(text) : text;
+      } }))));
+  }
+  $("refresh-logs").addEventListener("click", loadLogs);
+  $("log-date").addEventListener("change", loadLogs);
+
+  // ---------- settings ----------
+  $("save-root").addEventListener("click", async () => {
+    await call("set_root", { path: $("root").value });
+    await loadInfo();
+  });
+
+  loadInfo().then(refreshPendingCount).catch(() => {});
+})();
