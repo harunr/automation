@@ -501,7 +501,7 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
 #[tauri::command]
 fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String, engine: Option<String>) -> Result<u64, String> {
     let engine = engine.unwrap_or_else(|| "auto".into());
-    if !["auto", "claude", "gemini"].contains(&engine.as_str()) {
+    if !["auto", "claude", "gemini", "omniroute"].contains(&engine.as_str()) {
         return Err(format!("Unknown engine: {engine}"));
     }
     let r = root(&app, &state);
@@ -943,6 +943,7 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
         ("ZOHO_REFRESH_TOKEN", "Zoho key", "set", "not set: inbox fetch, outreach sync and Zoho drafts are off"),
         ("ZOHO_ACCOUNT_ID", "Zoho account id", "set", "not set: run zoho-test once and copy the id it prints"),
         ("GEMINI_API_KEY", "Gemini fallback", "on", "off: no GEMINI_API_KEY"),
+        ("OMNIROUTE_BASE_URL", "OmniRoute for public work", "on", "off: no OMNIROUTE_BASE_URL"),
         ("TELEGRAM_BOT_TOKEN", "Telegram alerts", "on", "off: no TELEGRAM_BOT_TOKEN"),
     ] {
         let ok = env_has_value(&t, key).1;

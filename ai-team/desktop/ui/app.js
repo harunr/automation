@@ -52,7 +52,7 @@
   }
   function startStatus() {
     runStart = lastLineAt = Date.now();
-    $("runstat").hidden = false; phase("Starting"); $("run-auth").textContent = "";
+    $("runstat").hidden = false; phase("Starting"); $("run-auth").textContent = ""; $("run-privacy").textContent = "";
     clearInterval(statTimer);
     statTimer = setInterval(() => {
       const now = Date.now();
@@ -63,9 +63,9 @@
     }, 1000);
   }
   function stopStatus(text, kind) { clearInterval(statTimer); phase(text, kind); $("run-quiet").textContent = ""; }
-  const PHASES = { "claude running": "Claude is working", "gemini running": "Gemini is working", "saving drafts": "Saving drafts" };
+  const PHASES = { "claude running": "Claude is working", "gemini running": "Gemini is working", "omniroute running": "OmniRoute is working (free LLM)", "saving drafts": "Saving drafts" };
   function onPhase(p) {
-    if (p.startsWith("falling back to")) phase("Claude did not finish. Falling back to " + p.slice(16), "warn");
+    if (p.startsWith("falling back to")) phase("Did not finish there. Falling back to " + p.slice(16), "warn");
     else if (p.startsWith("done on")) phase("Done on " + p.slice(8), "ok");
     else if (p === "failed") phase("Failed on every engine", "bad");
     else phase(PHASES[p] || p);
@@ -202,6 +202,7 @@
     lastLineAt = Date.now();
     const line = e.payload.line;
     if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    if (line.startsWith("PRIVACY: ")) { const pv = line.slice(9).trim(); $("run-privacy").textContent = pv === "public" ? "Public task" : "Private task"; return; }
     if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"; $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
     out(line, e.payload.stream === "err" ? "err" : "");
   });

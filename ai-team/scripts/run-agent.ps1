@@ -2,7 +2,7 @@ param(
   [Parameter(Mandatory)][string]$Agent,
   [Parameter(Mandatory)][string]$Task,
   # auto = use config\engines.json (default: Claude first, Gemini CLI if Claude fails). claude / gemini = that engine only.
-  [ValidateSet('auto','claude','gemini')][string]$Engine = 'auto'
+  [ValidateSet('auto','claude','gemini','omniroute')][string]$Engine = 'auto'
 )
 . "$PSScriptRoot\lib.ps1"
 Import-Env
@@ -20,15 +20,32 @@ New-Item -ItemType Directory -Force $logDir | Out-Null
 Set-Location $Root
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
+# Private or public task. Private work never goes to a free engine. When unsure: private.
+function Get-TaskPrivacy {
+  $f = Join-Path $Team 'config\agent-privacy.json'
+  $pub = @()
+  if (Test-Path $f) { try { $pub = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json).public) } catch {} }
+  if ($pub -notcontains $Agent) { return 'private' }
+  # A public agent asked about leads, inbox, clients, invoices or a person's address becomes private.
+  if ($Task -match '(?i)\blead|inbox|outreach|client|invoice|zoho|reply to|email to|follow.?up|case.?stud|nda|@[a-z0-9.-]+\.[a-z]{2,}') { return 'private' }
+  return 'public'
+}
+$privacy = Get-TaskPrivacy
+Say "PRIVACY: $privacy"
+
 # Which engines to try, in order.
+# Private (main, secure) work: only Claude (claude.ai login) and Gemini; never OmniRoute.
+# Public work (light research, posts, SEO): OmniRoute first to save Claude quota, then Claude, then Gemini.
 $cfg = Get-EngineConfig
 $order = @(switch ($Engine) {
   'claude' { @('claude') }
   'gemini' { @('gemini') }
+  'omniroute' { @('omniroute') }
   default {
     $first = if ($cfg.primary -eq 'gemini') { 'gemini' } else { 'claude' }
     $second = if ($first -eq 'claude') { 'gemini' } else { 'claude' }
-    if ($cfg.fallback) { @($first, $second) } else { @($first) }
+    $main = if ($cfg.fallback) { @($first, $second) } else { @($first) }
+    if ($privacy -eq 'public' -and $env:OMNIROUTE_BASE_URL) { @('omniroute') + $main } else { $main }
   }
 })
 
@@ -233,7 +250,7 @@ function Get-PrivateContext {
   return ($parts -join "`n`n")
 }
 
-function Save-GeminiDrafts([string]$Response) {
+function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
   $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','proposal')
   $saved = 0
   foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
@@ -241,7 +258,7 @@ function Save-GeminiDrafts([string]$Response) {
     if (-not $d.kind -or $kinds -notcontains $d.kind -or -not $d.body) { Write-Log 'runner' 'gemini: skipped a block without a known kind or a body'; continue }
     $d | Add-Member -NotePropertyName agent -NotePropertyValue $Agent -Force
     $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
-    $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'engine_gemini' | Select-Object -Unique) -Force
+    $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + $Flag | Select-Object -Unique) -Force
     $label = if ($d.subject) { "$($d.subject)" } elseif ($d.to_name) { "$($d.to_name)" } else { 'item' }
     $slug = (($label.ToLower() -replace '[^a-z0-9]+', '-').Trim('-'))
     if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).Trim('-') }
@@ -260,6 +277,9 @@ function Invoke-Gemini {
   }
   if (-not (Get-Command gemini -ErrorAction SilentlyContinue)) {
     return @{ ok = $false; why = 'gemini is not installed (npm install -g @google/gemini-cli)' }
+  }
+  if ($privacy -eq 'private' -and $env:GEMINI_SEND_PRIVATE_FILES -ne 'true') {
+    return @{ ok = $false; why = 'private task: Gemini runs private work only with a paid key and GEMINI_SEND_PRIVATE_FILES=true' }
   }
   $private = if ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true') { Get-PrivateContext } else {
     '(Withheld: Mosharaf has not allowed private files on Gemini. Work from the task, the rules and files you can read in the repo. If the task needs private data such as leads or inbox mail, draft nothing for it and say so in your DONE line.)'
@@ -327,6 +347,65 @@ $private
   return @{ ok = $true; log = $file }
 }
 
+# OmniRoute: your free-LLM router (outside free APIs, data leaves the PC). Public work only, public files only,
+# no tools: one request with the instructions in it. Settings: OMNIROUTE_BASE_URL, OMNIROUTE_TOKEN,
+# OMNIROUTE_MODEL (default auto), OMNIROUTE_API (anthropic or openai) in config\.env.
+function Invoke-OmniRoute {
+  if ($privacy -ne 'public') { return @{ ok = $false; why = 'private task: OmniRoute (free LLMs) gets public work only' } }
+  if (-not $env:OMNIROUTE_BASE_URL) { return @{ ok = $false; why = 'OmniRoute is off: no OMNIROUTE_BASE_URL in ai-team\config\.env' } }
+  Say 'PHASE: omniroute running'
+  $public = @()
+  foreach ($n in 'brand-voice.md', 'company-facts.md') {
+    $p = Join-Path $Team "state\memory\$n"
+    if (Test-Path $p) { $public += "=== FILE: ai-team\state\memory\$n ===`n$(Get-Content $p -Raw -Encoding UTF8)" }
+  }
+  $system = @"
+You are the Webtricker AI team agent "$Agent", running through a router with no tools: you cannot read files,
+run commands or browse. Follow the instructions and rules below. Put EACH draft in your answer as its own
+fenced block that starts with ``````json and holds one object in the draft format from the rules; the runner
+saves it. Report text goes outside the json blocks. You only draft; Mosharaf approves and sends himself.
+Never name the NDA agency client or its projects; if unsure about a client name, leave it out.
+
+===== AGENT INSTRUCTIONS =====
+$(Get-AgentInstructions)
+
+===== TEAM RULES =====
+$(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
+
+===== PUBLIC FILES =====
+$($public -join "`n`n")
+"@
+  $base = $env:OMNIROUTE_BASE_URL.TrimEnd('/')
+  $model = if ($env:OMNIROUTE_MODEL) { $env:OMNIROUTE_MODEL } else { 'auto' }
+  $h = @{}
+  if ($env:OMNIROUTE_TOKEN) { $h['Authorization'] = "Bearer $($env:OMNIROUTE_TOKEN)"; $h['x-api-key'] = $env:OMNIROUTE_TOKEN }
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-omniroute.json"
+  try {
+    if ($env:OMNIROUTE_API -eq 'openai') {
+      $body = @{ model = $model; max_tokens = 4096; messages = @(@{ role = 'system'; content = $system }, @{ role = 'user'; content = $prompt }) }
+      $r = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) -TimeoutSec ($cfg.max_minutes * 60)
+      $text = "$($r.choices[0].message.content)"; $used = "$($r.model)"
+    } else {
+      $h['anthropic-version'] = '2023-06-01'
+      $body = @{ model = $model; max_tokens = 4096; system = $system; messages = @(@{ role = 'user'; content = $prompt }) }
+      $r = Invoke-RestMethod -Method Post -Uri "$base/v1/messages" -Headers $h -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) -TimeoutSec ($cfg.max_minutes * 60)
+      $text = (@($r.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n"; $used = "$($r.model)"
+    }
+  } catch { return @{ ok = $false; why = "OmniRoute request failed: $(Get-Short "$_" 200)" } }
+  ($r | ConvertTo-Json -Depth 8) | Out-File -FilePath $file -Encoding utf8
+  if (-not $text) { return @{ ok = $false; why = 'OmniRoute returned no text'; log = $file } }
+  if ($used) { Say "  OmniRoute model: $used" }
+  Say 'PHASE: saving drafts'
+  $n = Save-GeminiDrafts $text 'engine_omniroute'
+  $report = Join-Path $Team "outbox\reports\$Today-$Agent-omniroute.md"
+  New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+  Add-Content -Path $report -Value "# $Agent on OmniRoute ($used), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$text`n" -Encoding UTF8
+  Say "OmniRoute saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-omniroute.md"
+  return @{ ok = $true; log = $file }
+}
+
 # Agents must never overwrite a draft. Keep a copy of every existing draft; after the run, a changed draft
 # is put back and the new text is saved next to it under a new name.
 function Get-DraftSnapshot {
@@ -355,7 +434,7 @@ $snapshot = Get-DraftSnapshot
 $result = $null; $used = $null; $tried = @()
 foreach ($e in $order) {
   Say "ENGINE: $e ($Agent)"
-  $r = if ($e -eq 'claude') { Invoke-Claude } else { Invoke-Gemini }
+  $r = switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } }
   if ($r.ok) { $result = $r; $used = $e; break }
   $tried += "$e ($($r.why))"
   Say "$e failed: $($r.why)"
