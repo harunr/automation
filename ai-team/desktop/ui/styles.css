@@ -63,3 +63,15 @@ button.ok { color: var(--ok); } button.bad { color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
 code { font-family: var(--mono); font-size: 12px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.stats { display: flex; gap: 22px; flex-wrap: wrap; }
+.stats div { display: flex; flex-direction: column; }
+.big { font-size: 28px; font-weight: 600; line-height: 1.2; }
+.big.warn:not(:empty) { color: var(--warn); }
+.gap { margin-top: 18px; }
+.output.short { height: 160px; }
+input.full { width: 100%; }
+.declist, .checks { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12px; }
+.declist li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.checks li { padding: 3px 0; }
+.checks .ok::before { content: "\2713  "; color: var(--ok); }
+.checks .no::before { content: "\2717  "; color: var(--warn); }

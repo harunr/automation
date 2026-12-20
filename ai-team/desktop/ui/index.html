@@ -13,7 +13,8 @@
       <span class="muted" id="today"></span>
     </div>
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
+      <button class="tab active" data-view="today" role="tab" aria-selected="true">Today</button>
+      <button class="tab" data-view="command" role="tab" aria-selected="false">Command</button>
       <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
       <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
       <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
@@ -24,8 +25,40 @@
   <p class="rule">Agents draft. You approve here. You send from Zoho yourself. This app never sends, posts or applies.</p>
 
   <main>
+    <!-- Today -->
+    <section class="view" id="view-today">
+      <div class="grid2">
+        <div class="card">
+          <h2>Waiting for you</h2>
+          <div class="stats">
+            <div><span class="big" id="st-pending">0</span><span class="muted small">drafts to approve</span></div>
+            <div><span class="big warn" id="st-old">0</span><span class="muted small">waiting over 24 hours</span></div>
+            <div><span class="big" id="st-approved">0</span><span class="muted small">approved, not yet in Zoho</span></div>
+          </div>
+          <div class="row">
+            <button class="primary" id="go-drafts">Review drafts</button>
+            <button id="approve-safe" data-runs="1">Approve all without risk flags</button>
+          </div>
+          <h2 class="gap">Today's runs</h2>
+          <pre class="output short" id="runner-tail"></pre>
+        </div>
+        <div class="card">
+          <h2>Record a decision</h2>
+          <p class="muted small">Saved to state\memory\decisions.md with today's date. Every agent follows it from the next run.</p>
+          <label for="dec-text">Decision</label>
+          <input type="text" id="dec-text" class="full" placeholder="e.g. No cold email to agencies under 5 people">
+          <label for="dec-why">Why</label>
+          <input type="text" id="dec-why" class="full" placeholder="e.g. They never buy white-label">
+          <div class="row"><button class="primary" id="dec-save">Save decision</button><span class="small" id="dec-status"></span></div>
+          <ul class="declist" id="declist"></ul>
+          <h2 class="gap">Setup checks</h2>
+          <ul class="checks" id="checks"></ul>
+        </div>
+      </div>
+    </section>
+
     <!-- Command -->
-    <section class="view" id="view-command">
+    <section class="view" id="view-command" hidden>
       <div class="grid2">
         <div class="card">
           <h2>Give a task</h2>
@@ -130,6 +163,8 @@
         </div>
         <p class="small" id="engines-status"></p>
         <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
+        <h2>Automation</h2>
+        <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
         <h2>Approval mode</h2>
         <p class="muted" id="mode-text"></p>
       </div>

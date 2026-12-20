@@ -7,6 +7,13 @@ A small Windows app (Tauri 2) for commanding the AI team from your PC. It runs t
 comments, connects, applies, pays, pushes or deploys. You still send from Zoho yourself.
 
 ## What it does
+- **Today (opens first):** drafts waiting for you, ones waiting over 24 hours (a yellow note reminds you),
+  approved emails not yet in Zoho, today's run log, setup checks (.env, Zoho key, Gemini, Telegram, private
+  files), **Approve all without risk flags** (one press, with a confirm), and **Record a decision**: writes
+  `- yyyy-MM-dd: decision. Why: why.` to `state\memory\decisions.md`; every agent follows it from the next run.
+  The numbers refresh every minute by themselves.
+- **Auto Zoho drafts:** about a minute after you approve emails, the app runs `zoho-make-drafts` by itself
+  (Settings > Automation to turn off). That only saves Zoho drafts; you still press Send.
 - **Command:** pick an agent (`.claude\agents\*.md`), type a task, press Run agent (Ctrl+Enter).
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
@@ -22,7 +29,7 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
   `zoho-fetch-inbox`, `zoho-sync-outreach` (logs mail you sent into `outreach.md`, reads only), `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
-  `zoho-test`, `push-metrics`. Only these; there is no free-form shell.
+  `zoho-test`, `push-metrics`, `push-tracker` (new rows to your Google Sheets tracker). Only these; there is no free-form shell.
 - **Pause / Resume** an agent (edits `ai-team\config\paused.txt`).
 - **Drafts:** every JSON draft in `ai-team\outbox\drafts\<date>\`. Approve / Reject / Back to pending
   writes the Status column of `ai-team\outbox\approvals.csv`, the same file `push-drafts.ps1` and

@@ -130,6 +130,9 @@ $(Get-AgentInstructions)
 ===== TEAM RULES (ai-team\RULES.md) =====
 $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 
+===== MOSHARAF'S DECISIONS (ai-team\state\memory\decisions.md; newer ones win) =====
+$(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+
 ===== PRIVATE FILES (from this PC) =====
 $private
 "@

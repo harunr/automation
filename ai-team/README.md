@@ -63,6 +63,16 @@ the desktop app's Scripts list. Mail to your own domains is skipped; add other a
 .\ai-team\scripts\zoho-sync-outreach.ps1
 ```
 
+## 4c. Your Google Sheets tracker and Outcomora get the same updates
+- **Outcomora:** each outreach sync sends that day's sent-mail count to the Automation 90D KPIs
+  (`/api/agent/metrics`), and the night run sends the full KPI row. Needs `OUTCOMORA_URL` and `AGENT_TOKEN`.
+- **Tracker (Google Sheet):** `push-tracker.ps1` adds new outreach rows, decisions and daily KPIs to three tabs
+  it creates in your tracker ("AI Outreach Log", "AI Decisions", "AI Daily KPIs"). Append only; your other tabs
+  are not touched. Setup, once: paste `ai-team\integrations\tracker-append.gs` into the tracker
+  (Extensions > Apps Script), set the script property `TRACKER_SECRET`, deploy it as a Web app (Execute as: Me,
+  Who has access: Anyone), then put `TRACKER_WEBHOOK_URL` and `TRACKER_WEBHOOK_SECRET` in `config\.env`.
+  Runs after the morning and night runs.
+
 ## 5. Schedule
 `powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1`
 Saturday to Thursday (Friday off): 07:30 morning, 13:00 midday, 19:30 evening, 23:00 night.

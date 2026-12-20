@@ -24,7 +24,8 @@
     ],
     "after": [
       "push-drafts.ps1",
-      "zoho-make-drafts.ps1"
+      "zoho-make-drafts.ps1",
+      "push-tracker.ps1"
     ]
   },
   "midday": {
@@ -78,7 +79,8 @@
     ],
     "after": [
       "push-metrics.ps1",
-      "zoho-make-drafts.ps1"
+      "zoho-make-drafts.ps1",
+      "push-tracker.ps1"
     ]
   },
   "weekly_sunday": {

@@ -31,6 +31,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),
     ("push-metrics", "Push today's KPIs to Outcomora"),
+    ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
 ];
 const PLANS: &[&str] = &["morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday"];
 const STATUSES: &[&str] = &["Pending", "Approved", "Rejected"];
@@ -708,6 +709,135 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
     Ok(())
 }
 
+// ---------- decisions ----------
+
+fn dhaka_today() -> String {
+    let off = chrono::FixedOffset::east_opt(6 * 3600).unwrap();
+    chrono::Utc::now().with_timezone(&off).format("%Y-%m-%d").to_string()
+}
+
+/// One line of text, trimmed, no trailing full stop (the line format adds its own).
+fn clean_line(s: &str) -> String {
+    let one: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    one.trim().trim_end_matches('.').trim().to_string()
+}
+
+fn decision_line(date: &str, decision: &str, why: &str) -> Result<String, String> {
+    let d = clean_line(decision);
+    let w = clean_line(why);
+    if d.is_empty() {
+        return Err("Write the decision first.".into());
+    }
+    if d.chars().count() > 400 || w.chars().count() > 400 {
+        return Err("Keep the decision and the why under 400 characters each.".into());
+    }
+    Ok(if w.is_empty() { format!("- {date}: {d}.") } else { format!("- {date}: {d}. Why: {w}.") })
+}
+
+/// Appends "- YYYY-MM-DD: <decision>. Why: <why>." to ai-team\state\memory\decisions.md (Dhaka date).
+/// Every agent reads that file before it works (RULES.md).
+#[tauri::command]
+fn save_decision(app: AppHandle, state: State<AppState>, decision: String, why: String) -> Result<String, String> {
+    let line = decision_line(&dhaka_today(), &decision, &why)?;
+    let dir = team(&app, &state).join("state").join("memory");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join("decisions.md");
+    let mut text = fs::read_to_string(&file).unwrap_or_else(|_| "# Decisions and why (Lead Engineer keeps this)\n".into());
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&line);
+    text.push('\n');
+    fs::write(&file, text).map_err(|e| format!("Could not write decisions.md: {e}"))?;
+    Ok(line)
+}
+
+#[tauri::command]
+fn list_decisions(app: AppHandle, state: State<AppState>) -> Vec<String> {
+    let file = team(&app, &state).join("state").join("memory").join("decisions.md");
+    let text = fs::read_to_string(file).unwrap_or_default();
+    let lines: Vec<String> = text.lines().filter(|l| l.trim_start().starts_with("- ")).map(|l| l.trim().to_string()).collect();
+    lines.into_iter().rev().take(15).collect()
+}
+
+// ---------- today overview ----------
+
+#[derive(Serialize)]
+struct Overview {
+    pending: usize,
+    waiting_24h: usize,
+    approved_not_in_zoho: usize,
+    oldest_pending_hours: Option<u64>,
+    runner_tail: Vec<String>,
+    checks: Vec<Check>,
+}
+
+#[derive(Serialize)]
+struct Check {
+    name: String,
+    ok: bool,
+    note: String,
+}
+
+#[tauri::command]
+fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> {
+    let drafts = list_drafts(app.clone(), state.clone(), Some(30))?;
+    let t = team(&app, &state);
+    let now = std::time::SystemTime::now();
+    let mut pending = 0;
+    let mut waiting = 0;
+    let mut approved = 0;
+    let mut oldest: Option<u64> = None;
+    for d in &drafts {
+        if d.status == "Approved" {
+            approved += 1;
+        }
+        if d.status != "Pending" || d.error.is_some() {
+            continue;
+        }
+        pending += 1;
+        let path = t.join("outbox").join("drafts").join(&d.date).join(&d.file);
+        let age_h = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .map(|a| a.as_secs() / 3600)
+            .unwrap_or(0);
+        if age_h >= 24 {
+            waiting += 1;
+        }
+        oldest = Some(oldest.map_or(age_h, |o: u64| o.max(age_h)));
+    }
+    let runner = fs::read_to_string(t.join("logs").join(today()).join("runner.log")).unwrap_or_default();
+    let lines: Vec<&str> = runner.lines().collect();
+    let runner_tail = lines[lines.len().saturating_sub(12)..].iter().map(|s| s.to_string()).collect();
+    let (env_found, _) = env_has_value(&t, "ZOHO_REFRESH_TOKEN");
+    let mut checks = vec![Check {
+        name: "config\\.env".into(),
+        ok: env_found,
+        note: if env_found { "found".into() } else { "missing: copy config\\.env.example to config\\.env".into() },
+    }];
+    for (key, name, ok_note, bad_note) in [
+        ("ZOHO_REFRESH_TOKEN", "Zoho key", "set", "not set: inbox fetch, outreach sync and Zoho drafts are off"),
+        ("ZOHO_ACCOUNT_ID", "Zoho account id", "set", "not set: run zoho-test once and copy the id it prints"),
+        ("GEMINI_API_KEY", "Gemini fallback", "on", "off: no GEMINI_API_KEY"),
+        ("TELEGRAM_BOT_TOKEN", "Telegram alerts", "on", "off: no TELEGRAM_BOT_TOKEN"),
+    ] {
+        let ok = env_has_value(&t, key).1;
+        checks.push(Check { name: name.into(), ok, note: if ok { ok_note.into() } else { bad_note.into() } });
+    }
+    for (f, name) in [("nda-deny-list.md", "NDA deny list"), ("company-facts.md", "Company facts"), ("offers.md", "Offers")] {
+        let ok = t.join("state").join("memory").join(f).is_file();
+        checks.push(Check {
+            name: name.into(),
+            ok,
+            note: if ok { "filled".into() } else { format!("missing: state\\memory\\{f} (README step 1)") },
+        });
+    }
+    Ok(Overview { pending, waiting_24h: waiting, approved_not_in_zoho: approved, oldest_pending_hours: oldest, runner_tail, checks })
+}
+
 // ---------- logs ----------
 
 #[tauri::command]
@@ -759,6 +889,9 @@ pub fn run() {
             set_root,
             set_paused,
             set_engines,
+            save_decision,
+            list_decisions,
+            overview,
             run_agent,
             run_plan,
             run_script,
@@ -825,6 +958,16 @@ mod tests {
         fs::write(dir.join("config").join("engines.json"), "{\"primary\":\"gpt\",\"fallback\":true}").unwrap();
         assert_eq!(read_engines(&dir).primary, "claude");
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn decision_lines() {
+        assert_eq!(
+            decision_line("2026-12-20", " No bids on Fiverr.  ", "Low rates.").unwrap(),
+            "- 2026-12-20: No bids on Fiverr. Why: Low rates."
+        );
+        assert_eq!(decision_line("2026-12-20", "Pause SEO\nagent", "").unwrap(), "- 2026-12-20: Pause SEO agent.");
+        assert!(decision_line("2026-12-20", "  ", "x").is_err());
     }
 
     #[test]

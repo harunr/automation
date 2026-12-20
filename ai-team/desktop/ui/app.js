@@ -68,6 +68,7 @@
         x.setAttribute("aria-selected", x === t ? "true" : "false");
       }
       for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + t.dataset.view;
+      if (t.dataset.view === "today") loadToday();
       if (t.dataset.view === "drafts") loadDrafts();
       if (t.dataset.view === "logs") loadLogs();
     });
@@ -238,8 +239,70 @@
 
   async function mark(d, status) {
     await call("set_draft_status", { date: d.date, file: d.file, status });
+    if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder")) scheduleAutoZoho();
     loadDrafts();
   }
+
+  // ---------- automation: Zoho drafts after approving ----------
+  const AUTO_KEY = "autoZohoDrafts";
+  let autoTimer = null;
+  function autoZohoOn() { return localStorage.getItem(AUTO_KEY) !== "off"; }
+  $("auto-zoho").checked = autoZohoOn();
+  $("auto-zoho").addEventListener("change", (e) => localStorage.setItem(AUTO_KEY, e.target.checked ? "on" : "off"));
+  function scheduleAutoZoho() {
+    if (!autoZohoOn() || info.outcomora_mode) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(function tryRun() {
+      if (currentRun != null) { autoTimer = setTimeout(tryRun, 30000); return; }
+      runScript("zoho-make-drafts", "approved emails become Zoho drafts (automatic)").catch(() => {});
+    }, 60000);
+  }
+
+  // ---------- today ----------
+  async function loadToday() {
+    let o;
+    try { o = await invoke("overview"); } catch (e) { banner(String(e)); return; }
+    $("st-pending").textContent = String(o.pending);
+    $("st-old").textContent = o.waiting_24h ? String(o.waiting_24h) : "0";
+    $("st-approved").textContent = String(o.approved_not_in_zoho);
+    $("pending-count").textContent = String(o.pending);
+    $("runner-tail").textContent = o.runner_tail.length ? o.runner_tail.join("\n") : "No runs yet today.";
+    $("checks").replaceChildren(...o.checks.map((c) => el("li", { class: c.ok ? "ok" : "no", text: c.name + ": " + c.note })));
+    if (o.waiting_24h > 0 && info.root_ok && info.env_found) {
+      banner(`${o.waiting_24h} draft(s) have waited over 24 hours. Open Drafts to approve or reject them.`);
+    }
+    try {
+      const decs = await invoke("list_decisions");
+      $("declist").replaceChildren(...decs.map((d) => el("li", { text: d })));
+    } catch (_) { /* ignore */ }
+  }
+
+  $("go-drafts").addEventListener("click", () => document.querySelector('.tab[data-view="drafts"]').click());
+  $("approve-safe").addEventListener("click", async () => {
+    const all = await call("list_drafts", { days: 30 });
+    const safe = all.filter((d) => d.status === "Pending" && !d.error && d.risk_flags.length === 0);
+    if (!safe.length) { alert("No pending drafts without risk flags."); return; }
+    if (!confirm(`Approve ${safe.length} draft(s) that have no risk flags? Emails then become Zoho drafts. Nothing is sent: you still press Send in Zoho.`)) return;
+    let emails = 0;
+    for (const d of safe) {
+      await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" });
+      if (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder") emails++;
+    }
+    if (emails) scheduleAutoZoho();
+    loadToday();
+  });
+  $("dec-save").addEventListener("click", async () => {
+    const decision = $("dec-text").value.trim();
+    if (!decision) { $("dec-text").focus(); return; }
+    const line = await call("save_decision", { decision, why: $("dec-why").value });
+    $("dec-text").value = ""; $("dec-why").value = "";
+    $("dec-status").textContent = "Saved: " + line;
+    loadToday();
+  });
+
+  // Keep the numbers fresh without any clicks.
+  setInterval(() => { if (!$("view-today").hidden) loadToday(); else refreshPendingCount(); }, 60000);
+  window.addEventListener("focus", () => { if (!$("view-today").hidden) loadToday(); });
 
   $("refresh-drafts").addEventListener("click", loadDrafts);
   $("draft-filter").addEventListener("change", loadDrafts);
@@ -278,5 +341,5 @@
     await loadInfo();
   });
 
-  loadInfo().then(refreshPendingCount).catch(() => {});
+  loadInfo().then(loadToday).catch(() => {});
 })();

@@ -101,6 +101,16 @@ foreach ($m in ($msgs | Sort-Object ts)) {
   $added++
 }
 
+# Outcomora: today's and other touched dates' sent-mail count (the KPI keeps the larger of old and new).
+if ($added -gt 0 -and (Use-Outcomora)) {
+  $touched = @($rows | Select-Object -Last $added | ForEach-Object { $_.date } | Select-Object -Unique)
+  foreach ($d in $touched) {
+    $n = @($rows | Where-Object { $_.date -eq $d -and $_.status -like 'sent*' }).Count
+    try { Invoke-Outcomora 'Post' '/api/agent/metrics' @{ date = $d; emails_sent = $n } | Out-Null }
+    catch { Write-Log 'outreach' "Outcomora metrics for $d failed: $_" }
+  }
+}
+
 # Keep the newest 2000 ids so the file stays small.
 $keep = @($seenList | Select-Object -Last 2000)
 [pscustomobject]@{ lastSync = $newest; seen = $keep } | ConvertTo-Json -Depth 3 | Set-Content -Path $stateFile -Encoding UTF8
