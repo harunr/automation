@@ -35,4 +35,6 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
   "risk_flags": ["new_recipient | personal_address | money | first_of_kind | legal_tone"],
   "send_after": "2026-12-21T10:00:00+06:00"
 }
-File name: <agent>-<kind>-<short-slug>.json
+File name: <agent>-<kind>-<short-slug>.json, always inside ai-team\outbox\drafts\<today>\ (never directly in
+ai-team\outbox\drafts\). Never overwrite or edit an existing draft file: if the name is taken, add -2, -3 and so on.
+The runner keeps the old file and saves your version under a new name if you do.

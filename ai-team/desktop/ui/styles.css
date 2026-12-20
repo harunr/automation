@@ -38,7 +38,7 @@ button.ok { color: var(--ok); } button.bad { color: var(--danger); }
 .grid-logs { display: grid; grid-template-columns: 280px 1fr; gap: 14px; }
 .muted { color: var(--muted); } .small { font-size: 12px; }
 .output { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
-  padding: 10px; height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  padding: 10px; height: max(420px, calc(100vh - 470px)); overflow: auto; resize: vertical; white-space: pre-wrap; word-break: break-word; margin: 0; }
 .output.tall { height: calc(100vh - 230px); }
 .output .err { color: var(--danger); } .output .sys { color: var(--accent-2); }
 .quick, .scripts, .agents { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

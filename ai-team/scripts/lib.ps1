@@ -78,7 +78,8 @@ function Get-PausedAgents {
 function Get-EngineConfig {
   # idle_seconds: a run that prints nothing this long counts as stuck (then the other engine takes over).
   # max_minutes: a run longer than this is stopped.
-  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true; idle_seconds = 120; max_minutes = 20 }
+  # approvals: 'app' = approve in the desktop app (outbox\approvals.csv); 'outcomora' = on Outcomora's Automation 90D tab.
+  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true; idle_seconds = 120; max_minutes = 20; approvals = 'app' }
   $f = Join-Path $Team 'config\engines.json'
   if (Test-Path $f) {
     try {
@@ -87,7 +88,25 @@ function Get-EngineConfig {
       if ($null -ne $j.fallback) { $c.fallback = [bool]$j.fallback }
       if ([int]$j.idle_seconds -ge 30) { $c.idle_seconds = [int]$j.idle_seconds }
       if ([int]$j.max_minutes -ge 2) { $c.max_minutes = [int]$j.max_minutes }
+      if ($j.approvals -in 'app', 'outcomora') { $c.approvals = $j.approvals }
     } catch { Write-Log 'runner' "engines.json unreadable, using Claude first with Gemini fallback: $_" }
   }
   return $c
+}
+
+# Drafts go to Outcomora's approval queue only when Outcomora is set up AND you chose to approve there.
+function Use-OutcomoraApprovals { return ((Use-Outcomora) -and (Get-EngineConfig).approvals -eq 'outcomora') }
+
+# Drafts must sit in outbox\drafts\<date>\. Moves any .json an agent left directly in outbox\drafts\ into
+# today's folder, under a new name if that name is taken. Nothing is deleted.
+function Move-StrayDrafts {
+  $root = Join-Path $Team 'outbox\drafts'
+  $dest = Join-Path $root $Today
+  foreach ($f in Get-ChildItem $root -Filter *.json -File -ErrorAction SilentlyContinue) {
+    New-Item -ItemType Directory -Force $dest | Out-Null
+    $name = $f.Name; $i = 2
+    while (Test-Path (Join-Path $dest $name)) { $name = "$($f.BaseName)-$i.json"; $i++ }
+    Move-Item $f.FullName (Join-Path $dest $name)
+    Write-Log 'runner' "Moved stray draft $($f.Name) to drafts\$Today\$name"
+  }
 }

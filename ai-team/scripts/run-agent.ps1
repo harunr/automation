@@ -161,7 +161,12 @@ function Invoke-Claude {
       return $null
     }
     try { $ev = $line | ConvertFrom-Json } catch { Say "  $line"; return $null }
-    if ($ev.type -eq 'assistant') {
+    if ($ev.type -eq 'system' -and $ev.subtype -eq 'init') {
+      $src = "$($ev.apiKeySource)"
+      if ($src -and $src -ne 'none') { Say "AUTH: Claude is using an API key ($src); usage is billed to that API account, not your claude.ai plan" }
+      else { Say 'AUTH: Claude is using your claude.ai login' }
+      if ($ev.model) { Say "  model: $($ev.model)" }
+    } elseif ($ev.type -eq 'assistant') {
       foreach ($c in @($ev.message.content)) {
         if ($c.type -eq 'text' -and $c.text) {
           if ($c.text -match '(?i)usage limit reached|limit reached\|') { return 'Claude usage limit' }
@@ -313,6 +318,31 @@ $private
   return @{ ok = $true; log = $file }
 }
 
+# Agents must never overwrite a draft. Keep a copy of every existing draft; after the run, a changed draft
+# is put back and the new text is saved next to it under a new name.
+function Get-DraftSnapshot {
+  $snap = @{}
+  foreach ($f in Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue) {
+    if ($f.Length -lt 2MB) { $snap[$f.FullName] = [IO.File]::ReadAllBytes($f.FullName) }
+  }
+  return $snap
+}
+function Restore-OverwrittenDrafts($Snap) {
+  foreach ($path in @($Snap.Keys)) {
+    if (-not (Test-Path $path)) { continue }   # moved (e.g. to rejected\) or deleted: leave it
+    $now = [IO.File]::ReadAllBytes($path)
+    if ([Convert]::ToBase64String($now) -eq [Convert]::ToBase64String($Snap[$path])) { continue }
+    $dir = Split-Path $path; $base = [IO.Path]::GetFileNameWithoutExtension($path); $i = 2
+    $new = Join-Path $dir "$base-$i.json"
+    while (Test-Path $new) { $i++; $new = Join-Path $dir "$base-$i.json" }
+    [IO.File]::WriteAllBytes($new, $now)
+    [IO.File]::WriteAllBytes($path, $Snap[$path])
+    Say "Kept your earlier draft $(Split-Path $path -Leaf); the new version is saved as $(Split-Path $new -Leaf)"
+    Write-Log 'runner' "Overwrite blocked: $path -> $new"
+  }
+}
+$snapshot = Get-DraftSnapshot
+
 $result = $null; $used = $null; $tried = @()
 foreach ($e in $order) {
   Say "ENGINE: $e ($Agent)"
@@ -323,6 +353,9 @@ foreach ($e in $order) {
   if ($e -ne $order[-1]) { Say "PHASE: falling back to $($order[$order.IndexOf($e) + 1])" }
   Write-Log 'runner' "$Agent on $e failed: $($r.why)"
 }
+
+Restore-OverwrittenDrafts $snapshot
+Move-StrayDrafts
 
 if (-not $result) {
   $msg = "$Agent failed on every engine: $($tried -join '; ')"

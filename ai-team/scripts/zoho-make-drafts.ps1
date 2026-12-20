@@ -11,7 +11,7 @@ function New-ZohoDraft($to, $subject, $body) {
     -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b)) | Out-Null
 }
 $made = 0
-if (Use-Outcomora) {
+if (Use-OutcomoraApprovals) {
   $items = (Invoke-Outcomora 'Get' '/api/agent/drafts?status=approved').drafts
   foreach ($i in $items) {
     if ($emailKinds -notcontains $i.kind -or -not $i.recipient) { continue }

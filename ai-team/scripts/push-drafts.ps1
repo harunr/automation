@@ -1,6 +1,7 @@
 # Sends today's new drafts to the Outcomora approval queue, or to outbox\approvals.csv if Outcomora isn't set up.
 . "$PSScriptRoot\lib.ps1"
 Import-Env
+Move-StrayDrafts
 $dir = Join-Path $Team "outbox\drafts\$Today"
 if (-not (Test-Path $dir)) { return }
 $files = Get-ChildItem $dir -Filter *.json | Where-Object { -not (Test-Path ($_.FullName + '.pushed')) }
@@ -12,7 +13,7 @@ foreach ($f in $files) {
   $d | Add-Member -NotePropertyName source_file -NotePropertyValue $f.Name -Force
   $items += $d
 }
-if (Use-Outcomora) {
+if (Use-OutcomoraApprovals) {
   $r = Invoke-Outcomora 'Post' '/api/agent/drafts' @{ drafts = $items }
   Write-Log 'push' "Outcomora accepted $($r.created) new, $($r.duplicates) duplicates"
 } else {

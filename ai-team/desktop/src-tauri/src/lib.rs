@@ -83,6 +83,13 @@ struct Engines {
     /// A run longer than this is stopped.
     #[serde(default = "default_max")]
     max_minutes: u32,
+    /// "app" = approve in this app (outbox\\approvals.csv); "outcomora" = on Outcomora's Automation 90D tab.
+    #[serde(default = "default_approvals")]
+    approvals: String,
+}
+
+fn default_approvals() -> String {
+    "app".into()
 }
 
 fn default_idle() -> u32 {
@@ -94,7 +101,13 @@ fn default_max() -> u32 {
 
 impl Default for Engines {
     fn default() -> Self {
-        Engines { primary: "claude".into(), fallback: true, idle_seconds: default_idle(), max_minutes: default_max() }
+        Engines {
+            primary: "claude".into(),
+            fallback: true,
+            idle_seconds: default_idle(),
+            max_minutes: default_max(),
+            approvals: default_approvals(),
+        }
     }
 }
 
@@ -276,7 +289,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
     let t = r.join("ai-team");
     // Same test as Use-Outcomora in lib.ps1: both values must be filled.
     let (env_found, url) = env_has_value(&t, "OUTCOMORA_URL");
-    let outcomora = url && env_has_value(&t, "AGENT_TOKEN").1;
+    let outcomora = url && env_has_value(&t, "AGENT_TOKEN").1 && read_engines(&t).approvals == "outcomora";
     let gemini_key = env_has_value(&t, "GEMINI_API_KEY").1;
     let running = state.running.lock().unwrap().as_ref().map(|j| j.id);
     Info {
@@ -306,6 +319,7 @@ fn set_engines(
     fallback: bool,
     idle_seconds: Option<u32>,
     max_minutes: Option<u32>,
+    approvals: Option<String>,
 ) -> Result<Engines, String> {
     if primary != "claude" && primary != "gemini" {
         return Err(format!("Unknown engine: {primary}"));
@@ -317,6 +331,11 @@ fn set_engines(
         fallback,
         idle_seconds: idle_seconds.unwrap_or(old.idle_seconds).clamp(30, 1800),
         max_minutes: max_minutes.unwrap_or(old.max_minutes).clamp(2, 120),
+        approvals: match approvals.as_deref() {
+            Some("outcomora") => "outcomora".into(),
+            Some("app") => "app".into(),
+            _ => old.approvals,
+        },
     };
     fs::write(t.join("config").join("engines.json"), serde_json::to_string_pretty(&e).unwrap()).map_err(|e| e.to_string())?;
     Ok(read_engines(&t))
@@ -593,6 +612,35 @@ fn write_approvals(path: &Path, rows: &[BTreeMap<String, String>]) -> Result<(),
     fs::rename(&tmp, path).map_err(|e| format!("Could not replace approvals.csv (is it open in Excel?): {e}"))
 }
 
+/// Drafts belong in outbox\\drafts\\<date>\\. An agent that wrote a .json straight into outbox\\drafts\\ gets it
+/// moved into the folder of the day the file was written (new name if taken). Nothing is deleted.
+fn move_stray_drafts(base: &Path) {
+    let Ok(rd) = fs::read_dir(base) else { return };
+    for e in rd.filter_map(|e| e.ok()) {
+        let path = e.path();
+        if !path.is_file() || path.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let date = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|_| today());
+        let dir = base.join(&date);
+        if fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let mut target = dir.join(format!("{stem}.json"));
+        let mut i = 2;
+        while target.exists() {
+            target = dir.join(format!("{stem}-{i}.json"));
+            i += 1;
+        }
+        let _ = fs::rename(&path, &target);
+    }
+}
+
 fn jstr(v: &serde_json::Value, k: &str) -> String {
     match v.get(k) {
         Some(serde_json::Value::String(s)) => s.clone(),
@@ -613,6 +661,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
             .and_then(|r| r.get("Status").cloned())
     };
     let base = t.join("outbox").join("drafts");
+    move_stray_drafts(&base);
     let mut out = vec![];
     let now = chrono::Local::now().date_naive();
     for i in 0..days {
@@ -687,8 +736,8 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
         return Err(format!("Unknown status: {status}"));
     }
     let t = team(&app, &state);
-    if env_has_value(&t, "OUTCOMORA_URL").1 && env_has_value(&t, "AGENT_TOKEN").1 {
-        return Err("Outcomora is set up in config\\.env, so approvals happen on Outcomora's Automation 90D tab. This app only shows drafts in that mode.".into());
+    if env_has_value(&t, "OUTCOMORA_URL").1 && env_has_value(&t, "AGENT_TOKEN").1 && read_engines(&t).approvals == "outcomora" {
+        return Err("Settings say you approve on Outcomora's Automation 90D tab. Switch Settings > Approvals to this app to approve here.".into());
     }
     let dir = t.join("outbox").join("drafts").join(&date);
     let draft_path = dir.join(&file);
@@ -1005,6 +1054,19 @@ mod tests {
         );
         assert_eq!(decision_line("2026-12-20", "Pause SEO\nagent", "").unwrap(), "- 2026-12-20: Pause SEO agent.");
         assert!(decision_line("2026-12-20", "  ", "x").is_err());
+    }
+
+    #[test]
+    fn stray_drafts_move_into_a_date_folder() {
+        let base = std::env::temp_dir().join(format!("aiteam-stray-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("2026-12-21-linkedin.json"), "{}").unwrap();
+        move_stray_drafts(&base);
+        assert!(!base.join("2026-12-21-linkedin.json").exists());
+        let moved: Vec<_> = fs::read_dir(&base).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).collect();
+        assert_eq!(moved.len(), 1);
+        assert!(moved[0].path().join("2026-12-21-linkedin.json").exists());
+        fs::remove_dir_all(&base).ok();
     }
 
     #[test]

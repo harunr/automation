@@ -52,7 +52,7 @@
   }
   function startStatus() {
     runStart = lastLineAt = Date.now();
-    $("runstat").hidden = false; phase("Starting");
+    $("runstat").hidden = false; phase("Starting"); $("run-auth").textContent = "";
     clearInterval(statTimer);
     statTimer = setInterval(() => {
       const now = Date.now();
@@ -108,8 +108,9 @@
     $("today").textContent = info.today;
     $("root").value = info.root;
     $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
+    $("approvals").value = info.engines.approvals;
     $("mode-text").textContent = info.outcomora_mode
-      ? "Outcomora mode: OUTCOMORA_URL and AGENT_TOKEN are set in ai-team\\config\\.env, so you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
+      ? "Outcomora mode: you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
       : (info.env_found
         ? "Local mode: approvals go to ai-team\\outbox\\approvals.csv, which zoho-make-drafts.ps1 reads."
         : "Local mode. ai-team\\config\\.env is missing, so the scripts will stop until you create it (README step 1).");
@@ -201,6 +202,7 @@
     lastLineAt = Date.now();
     const line = e.payload.line;
     if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.includes("API key") ? "Claude: API key" : "Claude: claude.ai login"; $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
     out(line, e.payload.stream === "err" ? "err" : "");
   });
   listen("run-done", async (e) => {
@@ -218,7 +220,8 @@
     }
     out(p.code === 0 ? "\nDone." : `\nFinished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
     setRunning(null);
-    refreshPendingCount();
+    loadToday();
+    if (!$("view-drafts").hidden) loadDrafts();
   });
 
   // run-agent.ps1 saves `claude --output-format json`; show the result text if we can find it.
@@ -284,7 +287,12 @@
       el("button", { class: "bad", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       el("span", { class: "muted small", text: d.file }));
-    if (!can) for (const b of actions.querySelectorAll("button")) b.disabled = true;
+    if (!can) {
+      for (const b of actions.querySelectorAll("button")) b.disabled = true;
+      actions.append(el("span", { class: "muted small", text: info.outcomora_mode
+        ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
+        : "Already in Zoho Drafts." }));
+    }
     card.append(actions);
     return card;
   }
@@ -384,6 +392,10 @@
   $("log-date").addEventListener("change", loadLogs);
 
   // ---------- settings ----------
+  $("save-approvals").addEventListener("click", async () => {
+    info.engines = await call("set_engines", { primary: info.engines.primary, fallback: info.engines.fallback, approvals: $("approvals").value });
+    await loadInfo();
+  });
   $("save-engines").addEventListener("click", async () => {
     info.engines = await call("set_engines", {
       primary: $("primary-engine").value, fallback: $("fallback").checked,

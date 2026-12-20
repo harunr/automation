@@ -17,3 +17,5 @@ Add an "image_brief" line in "why" if a visual helps.
 Never claim results, client names or numbers that are not in case-studies.md.
 Never draft comments, replies or connection requests for automatic use; if asked,
 draft them as kind linkedin_comment / linkedin_connect for Mosharaf to post by hand.
+Drafts: one JSON file per post in ai-team\outbox\drafts\<today>\ (draft format in RULES.md), named
+lead-marketing-<kind>-<slug>.json. Never write into ai-team\outbox\drafts\ directly and never overwrite a file.

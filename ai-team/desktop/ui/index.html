@@ -95,7 +95,7 @@
       <div class="card">
         <div class="row between">
           <h2>Output <span class="muted small" id="run-label"></span></h2>
-          <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span></div>
+          <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span><span class="muted small" id="run-auth"></span></div>
           <button id="clear-output">Clear</button>
         </div>
         <pre class="output" id="output" aria-live="polite"></pre>
@@ -170,6 +170,14 @@
         <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
         <h2>Automation</h2>
         <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
+        <h2>Approvals</h2>
+        <div class="row">
+          <select id="approvals">
+            <option value="app">Approve in this app (Drafts tab)</option>
+            <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
+          </select>
+          <button id="save-approvals">Save</button>
+        </div>
         <h2>Approval mode</h2>
         <p class="muted" id="mode-text"></p>
       </div>
