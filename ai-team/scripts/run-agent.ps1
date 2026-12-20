@@ -72,7 +72,7 @@ function Resolve-Cli([string]$Name, [string[]]$Targets) {
 
 # Runs the program, calls $OnLine for every output line (it may return a reason to stop), and stops the
 # program if it prints nothing for $IdleSec seconds or runs longer than $MaxSec seconds.
-function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile) {
+function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile, [hashtable]$EnvSet = @{}, [string[]]$EnvRemove = @()) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $Cli.exe
   $argv = @($Cli.pre) + @($Arguments)
@@ -86,6 +86,8 @@ function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [script
   $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
   $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
   $psi.WorkingDirectory = $Root
+  foreach ($n in $EnvRemove) { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }
+  foreach ($k in $EnvSet.Keys) { $psi.EnvironmentVariables[$k] = [string]$EnvSet[$k] }
   $proc = [Diagnostics.Process]::Start($psi)
   if ($StdinText) {
     $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($StdinText)
@@ -149,6 +151,10 @@ function Get-Short([string]$Text, [int]$Max) {
 function Invoke-Claude {
   $cli = Resolve-Cli 'claude' @('node_modules\@anthropic-ai\claude-code\bin\claude.exe', 'node_modules\@anthropic-ai\claude-code\cli.js')
   if (-not $cli) { return @{ ok = $false; why = 'claude is not installed' } }
+  # Fail closed: only Anthropic with the claude.ai login. A gateway or custom URL means no Claude run.
+  $route = @(Get-RepoClaudeRouteSettings)
+  if ($route.Count -gt 0) { return @{ ok = $false; why = "repo Claude settings point to another route ($($route -join ', ')); not running Claude" } }
+  $teamHome = Get-TeamClaudeHome
   Say 'PHASE: claude running'
   $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
   $acc = @{ result = $null; isError = $false }
@@ -157,14 +163,16 @@ function Invoke-Claude {
     if ($stream -eq 'err') {
       Say "  $line"
       if ($line -match "(?i)unknown option.*include-partial-messages") { return 'old-claude' }
+      if ($line -match '(?i)run /login|not logged in|invalid api key|please log ?in|authentication') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
       if ($line -match '(?i)usage limit|limit reached|rate.?limit|quota|overloaded|credit balance') { return 'Claude usage limit or rate limit' }
       return $null
     }
     try { $ev = $line | ConvertFrom-Json } catch { Say "  $line"; return $null }
     if ($ev.type -eq 'system' -and $ev.subtype -eq 'init') {
       $src = "$($ev.apiKeySource)"
-      if ($src -and $src -ne 'none') { Say "AUTH: Claude is using an API key ($src); usage is billed to that API account, not your claude.ai plan" }
-      else { Say 'AUTH: Claude is using your claude.ai login' }
+      if ($src -and $src -ne 'none') { Say "AUTH: Claude tried an API key ($src); stopped, AI team runs use only your claude.ai login"; return "Claude was not on your claude.ai login ($src)" }
+      if ($ev.model -and "$($ev.model)" -notmatch '^claude-') { Say "AUTH: Claude reported model '$($ev.model)', not an Anthropic model; stopped"; return 'Claude was not on an Anthropic model' }
+      Say 'AUTH: Claude is using your claude.ai login'
       if ($ev.model) { Say "  model: $($ev.model)" }
     } elseif ($ev.type -eq 'assistant') {
       foreach ($c in @($ev.message.content)) {
@@ -178,17 +186,18 @@ function Invoke-Claude {
       }
     } elseif ($ev.type -eq 'result') {
       $acc.result = $ev.result; $acc.isError = [bool]$ev.is_error
+      if ($ev.is_error -and "$($ev.result)" -match '(?i)/login|not logged in|invalid api key') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
       if ($ev.is_error -and "$($ev.result)" -match '(?i)limit|quota|overloaded') { return 'Claude usage limit' }
     }
     return $null
   }
   $claudeArgs = @('-p', $prompt, '--agent', $Agent, '--settings', (Join-Path $Team 'config\agent-settings.json'),
     '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--include-partial-messages')
-  $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+  $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
   if ($r.stop -eq 'old-claude') {
     # Older Claude Code without live progress events: run again without that flag.
     $claudeArgs = @($claudeArgs | Where-Object { $_ -ne '--include-partial-messages' })
-    $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+    $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
   }
   if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
   if ($r.code -ne 0 -or $acc.isError -or $null -eq $acc.result) { return @{ ok = $false; why = "exit $($r.code)"; log = $file } }

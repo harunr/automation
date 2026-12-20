@@ -23,6 +23,9 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   Gemini, saving drafts, done or failed) and "no output for N s". **Stop** ends the whole run, Claude or
   Gemini included. A run that prints nothing for 120 seconds, hits a Claude usage limit or runs over
   20 minutes counts as failed, so Auto mode moves to the other engine. Change both numbers in Settings.
+- **Claude login:** AI team runs use only your claude.ai login, through their own Claude folder
+  (`%LOCALAPPDATA%\WebtrickerAI\claude`), never the gateway in your personal Claude settings. Log in once
+  with the Today screen's **Log in Claude for the AI team** button. The status bar shows "Claude: claude.ai login".
 - **Engines (Claude first, Gemini as fallback):** if a Claude Code run fails (usage limit or error),
   `run-agent.ps1` runs the same task on Gemini CLI (`gemini -p`) and the Output panel shows which engine
   ran. Settings > AI engine picks which runs first and whether to fall back; it writes

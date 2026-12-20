@@ -202,7 +202,7 @@
     lastLineAt = Date.now();
     const line = e.payload.line;
     if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
-    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.includes("API key") ? "Claude: API key" : "Claude: claude.ai login"; $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
+    if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"; $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
     out(line, e.payload.stream === "err" ? "err" : "");
   });
   listen("run-done", async (e) => {
@@ -337,6 +337,11 @@
     } catch (_) { /* ignore */ }
   }
 
+  $("claude-login").addEventListener("click", async () => {
+    await call("open_claude_login");
+    $("dec-status").textContent = "";
+    alert("A PowerShell window opened. Type /login there, sign in with your claude.ai account, then type /exit.");
+  });
   $("go-drafts").addEventListener("click", () => document.querySelector('.tab[data-view="drafts"]').click());
   $("approve-safe").addEventListener("click", async () => {
     const all = await call("list_drafts", { days: 30 });

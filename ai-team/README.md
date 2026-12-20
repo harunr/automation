@@ -37,6 +37,17 @@ The Zoho drafts made from Claude chat use Claude's own Zoho connector. These scr
 4. `powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-test.ps1`
    It saves one test draft to yourself and prints your accountId (put it in `ZOHO_ACCOUNT_ID`).
 
+## 2b. Claude login for the AI team (5 min, once)
+AI team runs use their own Claude Code folder (`%LOCALAPPDATA%\WebtrickerAI\claude`), so the env block in your
+personal `~\.claude\settings.json` (a gateway such as OmniRoute, tokens, model) never applies to them and your
+private files only go to Anthropic. Log in there once with your claude.ai account:
+```powershell
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\claude-login.ps1
+```
+Type `/login`, sign in, then `/exit` (or press **Log in Claude for the AI team** on the app's Today screen).
+Runs refuse Claude, and fall back to Gemini, if the repo's own Claude settings point to another route or Claude
+reports an API key or a non-Anthropic model.
+
 ## 3. First agent test (week 1)
 ```powershell
 .\ai-team\scripts\zoho-fetch-inbox.ps1

@@ -795,6 +795,41 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
     Ok(())
 }
 
+// ---------- Claude login for the AI team ----------
+
+/// %LOCALAPPDATA%\\WebtrickerAI\\claude: the AI team's own Claude Code config folder (see lib.ps1).
+fn team_claude_home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("WebtrickerAI").join("claude"))
+}
+
+/// True when that folder holds a login. Only checks that the file exists; never reads it.
+fn team_claude_logged_in() -> bool {
+    team_claude_home().map(|h| h.join(".credentials.json").is_file()).unwrap_or(false)
+}
+
+/// Opens a PowerShell window that runs ai-team\\scripts\\claude-login.ps1, where you type /login once.
+#[tauri::command]
+fn open_claude_login(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let script = team(&app, &state).join("scripts").join("claude-login.ps1");
+    if !script.is_file() {
+        return Err("claude-login.ps1 is missing. Run git pull in your automation folder.".into());
+    }
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/c", "start", "", "powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .spawn()
+            .map_err(|e| format!("Could not open PowerShell: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = script;
+        Err("This opens a Windows PowerShell window; run claude-login.ps1 on your PC.".into())
+    }
+}
+
 // ---------- decisions ----------
 
 fn dhaka_today() -> String {
@@ -913,6 +948,12 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
         let ok = env_has_value(&t, key).1;
         checks.push(Check { name: name.into(), ok, note: if ok { ok_note.into() } else { bad_note.into() } });
     }
+    let logged = team_claude_logged_in();
+    checks.push(Check {
+        name: "Claude login for the AI team".into(),
+        ok: logged,
+        note: if logged { "done (your claude.ai login, no gateway)".into() } else { "not yet: press Log in Claude below, once".into() },
+    });
     for (f, name) in [("nda-deny-list.md", "NDA deny list"), ("company-facts.md", "Company facts"), ("offers.md", "Offers")] {
         let ok = t.join("state").join("memory").join(f).is_file();
         checks.push(Check {
@@ -978,6 +1019,7 @@ pub fn run() {
             save_decision,
             list_decisions,
             overview,
+            open_claude_login,
             run_agent,
             run_plan,
             run_script,

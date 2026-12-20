@@ -110,3 +110,34 @@ function Move-StrayDrafts {
     Write-Log 'runner' "Moved stray draft $($f.Name) to drafts\$Today\$name"
   }
 }
+
+# AI team Claude runs use their own Claude Code config folder, so the env block in your personal
+# ~\.claude\settings.json (gateway URL, token, model) never applies to them. Log in there once with
+# ai-team\scripts\claude-login.ps1. Credentials stay in this folder on your PC, outside the repo.
+function Get-TeamClaudeHome {
+  $base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $HOME }
+  $dir = Join-Path $base 'WebtrickerAI\claude'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $s = Join-Path $dir 'settings.json'
+  if (-not (Test-Path $s)) { Set-Content -Path $s -Value '{}' -Encoding ASCII }
+  return $dir
+}
+
+# Environment names that send Claude Code somewhere other than Anthropic with your claude.ai login.
+$ClaudeRouteVars = @('ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL',
+  'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+  'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR')
+
+# Names (never values) of route settings that the repo's own Claude settings files would still apply.
+function Get-RepoClaudeRouteSettings {
+  $found = @()
+  foreach ($f in @('.claude\settings.json', '.claude\settings.local.json')) {
+    $p = Join-Path $Root $f
+    if (-not (Test-Path $p)) { continue }
+    try { $j = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $found += "$f (unreadable)"; continue }
+    if ($j.env) { foreach ($n in $j.env.PSObject.Properties.Name) { if ($ClaudeRouteVars -contains $n) { $found += "$f -> $n" } } }
+    if ($j.apiKeyHelper) { $found += "$f -> apiKeyHelper" }
+  }
+  return $found
+}
