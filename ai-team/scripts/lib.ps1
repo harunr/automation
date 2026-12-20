@@ -76,13 +76,17 @@ function Get-PausedAgents {
 # Which AI engine runs agents: config\engines.json (git-ignored, written by the desktop app).
 # Default: Claude Code first, Gemini CLI if a Claude run fails (usage limit or error).
 function Get-EngineConfig {
-  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true }
+  # idle_seconds: a run that prints nothing this long counts as stuck (then the other engine takes over).
+  # max_minutes: a run longer than this is stopped.
+  $c = [pscustomobject]@{ primary = 'claude'; fallback = $true; idle_seconds = 120; max_minutes = 20 }
   $f = Join-Path $Team 'config\engines.json'
   if (Test-Path $f) {
     try {
       $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
       if ($j.primary -in 'claude', 'gemini') { $c.primary = $j.primary }
       if ($null -ne $j.fallback) { $c.fallback = [bool]$j.fallback }
+      if ([int]$j.idle_seconds -ge 30) { $c.idle_seconds = [int]$j.idle_seconds }
+      if ([int]$j.max_minutes -ge 2) { $c.max_minutes = [int]$j.max_minutes }
     } catch { Write-Log 'runner' "engines.json unreadable, using Claude first with Gemini fallback: $_" }
   }
   return $c

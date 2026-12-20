@@ -18,6 +18,11 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
   The agent's answer shows in the Output panel when the run ends.
+- **Live status:** while a run is going, the Output panel shows what the agent is doing as it happens
+  (its messages, the files it reads, the tools it uses), a timer, the phase (Claude working, falling back to
+  Gemini, saving drafts, done or failed) and "no output for N s". **Stop** ends the whole run, Claude or
+  Gemini included. A run that prints nothing for 120 seconds, hits a Claude usage limit or runs over
+  20 minutes counts as failed, so Auto mode moves to the other engine. Change both numbers in Settings.
 - **Engines (Claude first, Gemini as fallback):** if a Claude Code run fails (usage limit or error),
   `run-agent.ps1` runs the same task on Gemini CLI (`gemini -p`) and the Output panel shows which engine
   ran. Settings > AI engine picks which runs first and whether to fall back; it writes

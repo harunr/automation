@@ -75,3 +75,9 @@ input.full { width: 100%; }
 .checks li { padding: 3px 0; }
 .checks .ok::before { content: "\2713  "; color: var(--ok); }
 .checks .no::before { content: "\2717  "; color: var(--warn); }
+.runstat { display: flex; gap: 12px; align-items: center; font-size: 13px; margin: 6px 0 8px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s infinite; }
+.dot.ok { background: var(--ok); animation: none; } .dot.bad { background: var(--danger); animation: none; }
+.dot.warn { background: var(--warn); }
+@keyframes pulse { 50% { opacity: .3; } }
+input.num { width: 80px; }

@@ -77,11 +77,24 @@ struct Info {
 struct Engines {
     primary: String,
     fallback: bool,
+    /// A run that prints nothing this long counts as stuck; auto mode then tries the other engine.
+    #[serde(default = "default_idle")]
+    idle_seconds: u32,
+    /// A run longer than this is stopped.
+    #[serde(default = "default_max")]
+    max_minutes: u32,
+}
+
+fn default_idle() -> u32 {
+    120
+}
+fn default_max() -> u32 {
+    20
 }
 
 impl Default for Engines {
     fn default() -> Self {
-        Engines { primary: "claude".into(), fallback: true }
+        Engines { primary: "claude".into(), fallback: true, idle_seconds: default_idle(), max_minutes: default_max() }
     }
 }
 
@@ -286,12 +299,25 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
 }
 
 #[tauri::command]
-fn set_engines(app: AppHandle, state: State<AppState>, primary: String, fallback: bool) -> Result<Engines, String> {
+fn set_engines(
+    app: AppHandle,
+    state: State<AppState>,
+    primary: String,
+    fallback: bool,
+    idle_seconds: Option<u32>,
+    max_minutes: Option<u32>,
+) -> Result<Engines, String> {
     if primary != "claude" && primary != "gemini" {
         return Err(format!("Unknown engine: {primary}"));
     }
     let t = team(&app, &state);
-    let e = Engines { primary, fallback };
+    let old = read_engines(&t);
+    let e = Engines {
+        primary,
+        fallback,
+        idle_seconds: idle_seconds.unwrap_or(old.idle_seconds).clamp(30, 1800),
+        max_minutes: max_minutes.unwrap_or(old.max_minutes).clamp(2, 120),
+    };
     fs::write(t.join("config").join("engines.json"), serde_json::to_string_pretty(&e).unwrap()).map_err(|e| e.to_string())?;
     Ok(read_engines(&t))
 }
@@ -506,6 +532,17 @@ fn run_script(app: AppHandle, state: State<AppState>, name: String) -> Result<u6
 fn stop_run(state: State<AppState>) -> Result<(), String> {
     let mut g = state.running.lock().unwrap();
     if let Some(mut job) = g.take() {
+        // Kill the whole tree: PowerShell, and the claude / gemini / node processes it started.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/T", "/F", "/PID", &job.child.id().to_string()])
+                .creation_flags(0x0800_0000)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         let _ = job.child.kill();
         let _ = job.child.wait();
     }

@@ -43,6 +43,34 @@
     b.textContent = text || "";
   }
 
+  // ---------- live run status ----------
+  let runStart = 0, lastLineAt = 0, statTimer = null;
+  function fmt(sec) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ":" + String(s).padStart(2, "0"); }
+  function phase(text, kind) {
+    $("run-phase").textContent = text;
+    $("run-dot").className = "dot" + (kind ? " " + kind : "");
+  }
+  function startStatus() {
+    runStart = lastLineAt = Date.now();
+    $("runstat").hidden = false; phase("Starting");
+    clearInterval(statTimer);
+    statTimer = setInterval(() => {
+      const now = Date.now();
+      $("run-time").textContent = fmt((now - runStart) / 1000);
+      const quiet = Math.floor((now - lastLineAt) / 1000);
+      $("run-quiet").textContent = quiet >= 15 ? `no output for ${quiet}s` : "";
+      $("run-dot").classList.toggle("warn", quiet >= 60);
+    }, 1000);
+  }
+  function stopStatus(text, kind) { clearInterval(statTimer); phase(text, kind); $("run-quiet").textContent = ""; }
+  const PHASES = { "claude running": "Claude is working", "gemini running": "Gemini is working", "saving drafts": "Saving drafts" };
+  function onPhase(p) {
+    if (p.startsWith("falling back to")) phase("Claude did not finish. Falling back to " + p.slice(16), "warn");
+    else if (p.startsWith("done on")) phase("Done on " + p.slice(8), "ok");
+    else if (p === "failed") phase("Failed on every engine", "bad");
+    else phase(PHASES[p] || p);
+  }
+
   function setRunning(id, label) {
     currentRun = id;
     $("stop").disabled = id == null;
@@ -105,6 +133,8 @@
         onclick: () => { $("agent").value = a; $("task").value = t; $("task").focus(); } })));
 
     $("primary-engine").value = info.engines.primary;
+    $("idle-sec").value = info.engines.idle_seconds;
+    $("max-min").value = info.engines.max_minutes;
     $("fallback").checked = info.engines.fallback;
     $("engines-status").textContent = engineText(info.engines) +
       (info.gemini_key ? "" : " Gemini is off until GEMINI_API_KEY is set in ai-team\\config\\.env.");
@@ -137,8 +167,8 @@
     const id = await call("run_agent", { agent, task, engine });
     $("output").replaceChildren();
     out(`> ${agent}: ${task}`, "sys");
-    out("Working. Agent runs can take a few minutes; the agent's answer shows here when it finishes.", "sys");
     setRunning(id, agent);
+    startStatus();
   }
   async function runPlan() {
     const plan = $("plan").value;
@@ -147,12 +177,14 @@
     $("output").replaceChildren();
     out(`> plan ${plan}`, "sys");
     setRunning(id, "plan " + plan);
+    startStatus();
   }
   async function runScript(name, label) {
     const id = await call("run_script", { name });
     $("output").replaceChildren();
     out(`> ${name}.ps1 (${label})`, "sys");
     setRunning(id, name);
+    startStatus(); phase("Running " + name);
   }
 
   $("run-agent").dataset.runs = "1";
@@ -161,21 +193,27 @@
   $("run-agent").addEventListener("click", runAgent);
   $("run-plan").addEventListener("click", runPlan);
   $("task").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) runAgent(); });
-  $("stop").addEventListener("click", async () => { await call("stop_run"); out("Stopped.", "err"); setRunning(null); });
+  $("stop").addEventListener("click", async () => { await call("stop_run"); out("Stopped by you.", "err"); setRunning(null); stopStatus("Stopped", "bad"); });
   $("clear-output").addEventListener("click", () => $("output").replaceChildren());
 
   listen("run-line", (e) => {
     if (e.payload.id !== currentRun) return;
-    out(e.payload.line, e.payload.stream === "err" ? "err" : "");
+    lastLineAt = Date.now();
+    const line = e.payload.line;
+    if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    out(line, e.payload.stream === "err" ? "err" : "");
   });
   listen("run-done", async (e) => {
     const p = e.payload;
     if (p.id !== currentRun) return;
-    if (p.agent_log) {
+    const ok = p.code === 0;
+    if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
+    else clearInterval(statTimer);
+    if (p.agent_log && !ok) {
       try {
         const text = await invoke("read_log", { date: info.today, name: p.agent_log });
-        out("\n--- agent answer (" + p.agent_log + ") ---", "sys");
-        out(prettyAgentLog(text));
+        out("\n--- last lines of " + p.agent_log + " ---", "sys");
+        out(text.trim().split(/\r?\n/).slice(-30).join("\n"));
       } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
     }
     out(p.code === 0 ? "\nDone." : `\nFinished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
@@ -185,6 +223,20 @@
 
   // run-agent.ps1 saves `claude --output-format json`; show the result text if we can find it.
   function prettyAgentLog(text) {
+    // Stream logs (one JSON event per line): Claude's final "result", or Gemini's message pieces joined.
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().startsWith("{"));
+    if (lines.length > 1) {
+      let result = null, gem = "";
+      for (const l of lines) {
+        try {
+          const ev = JSON.parse(l);
+          if (ev.type === "result" && typeof ev.result === "string") result = ev.result;
+          if (ev.type === "message" && ev.role === "assistant" && ev.content) gem += ev.content;
+        } catch (_) { /* skip */ }
+      }
+      if (result) return result;
+      if (gem) return gem;
+    }
     try {
       const j = JSON.parse(text);
       if (j && typeof j.result === "string") return j.result;
@@ -333,7 +385,10 @@
 
   // ---------- settings ----------
   $("save-engines").addEventListener("click", async () => {
-    info.engines = await call("set_engines", { primary: $("primary-engine").value, fallback: $("fallback").checked });
+    info.engines = await call("set_engines", {
+      primary: $("primary-engine").value, fallback: $("fallback").checked,
+      idleSeconds: Number($("idle-sec").value) || null, maxMinutes: Number($("max-min").value) || null,
+    });
     $("engines-status").textContent = "Saved. " + engineText(info.engines);
   });
   $("save-root").addEventListener("click", async () => {

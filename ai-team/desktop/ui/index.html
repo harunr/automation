@@ -95,6 +95,7 @@
       <div class="card">
         <div class="row between">
           <h2>Output <span class="muted small" id="run-label"></span></h2>
+          <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span></div>
           <button id="clear-output">Clear</button>
         </div>
         <pre class="output" id="output" aria-live="polite"></pre>
@@ -160,6 +161,10 @@
           </select>
           <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
           <button id="save-engines">Save</button>
+        </div>
+        <div class="row">
+          <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
+          <label class="inline">Stop a run after <input type="number" id="max-min" min="2" max="120" class="num"> minutes</label>
         </div>
         <p class="small" id="engines-status"></p>
         <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>

@@ -22,7 +22,7 @@ $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
 # Which engines to try, in order.
 $cfg = Get-EngineConfig
-$order = switch ($Engine) {
+$order = @(switch ($Engine) {
   'claude' { @('claude') }
   'gemini' { @('gemini') }
   default {
@@ -30,26 +30,164 @@ $order = switch ($Engine) {
     $second = if ($first -eq 'claude') { 'gemini' } else { 'claude' }
     if ($cfg.fallback) { @($first, $second) } else { @($first) }
   }
+})
+
+# ---- Running a CLI with live output, an idle limit and a total time limit ----
+
+# Windows command-line quoting (the rules CommandLineToArgvW and node use).
+function ConvertTo-CmdArg([string]$a) {
+  if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append('"'); $bs = 0
+  foreach ($ch in $a.ToCharArray()) {
+    if ($ch -eq [char]'\') { $bs++; continue }
+    if ($ch -eq [char]'"') { [void]$sb.Append('\' * ($bs * 2 + 1)); [void]$sb.Append('"'); $bs = 0; continue }
+    if ($bs) { [void]$sb.Append('\' * $bs); $bs = 0 }
+    [void]$sb.Append($ch)
+  }
+  [void]$sb.Append('\' * ($bs * 2)); [void]$sb.Append('"')
+  return $sb.ToString()
+}
+
+# Finds the real program behind a command. npm installs a .cmd/.ps1 shim; running node with the package's
+# script directly lets this runner read its output line by line and stop it cleanly.
+function Resolve-Cli([string]$Name, [string[]]$Targets) {
+  $cmd = Get-Command $Name -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $cmd) { return $null }
+  $path = $cmd.Source
+  if ($path -match '\.exe$') { return @{ exe = $path; pre = @(); viaCmd = $false } }
+  $dir = Split-Path $path
+  foreach ($rel in $Targets) {
+    $t = Join-Path $dir $rel
+    if (-not (Test-Path $t)) { continue }
+    if ($t -match '\.exe$') { return @{ exe = $t; pre = @(); viaCmd = $false } }
+    $node = Join-Path $dir 'node.exe'
+    if (-not (Test-Path $node)) { $n = Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1; $node = if ($n) { $n.Source } else { $null } }
+    if ($node) { return @{ exe = $node; pre = @($t); viaCmd = $false } }
+  }
+  $shim = [IO.Path]::ChangeExtension($path, '.cmd')
+  if (-not (Test-Path $shim)) { $shim = $path }
+  return @{ exe = 'cmd.exe'; pre = @('/d', '/c', $shim); viaCmd = $true }
+}
+
+# Runs the program, calls $OnLine for every output line (it may return a reason to stop), and stops the
+# program if it prints nothing for $IdleSec seconds or runs longer than $MaxSec seconds.
+function Invoke-Streamed($Cli, [string[]]$Arguments, [string]$StdinText, [scriptblock]$OnLine, [int]$IdleSec, [int]$MaxSec, [string]$LogFile) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Cli.exe
+  $argv = @($Cli.pre) + @($Arguments)
+  if ($Cli.viaCmd) { $argv = $argv | ForEach-Object { $_ -replace '[&|<>^%]', ' ' } }
+  $psi.Arguments = (@($argv | ForEach-Object { ConvertTo-CmdArg $_ })) -join ' '
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.RedirectStandardInput = $true
+  $psi.CreateNoWindow = $true
+  $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+  $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+  $psi.WorkingDirectory = $Root
+  $proc = [Diagnostics.Process]::Start($psi)
+  if ($StdinText) {
+    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($StdinText)
+    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+  }
+  $proc.StandardInput.Close()
+  $log = New-Object System.IO.StreamWriter($LogFile, $false, (New-Object System.Text.UTF8Encoding $false))
+  $outT = $proc.StandardOutput.ReadLineAsync(); $errT = $proc.StandardError.ReadLineAsync()
+  $t0 = Get-Date; $lastAt = Get-Date; $outDone = $false; $errDone = $false; $stop = $null
+  while (-not ($outDone -and $errDone)) {
+    $any = $false
+    if (-not $outDone -and $outT.Wait(250)) {
+      $ln = $outT.Result
+      if ($null -eq $ln) { $outDone = $true } else {
+        $any = $true; $lastAt = Get-Date; $log.WriteLine($ln); $log.Flush()
+        $stop = & $OnLine $ln 'out'; if ($stop) { break }
+        $outT = $proc.StandardOutput.ReadLineAsync()
+      }
+    }
+    if (-not $errDone -and $errT.IsCompleted) {
+      $ln = $errT.Result
+      if ($null -eq $ln) { $errDone = $true } else {
+        $any = $true; $lastAt = Get-Date; $log.WriteLine("[stderr] $ln"); $log.Flush()
+        $stop = & $OnLine $ln 'err'; if ($stop) { break }
+        $errT = $proc.StandardError.ReadLineAsync()
+      }
+    }
+    if (((Get-Date) - $lastAt).TotalSeconds -gt $IdleSec) { $stop = "no output for $IdleSec seconds"; break }
+    if (((Get-Date) - $t0).TotalSeconds -gt $MaxSec) { $stop = "still running after $([int]($MaxSec / 60)) minutes"; break }
+    if (-not $any -and $outDone) { Start-Sleep -Milliseconds 200 }
+  }
+  $code = $null
+  if ($stop) {
+    Stop-Tree $proc
+    $log.WriteLine("[runner] stopped: $stop")
+  } else {
+    $proc.WaitForExit(); $code = $proc.ExitCode
+  }
+  $log.Close()
+  return @{ code = $code; stop = $stop }
+}
+
+# Ends the program and everything it started (node, sub-agents). No PowerShell stderr redirection here:
+# with ErrorActionPreference 'Stop' Windows PowerShell 5.1 can turn it into an error.
+function Stop-Tree($Proc) {
+  try {
+    $k = New-Object System.Diagnostics.ProcessStartInfo
+    $k.FileName = 'taskkill.exe'; $k.Arguments = "/T /F /PID $($Proc.Id)"
+    $k.UseShellExecute = $false; $k.CreateNoWindow = $true; $k.RedirectStandardOutput = $true; $k.RedirectStandardError = $true
+    $kp = [Diagnostics.Process]::Start($k); [void]$kp.WaitForExit(10000)
+  } catch {}
+  try { if (-not $Proc.HasExited) { $Proc.Kill() } } catch {}
+}
+
+function Get-Short([string]$Text, [int]$Max) {
+  $t = ($Text -replace '\s+', ' ').Trim()
+  if ($t.Length -gt $Max) { return $t.Substring(0, $Max) + '...' }
+  return $t
 }
 
 function Invoke-Claude {
-  if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { return @{ ok = $false; why = 'claude is not installed' } }
-  $prevPref = $ErrorActionPreference
-  # Windows PowerShell 5.1 turns a native command's stderr into errors; with 'Stop' that would abort the run.
-  $ErrorActionPreference = 'Continue'
-  $out = & claude -p $prompt --agent $Agent --settings (Join-Path $Team "config\agent-settings.json") --permission-mode dontAsk --output-format json 2>&1
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $prevPref
+  $cli = Resolve-Cli 'claude' @('node_modules\@anthropic-ai\claude-code\bin\claude.exe', 'node_modules\@anthropic-ai\claude-code\cli.js')
+  if (-not $cli) { return @{ ok = $false; why = 'claude is not installed' } }
+  Say 'PHASE: claude running'
   $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
-  $out | Out-File -FilePath $file -Encoding utf8
-  $text = ($out | Out-String)
-  # A usage limit can come back as exit 0 with is_error true.
-  $isError = $false
-  try { $j = $text | ConvertFrom-Json; if ($j.is_error) { $isError = $true } } catch {}
-  if ($code -ne 0 -or $isError) {
-    $why = if ($text -match '(?i)usage limit|rate limit|limit reached|overloaded|quota') { 'usage limit or overload' } else { "exit $code" }
-    return @{ ok = $false; why = $why; log = $file }
+  $acc = @{ result = $null; isError = $false }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match "(?i)unknown option.*include-partial-messages") { return 'old-claude' }
+      if ($line -match '(?i)usage limit|limit reached|rate.?limit|quota|overloaded|credit balance') { return 'Claude usage limit or rate limit' }
+      return $null
+    }
+    try { $ev = $line | ConvertFrom-Json } catch { Say "  $line"; return $null }
+    if ($ev.type -eq 'assistant') {
+      foreach ($c in @($ev.message.content)) {
+        if ($c.type -eq 'text' -and $c.text) {
+          if ($c.text -match '(?i)usage limit reached|limit reached\|') { return 'Claude usage limit' }
+          Say ('  Claude: ' + (Get-Short $c.text 300))
+        } elseif ($c.type -eq 'tool_use') {
+          $hint = ''; if ($c.input.file_path) { $hint = $c.input.file_path } elseif ($c.input.pattern) { $hint = $c.input.pattern } elseif ($c.input.query) { $hint = $c.input.query } elseif ($c.input.url) { $hint = $c.input.url }
+          Say ("  tool: $($c.name) $hint")
+        }
+      }
+    } elseif ($ev.type -eq 'result') {
+      $acc.result = $ev.result; $acc.isError = [bool]$ev.is_error
+      if ($ev.is_error -and "$($ev.result)" -match '(?i)limit|quota|overloaded') { return 'Claude usage limit' }
+    }
+    return $null
   }
+  $claudeArgs = @('-p', $prompt, '--agent', $Agent, '--settings', (Join-Path $Team 'config\agent-settings.json'),
+    '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--include-partial-messages')
+  $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+  if ($r.stop -eq 'old-claude') {
+    # Older Claude Code without live progress events: run again without that flag.
+    $claudeArgs = @($claudeArgs | Where-Object { $_ -ne '--include-partial-messages' })
+    $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+  }
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or $acc.isError -or $null -eq $acc.result) { return @{ ok = $false; why = "exit $($r.code)"; log = $file } }
+  Say ('Claude answer: ' + (Get-Short $acc.result 1500))
   return @{ ok = $true; log = $file }
 }
 
@@ -136,30 +274,37 @@ $(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 
 ===== PRIVATE FILES (from this PC) =====
 $private
 "@
+  $cli = Resolve-Cli 'gemini' @('node_modules\@google\gemini-cli\bundle\gemini.js')
+  Say 'PHASE: gemini running'
+  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-gemini.json"
+  $acc = @{ text = ''; status = $null; shown = 0 }
+  $on = {
+    param($line, $stream)
+    if ($stream -eq 'err') {
+      Say "  $line"
+      if ($line -match '(?i)quota|rate.?limit|resource.?exhausted|\b429\b') { return 'Gemini limit reached' }
+      return $null
+    }
+    try { $ev = $line | ConvertFrom-Json } catch { return $null }
+    if ($ev.type -eq 'message' -and $ev.role -eq 'assistant' -and $ev.content) {
+      $acc.text += $ev.content
+      if ($acc.text.Length -ge $acc.shown + 1500) { $acc.shown = $acc.text.Length; Say "  Gemini is writing ($($acc.text.Length) characters so far)" }
+    } elseif ($ev.type -eq 'tool_use') { Say "  tool: $($ev.tool_name)" }
+    elseif ($ev.type -eq 'error') { Say "  Gemini error: $(Get-Short ("$($ev.message) $($ev.error)") 300)"; if ("$($ev.message) $($ev.error)" -match '(?i)quota|exhausted|429') { return 'Gemini limit reached' } }
+    elseif ($ev.type -eq 'result') { $acc.status = $ev.status }
+    return $null
+  }
   # Gemini runs with a locked-down settings file: API-key login, no shell, no file writes, no web fetch, no MCP servers.
+  # The long context goes in on stdin (a command line is limited to 32K characters); -p adds the task.
   $prevSettings = $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH
   $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = Join-Path $Team 'config\gemini-settings.json'
-  $prevPref = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  # The long context goes in on stdin (a command line is limited to 32K characters); -p adds the task.
-  $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm)-gemini.json"
-  $errFile = "$file.stderr.txt"
-  $out = $context | & gemini -p $prompt --approval-mode default --output-format json 2> $errFile
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $prevPref
-  $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = $prevSettings
-  $out | Out-File -FilePath $file -Encoding utf8
-  $text = ($out | Out-String) + "`n" + (Get-Content $errFile -Raw -ErrorAction SilentlyContinue)
-  $response = $null
   try {
-    $j = ($out | Out-String) | ConvertFrom-Json
-    $response = $j.response
-    if ($j.error -and $code -eq 0) { $code = 1 }
-  } catch {}
-  if ($code -ne 0 -or -not $response) {
-    $why = if ($text -match '(?i)quota|rate limit|resource.?exhausted|429') { 'Gemini limit reached' } else { "exit $code, see $file" }
-    return @{ ok = $false; why = $why; log = $file }
-  }
+    $r = Invoke-Streamed $cli @('-p', $prompt, '--approval-mode', 'default', '--output-format', 'stream-json') $context $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file
+  } finally { $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = $prevSettings }
+  $response = $acc.text
+  if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
+  if ($r.code -ne 0 -or -not $response -or $acc.status -eq 'error') { return @{ ok = $false; why = "exit $($r.code), see $file"; log = $file } }
+  Say 'PHASE: saving drafts'
   $n = Save-GeminiDrafts $response
   $report = Join-Path $Team "outbox\reports\$Today-$Agent-gemini.md"
   New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
@@ -175,12 +320,14 @@ foreach ($e in $order) {
   if ($r.ok) { $result = $r; $used = $e; break }
   $tried += "$e ($($r.why))"
   Say "$e failed: $($r.why)"
+  if ($e -ne $order[-1]) { Say "PHASE: falling back to $($order[$order.IndexOf($e) + 1])" }
   Write-Log 'runner' "$Agent on $e failed: $($r.why)"
 }
 
 if (-not $result) {
   $msg = "$Agent failed on every engine: $($tried -join '; ')"
   Say $msg
+  Say 'PHASE: failed'
   Write-Log 'runner' $msg
   Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today"
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
@@ -188,5 +335,6 @@ if (-not $result) {
 }
 if ($tried.Count -gt 0) { Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" }
 Say "Done on $used. Log: $($result.log)"
+Say "PHASE: done on $used"
 Write-Log 'runner' "$Agent ok on $used"
 if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $true; summary = "[$used] $Task" } | Out-Null } catch { Write-Log 'runner' "Run log to Outcomora failed: $_" } }
