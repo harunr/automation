@@ -52,6 +52,17 @@ Edit `.claude\agents\lead-communication.md` until 3 runs in a row need no edits.
 - After the Outcomora PR is merged and deployed: set `OUTCOMORA_URL` and `AGENT_TOKEN`
   (the same value as `AGENT_TOKEN` in Outcomora's environment). Approve on the Automation 90D tab.
 
+## 4b. Outreach log stays current by itself
+`ai-team\scripts\zoho-sync-outreach.ps1` reads your Zoho **Sent** folder (read only: it never sends, drafts,
+moves or deletes) and adds new rows to `state\memory\outreach.md`: date (Dhaka) | name | email | step | status.
+Step counts up per address; a mail with "close the loop" or "last email" gets `sent, closed`. Rows you already
+wrote by hand (same date and address) are not added again. It runs before the morning and night runs, and from
+the desktop app's Scripts list. Mail to your own domains is skipped; add other addresses or `@domain` lines to
+`state\outreach-skip.txt` to skip them too. First run looks back 7 days (`-Days 14` for more).
+```powershell
+.\ai-team\scripts\zoho-sync-outreach.ps1
+```
+
 ## 5. Schedule
 `powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1`
 Saturday to Thursday (Friday off): 07:30 morning, 13:00 midday, 19:30 evening, 23:00 night.

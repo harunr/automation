@@ -22,9 +22,11 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Scripts the app may run, with the fixed arguments each one accepts.
-/// None of these send anything: zoho-make-drafts.ps1 only saves Zoho drafts (mode 'draft').
+/// None of these send anything: zoho-make-drafts.ps1 only saves Zoho drafts (mode 'draft'), and
+/// zoho-sync-outreach.ps1 only reads the Sent folder and writes the local outreach log.
 const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-fetch-inbox", "Fetch new Zoho mail into ai-team\\inbox"),
+    ("zoho-sync-outreach", "Log mail you sent from Zoho into outreach.md (reads Sent only)"),
     ("push-drafts", "Queue today's drafts for approval (Outcomora or approvals.csv)"),
     ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),

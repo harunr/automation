@@ -21,7 +21,7 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   file writes, no web fetch, no MCP servers. It returns drafts as json blocks; the runner saves them to
   `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
-  `zoho-fetch-inbox`, `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
+  `zoho-fetch-inbox`, `zoho-sync-outreach` (logs mail you sent into `outreach.md`, reads only), `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
   `zoho-test`, `push-metrics`. Only these; there is no free-form shell.
 - **Pause / Resume** an agent (edits `ai-team\config\paused.txt`).
 - **Drafts:** every JSON draft in `ai-team\outbox\drafts\<date>\`. Approve / Reject / Back to pending
