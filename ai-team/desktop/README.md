@@ -16,8 +16,8 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   ran. Settings > AI engine picks which runs first and whether to fall back; it writes
   `ai-team\config\engines.json` (git-ignored). Scheduled runs use the same setting. The Engine box above
   the task lets you force one engine for a single run (handy for testing Gemini).
-  On Gemini, the agent gets its `.claude\agents\<agent>.md` instructions, `RULES.md`, your private memory
-  files and recent inbox files in the prompt, and runs with `config\gemini-settings.json`: no shell, no
+  On Gemini, the agent gets its `.claude\agents\<agent>.md` instructions and `RULES.md` in the prompt
+  (plus your memory files and recent inbox only if `GEMINI_SEND_PRIVATE_FILES=true`), and runs with `config\gemini-settings.json`: no shell, no
   file writes, no web fetch, no MCP servers. It returns drafts as json blocks; the runner saves them to
   `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
@@ -58,9 +58,11 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
    The installer is in `ai-team\desktop\src-tauri\target\release\bundle\nsis\`. Install it, then open
    Settings in the app and check the folder is `D:\automation`.
 
-For the Gemini fallback, once: `npm install -g @google/gemini-cli`, then run `gemini` and sign in with
-your Gemini Pro Google account. Gemini will see the same private files Claude sees (memory, leads,
-inbox), so check the data-use setting of that Google account.
+For the Gemini fallback, once: `npm install -g @google/gemini-cli`, then put a Google AI Studio key in
+`ai-team\config\.env` as `GEMINI_API_KEY`. With no key the fallback stays off. ("Sign in with Google"
+no longer works for Gemini CLI on a personal Gemini Pro account; Google points those users to Antigravity,
+which has no command-line mode.) Private files (memory, leads, inbox) go to Gemini only with
+`GEMINI_SEND_PRIVATE_FILES=true`; keep it `false` on a free key, because Google may use free-tier prompts.
 
 The app needs README steps 1 and 2 done first (private files, `config\.env`, Zoho key). Without
 `config\.env` every script stops at `Import-Env`, and the app shows a yellow note saying so.

@@ -16,9 +16,16 @@
     ]
   },
   "mcp": {
-    "allowed": ["no-mcp-servers-for-ai-team-runs"]
+    "allowed": [
+      "no-mcp-servers-for-ai-team-runs"
+    ]
   },
   "privacy": {
     "usageStatisticsEnabled": false
+  },
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    }
   }
 }

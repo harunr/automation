@@ -80,7 +80,7 @@
     $("root").value = info.root;
     $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
     $("mode-text").textContent = info.outcomora_mode
-      ? "Outcomora mode: OUTCOMORA_URL is set in ai-team\\config\\.env, so you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
+      ? "Outcomora mode: OUTCOMORA_URL and AGENT_TOKEN are set in ai-team\\config\\.env, so you approve on Outcomora's Automation 90D tab. This app lists drafts but does not mark them."
       : (info.env_found
         ? "Local mode: approvals go to ai-team\\outbox\\approvals.csv, which zoho-make-drafts.ps1 reads."
         : "Local mode. ai-team\\config\\.env is missing, so the scripts will stop until you create it (README step 1).");
@@ -105,7 +105,8 @@
 
     $("primary-engine").value = info.engines.primary;
     $("fallback").checked = info.engines.fallback;
-    $("engines-status").textContent = engineText(info.engines);
+    $("engines-status").textContent = engineText(info.engines) +
+      (info.gemini_key ? "" : " Gemini is off until GEMINI_API_KEY is set in ai-team\\config\\.env.");
     renderAgents();
     setRunning(info.running ?? null, info.running ? "a run is still going" : "");
   }

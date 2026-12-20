@@ -9,7 +9,7 @@
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
 //! command for any of that, no free-form shell, and it never reads secret values from config\.env
-//! (it only checks whether OUTCOMORA_URL is filled in).
+//! (it only checks whether OUTCOMORA_URL, AGENT_TOKEN and GEMINI_API_KEY are filled in).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -66,6 +66,7 @@ struct Info {
     scripts: Vec<ScriptInfo>,
     running: Option<u64>,
     engines: Engines,
+    gemini_key: bool,
 }
 
 /// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
@@ -257,7 +258,10 @@ fn env_has_value(team: &Path, key: &str) -> (bool, bool) {
 fn get_info(app: AppHandle, state: State<AppState>) -> Info {
     let r = root(&app, &state);
     let t = r.join("ai-team");
-    let (env_found, outcomora) = env_has_value(&t, "OUTCOMORA_URL");
+    // Same test as Use-Outcomora in lib.ps1: both values must be filled.
+    let (env_found, url) = env_has_value(&t, "OUTCOMORA_URL");
+    let outcomora = url && env_has_value(&t, "AGENT_TOKEN").1;
+    let gemini_key = env_has_value(&t, "GEMINI_API_KEY").1;
     let running = state.running.lock().unwrap().as_ref().map(|j| j.id);
     Info {
         root: r.to_string_lossy().to_string(),
@@ -274,6 +278,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
             .collect(),
         running,
         engines: read_engines(&t),
+        gemini_key,
     }
 }
 
@@ -642,7 +647,7 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
         return Err(format!("Unknown status: {status}"));
     }
     let t = team(&app, &state);
-    if env_has_value(&t, "OUTCOMORA_URL").1 {
+    if env_has_value(&t, "OUTCOMORA_URL").1 && env_has_value(&t, "AGENT_TOKEN").1 {
         return Err("Outcomora is set up in config\\.env, so approvals happen on Outcomora's Automation 90D tab. This app only shows drafts in that mode.".into());
     }
     let dir = t.join("outbox").join("drafts").join(&date);

@@ -103,8 +103,14 @@ function Save-GeminiDrafts([string]$Response) {
 }
 
 function Invoke-Gemini {
+  if (-not $env:GEMINI_API_KEY) {
+    return @{ ok = $false; why = 'Gemini fallback is off: no GEMINI_API_KEY in ai-team\config\.env' }
+  }
   if (-not (Get-Command gemini -ErrorAction SilentlyContinue)) {
-    return @{ ok = $false; why = 'gemini is not installed (npm install -g @google/gemini-cli, then run gemini once to sign in)' }
+    return @{ ok = $false; why = 'gemini is not installed (npm install -g @google/gemini-cli)' }
+  }
+  $private = if ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true') { Get-PrivateContext } else {
+    '(Withheld: Mosharaf has not allowed private files on Gemini. Work from the task, the rules and files you can read in the repo. If the task needs private data such as leads or inbox mail, draft nothing for it and say so in your DONE line.)'
   }
   $context = @"
 You are running as the Webtricker AI team agent "$Agent". Your instructions are below, then the team rules,
@@ -125,9 +131,9 @@ $(Get-AgentInstructions)
 $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 
 ===== PRIVATE FILES (from this PC) =====
-$(Get-PrivateContext)
+$private
 "@
-  # Gemini runs with a locked-down settings file: no shell, no file writes, no web fetch, no MCP servers.
+  # Gemini runs with a locked-down settings file: API-key login, no shell, no file writes, no web fetch, no MCP servers.
   $prevSettings = $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH
   $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH = Join-Path $Team 'config\gemini-settings.json'
   $prevPref = $ErrorActionPreference

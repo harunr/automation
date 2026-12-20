@@ -129,7 +129,7 @@
           <button id="save-engines">Save</button>
         </div>
         <p class="small" id="engines-status"></p>
-        <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code>, then run <code>gemini</code> and sign in with your Gemini Pro Google account. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
+        <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
         <h2>Approval mode</h2>
         <p class="muted" id="mode-text"></p>
       </div>
