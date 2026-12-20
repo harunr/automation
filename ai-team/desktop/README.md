@@ -39,7 +39,7 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   `ai-team\config\engines.json` (git-ignored). Scheduled runs use the same setting. The Engine box above
   the task lets you force one engine for a single run (handy for testing Gemini).
   On Gemini, the agent gets its `.claude\agents\<agent>.md` instructions and `RULES.md` in the prompt
-  (plus your memory files and recent inbox only if `GEMINI_SEND_PRIVATE_FILES=true`), and runs with `config\gemini-settings.json`: no shell, no
+  (plus your memory files and recent inbox only if `GEMINI_SEND_PRIVATE_FILES=true`), and runs in an empty temp folder with `config\gemini-settings.json` as its settings (copied to `%LOCALAPPDATA%\WebtrickerAI\gemini`): no shell, no
   file writes, no web fetch, no MCP servers. It returns drafts as json blocks; the runner saves them to
   `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
