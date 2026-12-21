@@ -124,6 +124,44 @@ How the leads use targets:
   he sees them, as today. Scheduled jobs come from each target's `schedule` list, so `register-tasks.ps1` makes
   one Windows task per target job (folder `WebtrickerAI\Targets`).
 
+## 1c. Every role on every target, and the team works together
+
+All eight leads work on any target, each in its own role, not only marketing and SEO:
+
+| Lead (workers) | On a site target | On a project or research target |
+|---|---|---|
+| lead-engineer (checker) | routes multi-role jobs, reviews every draft, writes the day summary per target | same; splits a big ask into lead jobs |
+| lead-seo (page-check, brief) | audit, briefs, revisions of old posts, schema/meta fix specs | keyword and AI-search research with sources |
+| lead-marketing (writer) | new posts, page copy, social posts that promote the target's pages | campaign plans, post series |
+| lead-developer (spec) | fix specs and patches for issues SEO or data found | specs, patches, later draft PRs |
+| lead-data-ads (counter) | traffic/KPI reading from exports, weekly scorecard per target | numbers behind research, comparisons |
+| lead-growth (jobscout) | offers, pricing, landing-page ideas, proposals for that client | market and competitor research, proposals |
+| lead-collections (research, followups) | outreach emails that point to the target's new pages; client invoice reminders | prospect lists from research (drafts only) |
+| lead-communication (triage) | replies to that client's mail and chats | summaries of mail about the project |
+
+How they coordinate:
+1. **lead-engineer routes.** A job given to lead-engineer with a target (for example "Launch a new white-label
+   service page on webtricker.com") is split into lead jobs. On Claude runs it hands them over with the Agent tool
+   (already allowed for every lead in `agent-settings.json`); each lead hands narrow jobs to its own workers.
+2. **Hand-offs between leads.** Any lead may end its answer with up to 3 lines
+   `HANDOFF: <lead> | <task>`. `run-agent.ps1` saves them to the target's board and runs them next, same target,
+   one after another, then lead-engineer reviews. Limits: a chain stops after 3 hops or 6 runs a day per target,
+   never hands back to the lead that started it, and Friday stays off. This works on every engine, because the
+   runner (not the model) does the hand-off, so text-only engines join in too.
+3. **Shared board per target.** `ai-team\state\targets\<id>\board.md`: one line per job
+   `- <date> | <from> -> <to> | <task> | open/done | <draft or report file>`. Every lead reads it before work and
+   marks its own job done. The Team tab and a new Board view in the Targets tab show it.
+4. **Shared memory per target.** `notes.md` and `snapshot\` (section 1b) are read by every lead on that target,
+   so SEO's audit feeds marketing's post, marketing's post feeds collections' outreach email, and data's numbers
+   feed growth's proposal.
+5. **One review gate.** Whatever chain ran, drafts reach Mosharaf only after lead-engineer (and
+   worker-engineer-checker) checked them against RULES.md and the target's rules.
+
+Example chain (one Command, lead-engineer, target webtricker):
+`Plan and draft a new post about white-label Next.js builds for agencies, and an outreach email that links to it.`
+→ lead-seo brief (worker-seo-brief) → lead-marketing post draft (worker-marketing-writer) → lead-collections
+step-1 email draft pointing to the post → lead-engineer review → Drafts tab: 1 blog_post + emails, all draft-only.
+
 ## 2. Part A: webtricker-v2 agent draft API (first `agent-api` target) (PR 1, repo Webtricker/webtricker-v2)
 
 Branch: `claude/agent-draft-api` from origin/main. Draft PR, his review, his merge, his deploy.
@@ -279,6 +317,9 @@ C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
    run-agent.ps1 adds target rules/notes/snapshot to every engine's prompt.
 6b. automation: Targets tab (add/edit/pause/Test access) + per-target schedule in register-tasks.ps1.
 6c. automation: research mode (sourced report format, lead-growth and lead-seo instructions).
+6d. automation: 1c coordination: HANDOFF lines in run-agent.ps1 (limits: 3 hops, 6 runs a day per target),
+    per-target board.md + Board view, every lead's instructions get a "Working on a target" section and
+    the role table, lead-engineer gets the routing rules.
 7. automation: B2 draft fields + validator.
 8. automation: B3 target-snapshot.ps1.
 9. automation: B4 push-target-drafts.ps1 with `agent-api` and `wordpress` adapters + allowlist + optional auto push.
@@ -346,6 +387,9 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-snapshot.ps1 -Pr
 - [ ] Add a `research` target; lead-growth report has a source URL for every claim.
 - [ ] A `client` target job never runs on FreeLLMAPI or a free Gemini key.
 - [ ] Drafts and Team tabs filter by target.
+- [ ] The example chain in 1c runs from one Command: board shows 3 hand-offs, all done, drafts reviewed by
+      lead-engineer, nothing sent or published.
+- [ ] A hand-off loop is stopped at 3 hops; the same chain on Engine "Gemini only" still hands off.
 
 ## 9. Risks and how the plan handles them
 
@@ -357,6 +401,8 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-snapshot.ps1 -Pr
 - Text-only engines write weaker posts (no web research, no workers): the Drafts tab shows the engine; you can
   reject and rerun on Claude.
 - Free engines and private data: website posts are public work; client sites are private by default.
+- Agents handing work in circles or burning quota: hop and daily limits, board shows every hand-off,
+  Pause per lead or per target.
 - Mongo schema drift: new fields are optional; old posts keep working.
 - His approval in two places (app and admin) is intended: the app approval sends an unpublished draft, the admin
   Published toggle is the only publish.
