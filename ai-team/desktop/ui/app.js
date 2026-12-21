@@ -662,7 +662,7 @@
       el("span", { class: /^ok/.test(st.outcomora || "") ? "okc" : "warnc", text: "Outcomora 90D: " + (st.outcomora || "?") }),
       el("span", { text: "  ·  " }),
       el("span", { class: /^ok/.test(st.plan || "") ? "okc" : "warnc", text: "Plan_3_6M: " + (st.plan || "?") }));
-    const items = p.items || [];
+    const items = Array.isArray(p.items) ? p.items : (p.items ? [p.items] : []);
     const used = new Set();
     const groups = [];
     for (const [name, test] of PLAN_GROUPS) {

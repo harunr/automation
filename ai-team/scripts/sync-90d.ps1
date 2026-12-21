@@ -102,8 +102,15 @@ if ($env:TRACKER_WEBHOOK_URL -and $env:TRACKER_WEBHOOK_SECRET) {
   } catch { $status.plan = "error: $(Get-Short1 "$($_.Exception.Message)" 200)" }
 } else { $status.plan = 'off: set TRACKER_WEBHOOK_URL and TRACKER_WEBHOOK_SECRET in config\.env' }
 
-$out = [ordered]@{ synced_at = (Get-Date).ToString('yyyy-MM-dd HH:mm'); date = $Today; day_number = $dayNumber
-  status = $status; items = @($items) }
+# Windows PowerShell 5.1 throws "Argument types do not match" for @($genericList) inside a hashtable literal,
+# so the list becomes a plain array first and the result is filled key by key.
+$itemArray = [object[]]$items.ToArray()
+$out = [ordered]@{}
+$out['synced_at'] = (Get-Date).ToString('yyyy-MM-dd HH:mm')
+$out['date'] = $Today
+$out['day_number'] = $dayNumber
+$out['status'] = $status
+$out['items'] = $itemArray
 $dir = Join-Path $Team 'state'; New-Item -ItemType Directory -Force $dir | Out-Null
 [IO.File]::WriteAllText((Join-Path $dir 'today-plan.json'), ($out | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
 Say "Outcomora 90D: $($status.outcomora)"
