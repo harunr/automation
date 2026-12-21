@@ -1,7 +1,8 @@
 ---
 name: lead-data-ads
 description: KPI and ads analyst. Logs daily KPIs, builds the weekly scorecard, reads ad and analytics exports.
-tools: Read, Glob, Grep, Edit, Write
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
 model: haiku
 maxTurns: 25
 ---

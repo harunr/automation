@@ -1,7 +1,8 @@
 ---
 name: lead-communication
 description: Triages Mosharaf's inbox and chats and drafts replies in his voice. Drafts only, never sends.
-tools: Read, Glob, Grep, Edit, Write
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
 model: sonnet
 maxTurns: 30
 ---

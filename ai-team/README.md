@@ -48,6 +48,31 @@ Type `/login`, sign in, then `/exit` (or press **Log in Claude for the AI team**
 Runs refuse Claude, and fall back to Gemini, if the repo's own Claude settings point to another route or Claude
 reports an API key or a non-Anthropic model.
 
+## 2c. Your Claude Code skills, MCP, connectors and memory in AI team runs (5 min)
+AI team Claude runs use their own Claude folder, so they do not see your personal Claude Code setup until you
+share parts of it. Pick what to share in `config\claude-extras.json` (copied from `claude-extras.example.json`
+on first run), then run:
+```powershell
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\claude-team-setup.ps1
+```
+(or Scripts > `claude-team-setup` in the app). It:
+- imports your personal `CLAUDE.md` and links your personal skills (`~\.claude\skills`, edits carry over);
+- loads the plugins you list (`"plugins": ["marketing", "small-business"]`) and the user MCP servers you list
+  from `~\.claude.json` (`"mcp_servers": ["name"]`), copied to `%LOCALAPPDATA%\WebtrickerAI\claude`, never into the repo;
+- keeps your claude.ai connectors on (`"connectors": true`): they come with the same claude.ai login;
+- starts Claude once, lists every MCP tool and allows only read-only ones (search, list, get, read). Runs use
+  `dontAsk`, so send, post, create, update, delete and pay tools are refused. The list is in
+  `logs\<date>\claude-team-setup.md`; add a tool to `allow_tools` or `block_tools` and run it again.
+It never reads `~\.claude\settings.json`, so the OmniRoute env block there never reaches AI team runs.
+Run it again after you add a skill folder, plugin, MCP server or connector.
+
+**Shared memory for every engine:** after each run, `run-agent.ps1` adds one line to
+`state\memory\team-notes.md` (the DONE line and the drafts made) plus any `NOTE:` lines the agent wrote. The next
+run of any engine (Claude, Gemini, FreeLLMAPI) gets the recent lines that fit it, so it does not redo work.
+Gemini and FreeLLMAPI get only the files each agent needs (`config\agent-context.json`), and FreeLLMAPI and a free
+Gemini key get notes without email addresses. You can add your own line, e.g.
+`- 2026-12-21 11:00 mosharaf NOTE: no follow-ups to Retention Control until January`.
+
 ## 3. First agent test (week 1)
 ```powershell
 .\ai-team\scripts\zoho-fetch-inbox.ps1

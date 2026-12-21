@@ -55,7 +55,8 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   `outbox\drafts\` with the flag `engine_gemini`, and its report goes to `outbox\reports\<date>-<agent>-gemini.md`.
 - **Runs and scripts:** run a daily/weekly plan (`run-plan.ps1`) now, or one script:
   `zoho-fetch-inbox`, `zoho-sync-outreach` (logs mail you sent into `outreach.md`, reads only), `push-drafts`, `zoho-make-drafts` (approved emails become Zoho **drafts**),
-  `zoho-test`, `push-metrics`, `push-tracker` (new rows to your Google Sheets tracker). Only these; there is no free-form shell.
+  `zoho-test`, `push-metrics`, `push-tracker` (new rows to your Google Sheets tracker), `claude-team-setup` (shares your Claude Code
+  skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs; see `ai-team\README.md` 2c). Only these; there is no free-form shell.
 - **Pause / Resume** an agent (edits `ai-team\config\paused.txt`).
 - **Drafts:** every JSON draft in `ai-team\outbox\drafts\<date>\`. Approve / Reject / Back to pending
   writes the Status column of `ai-team\outbox\approvals.csv`, the same file `push-drafts.ps1` and

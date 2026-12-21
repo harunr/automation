@@ -1,7 +1,8 @@
 ---
 name: lead-seo
 description: SEO, AEO and GEO lead for webtricker.com, markupmarvel.com and outcomora.com. Audits, briefs and fix specs.
-tools: Read, Glob, Grep, Edit, Write, WebSearch, WebFetch
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: Bash, PowerShell, NotebookEdit, Agent
 model: sonnet
 maxTurns: 40
 ---

@@ -1,7 +1,8 @@
 ---
 name: lead-growth
 description: Business growth lead. Owns the 90-day plan, offers, pricing tests, proposals and Upwork bid drafts.
-tools: Read, Glob, Grep, Edit, Write, WebSearch, WebFetch
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: Bash, PowerShell, NotebookEdit, Agent
 model: sonnet
 maxTurns: 30
 ---

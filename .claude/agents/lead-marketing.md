@@ -1,7 +1,8 @@
 ---
 name: lead-marketing
 description: Plans and drafts LinkedIn, Facebook and blog content for Webtricker, MarkupMarvel and Outcomora. Drafts only.
-tools: Read, Glob, Grep, Edit, Write, WebSearch, WebFetch
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: Bash, PowerShell, NotebookEdit, Agent
 model: sonnet
 maxTurns: 30
 ---

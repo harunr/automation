@@ -144,3 +144,127 @@ function Get-RepoClaudeRouteSettings {
   }
   return $found
 }
+
+# Names (never values) of route settings in the AI team's own Claude settings file. claude-team-setup.ps1
+# writes only permissions there, so anything found here means someone added it by hand: no Claude run then.
+function Get-TeamClaudeRouteSettings {
+  $found = @()
+  $p = Join-Path (Get-TeamClaudeHome) 'settings.json'
+  if (-not (Test-Path $p)) { return $found }
+  try { $j = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return @('team settings.json (unreadable)') }
+  if ($j.env) { foreach ($n in $j.env.PSObject.Properties.Name) { if ($ClaudeRouteVars -contains $n) { $found += "team settings.json -> $n" } } }
+  if ($j.apiKeyHelper) { $found += 'team settings.json -> apiKeyHelper' }
+  return $found
+}
+
+# What claude-team-setup.ps1 shared with AI team Claude runs: an MCP config file and plugin folders.
+function Get-TeamClaudeExtras {
+  $h = Get-TeamClaudeHome
+  $x = @{ mcp = $null; plugins = @() }
+  $m = Join-Path $h 'webtricker-mcp.json'
+  if (Test-Path $m) { $x.mcp = $m }
+  $p = Join-Path $h 'webtricker-plugins.txt'
+  if (Test-Path $p) { $x.plugins = @(Get-Content $p -Encoding UTF8 | Where-Object { $_.Trim() -and (Test-Path $_.Trim()) } | ForEach-Object { $_.Trim() }) }
+  return $x
+}
+
+# ---- Shared team memory (all engines) ----
+# ai-team\state\memory\team-notes.md: one dated line per run (DONE line + drafts made) and per NOTE: line an
+# agent writes. Each run gets only the recent lines that fit it, so it does not redo work or repeat itself.
+
+function Get-AgentContextConfig {
+  $c = [pscustomobject]@{ budget_chars = 60000; inbox_days = 3; notes_days = 14; notes_max_lines = 40; notes_max_chars = 4000; agents = $null }
+  $f = Join-Path $Team 'config\agent-context.json'
+  if (Test-Path $f) {
+    try {
+      $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+      foreach ($k in 'budget_chars', 'inbox_days', 'notes_days', 'notes_max_lines', 'notes_max_chars') { if ([int]$j.$k -gt 0) { $c.$k = [int]$j.$k } }
+      $c.agents = $j.agents
+    } catch { Write-Log 'runner' "agent-context.json unreadable, using defaults: $_" }
+  }
+  return $c
+}
+
+function Get-TeamNotesPath { return (Join-Path $Team 'state\memory\team-notes.md') }
+
+# Email addresses and domains named in a text (used to find notes about the same person or company).
+function Get-Addresses([string]$Text) {
+  $set = New-Object System.Collections.Generic.HashSet[string]
+  foreach ($m in [regex]::Matches("$Text", '[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})')) {
+    [void]$set.Add($m.Value.ToLower()); [void]$set.Add($m.Groups[1].Value.ToLower())
+  }
+  return @($set)
+}
+
+function Get-TeamMemoryDigest([string]$ForAgent, [string]$ForTask) {
+  $f = Get-TeamNotesPath
+  if (-not (Test-Path $f)) { return '' }
+  $cfg = Get-AgentContextConfig
+  $since = (Get-Date).AddDays(-$cfg.notes_days).ToString('yyyy-MM-dd')
+  $want = Get-Addresses $ForTask
+  $keep = New-Object System.Collections.Generic.List[string]
+  $idx = @{}
+  foreach ($ln in Get-Content $f -Encoding UTF8) {
+    if ($ln -notmatch '^- (\d{4}-\d{2}-\d{2}) \S+ (\S+)') { continue }
+    if ($Matches[1] -lt $since) { continue }
+    $who = $Matches[2]
+    $fits = ($ForAgent -eq 'lead-engineer') -or ($who -eq $ForAgent) -or ($who -eq 'mosharaf') -or ($ln -match ' NOTE: ')
+    if (-not $fits -and $want.Count) { foreach ($a in $want) { if ($ln.ToLower().Contains($a)) { $fits = $true; break } } }
+    if (-not $fits) { continue }
+    $key = ($ln -replace '^- \S+ \S+ ', '')   # same text on another day/time = one line
+    if ($idx.ContainsKey($key)) { $keep[$idx[$key]] = $ln } else { $idx[$key] = $keep.Count; $keep.Add($ln) }
+  }
+  # Newest lines win when the list is too long.
+  $out = New-Object System.Collections.Generic.List[string]; $chars = 0
+  for ($i = $keep.Count - 1; $i -ge 0 -and $out.Count -lt $cfg.notes_max_lines; $i--) {
+    if ($chars + $keep[$i].Length -gt $cfg.notes_max_chars) { break }
+    $out.Insert(0, $keep[$i]); $chars += $keep[$i].Length
+  }
+  if (-not $out.Count) { return '' }
+  return "TEAM MEMORY (last $($cfg.notes_days) days, from ai-team\state\memory\team-notes.md). Do not redo an item listed here as drafted unless the task asks for it; follow every NOTE.`n" + ($out -join "`n")
+}
+
+function Get-Short1([string]$Text, [int]$Max) {
+  $t = ("$Text" -replace '\s+', ' ').Trim()
+  if ($t.Length -gt $Max) { return $t.Substring(0, $Max) + '...' }
+  return $t
+}
+
+# After a run: one line with the DONE line and the drafts made, plus one line per NOTE: the agent wrote (max 3).
+function Add-TeamNotes([string]$ForAgent, [string]$Engine, [string]$Text, [string[]]$NewDrafts) {
+  $f = Get-TeamNotesPath
+  New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+  if (-not (Test-Path $f)) { Set-Content -Path $f -Value '# AI team notes (run-agent.ps1 writes this file; newest at the bottom)' -Encoding UTF8 }
+  $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
+  $done = ''
+  $m = [regex]::Matches("$Text", '(?m)^\W*DONE:\s*(.+)$')
+  if ($m.Count) { $done = Get-Short1 $m[$m.Count - 1].Groups[1].Value 200 }
+  $items = @()
+  foreach ($p in @($NewDrafts | Select-Object -First 6)) {
+    try {
+      $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+      $to = if ($d.to) { " to $($d.to)" } elseif ($d.to_name) { " to $($d.to_name)" } else { '' }
+      $sub = if ($d.subject) { " `"$(Get-Short1 $d.subject 50)`"" } else { '' }
+      $items += "$($d.kind)$to$sub"
+    } catch {}
+  }
+  if (@($NewDrafts).Count -gt 6) { $items += "+$(@($NewDrafts).Count - 6) more" }
+  $line = "- $stamp $ForAgent [$Engine]: DONE: $(if ($done) { $done } else { '(no DONE line)' })"
+  if ($items.Count) { $line += " | drafts: $($items -join '; ')" }
+  $lines = @($line -replace '[\r\n]+', ' ')
+  $n = 0
+  foreach ($nm in [regex]::Matches("$Text", '(?m)^\W*NOTE:\s*(.+)$')) {
+    if ($n -ge 3) { break }
+    $lines += "- $stamp $ForAgent NOTE: $(Get-Short1 $nm.Groups[1].Value 220)"; $n++
+  }
+  Add-Content -Path $f -Value $lines -Encoding UTF8
+  # Keep the file small: past 1500 lines, move the oldest to team-notes-archive.md (nothing is deleted).
+  $all = @(Get-Content $f -Encoding UTF8)
+  if ($all.Count -gt 1500) {
+    $head = @($all | Where-Object { $_ -match '^#' })
+    $body = @($all | Where-Object { $_ -notmatch '^#' })
+    $cut = $body.Count - 1000
+    Add-Content -Path (Join-Path (Split-Path $f) 'team-notes-archive.md') -Value $body[0..($cut - 1)] -Encoding UTF8
+    Set-Content -Path $f -Value (@($head) + $body[$cut..($body.Count - 1)]) -Encoding UTF8
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "_help": "What Gemini and FreeLLMAPI runs get in their prompt (Claude reads files itself). Smaller = fewer tokens. memory = file names in ai-team\\state\\memory (* = all), inbox = folders in ai-team\\inbox. nda-deny-list.md and suppression.csv always go with private work. budget_chars caps the private files part. notes_* = how much of team-notes.md each run gets.",
+  "budget_chars": 60000,
+  "inbox_days": 3,
+  "notes_days": 14,
+  "notes_max_lines": 40,
+  "notes_max_chars": 4000,
+  "agents": {
+    "lead-engineer":      { "memory": ["*"], "inbox": ["leads", "mail", "chats"] },
+    "lead-collections":   { "memory": ["outreach.md", "offers.md", "company-facts.md", "targets.md"], "inbox": ["leads"] },
+    "lead-communication": { "memory": ["brand-voice.md", "company-facts.md", "outreach.md", "offers.md"], "inbox": ["mail", "chats"] },
+    "lead-data-ads":      { "memory": ["outreach.md", "targets.md"], "inbox": ["ads"] },
+    "lead-growth":        { "memory": ["offers.md", "company-facts.md", "outreach.md", "targets.md"], "inbox": ["leads"] },
+    "lead-marketing":     { "memory": ["brand-voice.md", "case-studies.md", "company-facts.md"], "inbox": [] },
+    "lead-seo":           { "memory": ["company-facts.md", "seo-*.md"], "inbox": ["seo"] },
+    "lead-developer":     { "memory": ["company-facts.md"], "inbox": [] }
+  }
+}

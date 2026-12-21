@@ -33,6 +33,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),
     ("push-metrics", "Push today's KPIs to Outcomora"),
     ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
+    ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
 const PLANS: &[&str] = &["morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday"];
 const STATUSES: &[&str] = &["Pending", "Approved", "Rejected"];
