@@ -73,8 +73,23 @@
             <option value="gemini">Gemini only</option>
             <option value="omniroute">OmniRoute only (public work)</option>
           </select>
-          <label for="task">Task</label>
-          <textarea id="task" rows="5" placeholder="e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+          <div class="row between taskhead">
+            <label for="task">Task</label>
+            <div class="voice">
+              <select id="voice-lang" title="Language you speak">
+                <option value="auto">Voice: Auto (বাংলা + English)</option>
+                <option value="bn">Voice: বাংলা</option>
+                <option value="en">Voice: English</option>
+                <option value="to-en">Voice: বাংলা → English text</option>
+              </select>
+              <button id="mic" class="mic" type="button" title="Speak your task (Ctrl+M). Click again to stop, Esc cancels." aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+                <span id="mic-label">Speak</span>
+              </button>
+            </div>
+          </div>
+          <textarea id="task" rows="5" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+          <div class="small voice-status" id="voice-status" aria-live="polite"></div>
           <div class="row">
             <button class="primary" id="run-agent">Run agent</button>
             <button id="stop" disabled>Stop</button>

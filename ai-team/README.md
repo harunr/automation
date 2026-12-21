@@ -98,6 +98,10 @@ logs. It never sends. Claude Code runs agents first; if it fails (usage limit or
 and `GEMINI_API_KEY` in `config\.env`; no key = no fallback). Change the order in the app's Settings (`config\engines.json`). Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
 `npm install` and `npm run dev` in `ai-team\desktop`).
 
+**Voice commands (desktop app):** add `GROQ_API_KEY=` (free key from console.groq.com) to `config\.env`.
+FreeLLMAPI is tried first if `OMNIROUTE_BASE_URL` points at it, then Groq. Press Speak (Ctrl+M) on the Command
+tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop\README.md`.
+
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
 and one manual `run-agent.ps1` first and fix any error before registering the schedule.

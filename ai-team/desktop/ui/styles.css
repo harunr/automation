@@ -81,3 +81,12 @@ input.full { width: 100%; }
 .dot.warn { background: var(--warn); }
 @keyframes pulse { 50% { opacity: .3; } }
 input.num { width: 80px; }
+.taskhead { margin-top: 10px; }
+.taskhead label { margin: 0; }
+.voice { display: flex; gap: 6px; align-items: center; }
+.voice select { min-width: 0; font-size: 12px; padding: 5px 7px; }
+.mic { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; }
+.mic.rec { background: var(--danger); border-color: var(--danger); color: #fff; animation: pulse 1.2s infinite; }
+.mic.busy { opacity: .7; cursor: progress; }
+.voice-status { min-height: 18px; margin-top: 4px; color: var(--muted); }
+.voice-status.err { color: var(--danger); }
