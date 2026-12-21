@@ -1,11 +1,13 @@
 :root {
+  --green: #067647; --red: #c01f12; --blue: #175cd3; --violet: #6e3ff3; --amber: #b54708; --rose: #c11574; --indigo: #3538cd; --teal: #0f766e;
   --bg: #f6f7f8; --card: #fff; --text: #16202a; --muted: #5d6b78; --line: #dde2e7;
   --accent: #115e59; --accent-2: #0f766e; --danger: #b42318; --ok: #067647; --warn: #b54708;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0f1418; --card: #172027; --text: #e6edf3; --muted: #93a1ad; --line: #2a353e;
-    --accent: #2dd4bf; --accent-2: #5eead4; --danger: #f97066; --ok: #47cd89; --warn: #fdb022; }
+    --accent: #2dd4bf; --accent-2: #5eead4; --danger: #f97066; --ok: #47cd89; --warn: #fdb022;
+    --green: #47cd89; --red: #f97066; --blue: #84adff; --violet: #b692f6; --amber: #fdb022; --rose: #f670c7; --indigo: #a4bcfd; --teal: #5eead4; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
@@ -14,7 +16,7 @@ body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background:
 .brand { display: flex; gap: 12px; align-items: baseline; }
 .tabs { display: flex; gap: 4px; }
 .tab { background: none; border: 0; padding: 8px 14px; border-radius: 8px; color: var(--muted); cursor: pointer; font: inherit; }
-.tab.active { background: var(--bg); color: var(--text); font-weight: 600; }
+.tab.active { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .pill { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; text-align: center; }
 .rule { margin: 10px 18px 0; color: var(--muted); font-size: 12px; }
 .banner { margin: 10px 18px 0; padding: 10px 14px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 15%, var(--card)); border: 1px solid var(--warn); }
@@ -29,7 +31,19 @@ select { min-width: 200px; }
 button { font: inherit; padding: 7px 13px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { button.primary { color: #0f1418; } }
+/* One color per kind of action: green approve, red stop/reject, blue read/scripts, violet attach,
+   amber touches Zoho, rose voice, indigo runs and logins, teal save. */
+button.tone { --tone: var(--accent); background: color-mix(in srgb, var(--tone) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--tone) 45%, var(--line)); color: var(--tone); font-weight: 600; }
+button.tone:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 22%, var(--card)); border-color: var(--tone); }
+button.tone.solid { background: var(--tone); border-color: var(--tone); color: #fff; }
+button.tone.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 85%, #000); }
+@media (prefers-color-scheme: dark) { button.tone.solid { color: #0f1418; } }
+.t-green { --tone: var(--green); } .t-red { --tone: var(--red); } .t-blue { --tone: var(--blue); } .t-violet { --tone: var(--violet); }
+.t-amber { --tone: var(--amber); } .t-rose { --tone: var(--rose); } .t-indigo { --tone: var(--indigo); } .t-teal { --tone: var(--teal); }
+button.tone svg { vertical-align: -2px; }
 button.ok { color: var(--ok); } button.bad { color: var(--danger); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .row.between { justify-content: space-between; margin-top: 0; }
@@ -86,6 +100,19 @@ input.num { width: 80px; }
 .voice { display: flex; gap: 6px; align-items: center; }
 .voice select { min-width: 0; font-size: 12px; padding: 5px 7px; }
 .mic { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; }
+.attach-bar button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 11px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chips:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 4px 3px 6px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--line)); background: color-mix(in srgb, var(--violet) 9%, var(--card)); max-width: 320px; }
+.chip.link { border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); background: color-mix(in srgb, var(--blue) 9%, var(--card)); }
+.chip > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip img { width: 26px; height: 26px; object-fit: cover; border-radius: 6px; }
+.chip-kind { font-size: 10px; font-weight: 700; color: var(--muted); }
+.chip-note { color: var(--warn); font-weight: 700; }
+.chip-x { border: 0; background: none; padding: 0 6px; font-size: 15px; line-height: 1; color: var(--muted); }
+.chip-x:hover { color: var(--danger); }
+textarea.dropping { outline: 2px dashed var(--violet); outline-offset: 2px; }
 .mic.rec { background: var(--danger); border-color: var(--danger); color: #fff; animation: pulse 1.2s infinite; }
 .mic.busy { opacity: .7; cursor: progress; }
 .voice-status { min-height: 18px; margin-top: 4px; color: var(--muted); }

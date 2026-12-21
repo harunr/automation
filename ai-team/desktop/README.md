@@ -18,6 +18,17 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
   The agent's answer shows in the Output panel when the run ends.
+- **Opens on Command.** Tabs: Command, Today, Drafts, Logs, Settings. Buttons have one color per kind of
+  action: green approve, red stop or reject, blue scripts and links, violet attach, amber anything that touches
+  Zoho, rose voice, indigo runs and logins, teal save.
+- **Attachments:** on the Command tab, **Attach file** (PDF, Excel, Word, CSV, text, pictures, 25 MB each),
+  **Add link**, **Ctrl+V** in the Task box to paste a screenshot, or drop files on the Task box. Each file is
+  copied to `ai-team\inbox\attachments\<date>\` (git-ignored) and shows as a chip under the box; × removes it.
+  When you press Run agent, the task names the files and links, and the agent opens them. Excel and Word files also
+  get text copies (`.csv` per sheet, `.txt`) made on your PC by `scripts\attachment-to-text.ps1`, because Claude
+  reads PDF, pictures, CSV and text but not .xlsx or .docx. Old .xls and .doc files can't be read: save them as
+  .xlsx, .docx, CSV or PDF. Only Claude can open files, so a run with files on **Auto** uses Claude; Gemini only and
+  OmniRoute only refuse files. Links work on every engine as text; Claude can open them.
 - **Voice commands:** on the Command tab, press **Speak** (or Ctrl+M) and say the task in Bangla, English or
   both. Press **Stop** (or Ctrl+M) when you finish; Esc cancels. Whisper turns it into text and puts it in the
   Task box. **Nothing runs by itself:** you check or edit the text, then press Run agent. The box beside Speak
