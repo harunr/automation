@@ -291,6 +291,47 @@ C4. Paid Claude API key (optional, last resort): engine `claude-api` using `ANTH
   config dir only, off by default, with a monthly cap note in Settings.
 C5. A second claude.ai login is not added unless Claude's terms allow it for this use.
 C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
+C7. **Engines / Models screen (Settings), so he can add engines without code.** `config\engines.json` becomes a
+  list of engine entries (git-ignored; keys stay in `.env`, the entry only names the env variable):
+```json
+[
+  { "id": "claude",     "type": "claude-login",      "on": true,  "private_ok": true },
+  { "id": "freellmapi", "type": "openai-compatible", "on": true,  "private_ok": false,
+    "base_url": "http://127.0.0.1:31415/v1", "key_env": "OMNIROUTE_TOKEN", "model": "auto" },
+  { "id": "agy",        "type": "antigravity-login", "on": true,  "private_ok": false },
+  { "id": "gemini1",    "type": "gemini-key",        "on": true,  "private_ok": false, "key_env": "GEMINI_API_KEY" },
+  { "id": "gemini2",    "type": "gemini-key",        "on": false, "private_ok": false, "key_env": "GEMINI_API_KEY_2" },
+  { "id": "openrouter", "type": "openai-compatible", "on": false, "private_ok": false,
+    "base_url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": "<free model id>" }
+]
+```
+  - Screen: list with on/off, up/down order (separately for public and private work), **Add engine** (type,
+    name, base URL, which `.env` variable holds the key, model), **Test** (one tiny call, shows up/down and
+    the reply time), and a "can use tools" / "text only" label per type.
+  - `openai-compatible` covers FreeLLMAPI, OpenRouter, Groq, NVIDIA NIM, a local Ollama or LM Studio, and any
+    other service that speaks `/v1/chat/completions`. The app never shows or stores the key itself; he types
+    `NAME=value` into `.env`, the screen only checks that the variable is set.
+  - `private_ok` is off by default for every free or unknown engine, so private and client work never goes there
+    (his rule). Only engines he marks private_ok (Claude login, a paid key) get private jobs.
+  - `run-agent.ps1` walks the list in order; a usage limit, 429, quota error, timeout or "no output" moves to the
+    next engine, and the Output panel shows each hop.
+
+C8. **Claude Pro now, Max later, no code change.** AI team Claude runs use the Claude Code command-line tool
+  (CLI) with his claude.ai login, in the AI team's own folder (`%LOCALAPPDATA%\WebtrickerAI\claude`). The
+  plan's limits follow whatever plan that login has. After he upgrades to Max: run `claude-login.ps1` (or the
+  Today button), `/logout`, `/login` once; nothing else changes. Plainly: the Claude Code CLI must stay installed
+  on the PC, because the claude.ai login only works through it (the Claude desktop or web app is not needed).
+  Setup checks gain "Claude Code CLI installed and logged in" with the install command shown if missing:
+```powershell
+npm install -g @anthropic-ai/claude-code
+claude --version
+```
+
+C9. **What each engine type can do (shown in the screen):** `claude-login` reads files, web search/fetch, uses
+  workers, writes drafts itself. `claude-api` the same, paid per use. `antigravity-login`, `gemini-key`,
+  `openai-compatible`: text only; the runner turns their answer into drafts, hand-offs and reports, so they still
+  take part in every job, just without workers and without browsing.
+
 
 ## 5. Part D: next targets (MarkupMarvel, client sites, research)
 
@@ -326,7 +367,8 @@ C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
 10. automation: B5 lead-marketing / lead-seo instructions.
 11. automation: B6 Drafts tab preview + In site status.
 12. automation: B7 schedule + register-tasks.
-13. automation: C1-C3, C6 engine chain, second Gemini key, Antigravity test path.
+13. automation: C1-C3, C6-C9 engine list, Engines/Models screen (add, order, test), openai-compatible type,
+    second Gemini key, Antigravity test path, Claude CLI setup check.
 14. Docs: update the operating guide (website section, new engines) and README.
 15. Rust tests + `node --check` + jsdom smoke test, draft PR, stop for his review.
 
@@ -381,6 +423,9 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-snapshot.ps1 -Pr
 - [ ] Agent API with no token or a wrong token returns 401; DELETE not available.
 - [ ] Same new-post task with Engine "Gemini only" and "FreeLLMAPI only" also makes a valid draft.
 - [ ] Antigravity login test passes or the failure is written down.
+- [ ] Add an `openai-compatible` engine from the screen (e.g. OpenRouter free model), Test shows "up", a public
+      job runs on it; a private job skips it.
+- [ ] Turn Claude off in the list: a public job falls through to the next engine with no error dialog.
 - [ ] No NDA name, AggregateRating or Review schema in any draft (validator flags a planted test).
 - [ ] Logs never contain the token.
 - [ ] Targets tab: add a `read-only` target for any URL; lead-seo audit on it works with no keys.
