@@ -71,23 +71,59 @@ if (Test-Path $pSkills) {
 Note "Skills linked: $(if ($skillNames.Count) { $skillNames -join ', ' } else { 'none' }). Project skills in .claude\skills load too."
 
 # ---- 3. plugins ----
+# Plugins can sit in three places in your Claude folder: installed from a marketplace (installed_plugins.json),
+# synced from your claude.ai account (plugins\synced\<account>\<folder>), or cached (plugins\cache\...).
+# The name to use in claude-extras.json is the plugin's own name (its .claude-plugin\plugin.json "name").
 $pluginsOut = Join-Path $teamHome 'webtricker-plugins.txt'
 $pluginPaths = @(); $pluginNames = @()
+function Test-PathSafe([string]$p) { try { return [bool](Test-Path -LiteralPath $p) } catch { return $false } }
+function Get-PluginName([string]$dir) {
+  $pj = Join-Path $dir '.claude-plugin\plugin.json'
+  if (-not (Test-PathSafe $pj)) { return $null }
+  try { return "$((Get-Content -LiteralPath $pj -Raw -Encoding UTF8 | ConvertFrom-Json).name)" } catch { return $null }
+}
+$found = [ordered]@{}   # plugin name -> folder (first one found wins)
 $inst = Join-Path $personal 'plugins\installed_plugins.json'
-if ((Get-List $cfg.plugins).Count -and (Test-Path $inst)) {
-  $j = Get-Content $inst -Raw -Encoding UTF8 | ConvertFrom-Json
-  $root = if ($j.plugins) { $j.plugins } else { $j }
-  foreach ($prop in $root.PSObject.Properties) {
-    $name = ($prop.Name -split '@')[0]
-    if (-not (Test-Picked $cfg.plugins $name) -and -not (Test-Picked $cfg.plugins $prop.Name)) { continue }
-    $entry = @($prop.Value) | Where-Object { $_.installPath -and (Test-Path $_.installPath) } | Select-Object -Last 1
-    if (-not $entry) { Note "  plugin $name`: no install folder found, skipped"; continue }
-    $hooks = Test-Path (Join-Path $entry.installPath 'hooks\hooks.json')
-    $pluginPaths += $entry.installPath; $pluginNames += $(if ($hooks) { "$name (has hooks: they run on AI team runs too)" } else { $name })
+if (Test-PathSafe $inst) {
+  try {
+    $ij = Get-Content -LiteralPath $inst -Raw -Encoding UTF8 | ConvertFrom-Json
+    $pluginMap = if ($ij.plugins) { $ij.plugins } else { $ij }
+    foreach ($prop in $pluginMap.PSObject.Properties) {
+      $entry = @($prop.Value) | Where-Object { $_.installPath -and (Test-PathSafe $_.installPath) } | Select-Object -Last 1
+      $nm = ($prop.Name -split '@')[0]
+      if ($entry -and -not $found.Contains($nm)) { $found[$nm] = $entry.installPath }
+    }
+  } catch { Note "  could not read installed_plugins.json: $(Get-Short1 "$_" 150)" }
+}
+foreach ($sub in 'plugins\synced', 'plugins\cache') {
+  $base = Join-Path $personal $sub
+  if (-not (Test-PathSafe $base)) { continue }
+  # synced: <account>\<plugin>; cache: <marketplace>\<plugin>\<version>
+  $dirs = @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-ChildItem -LiteralPath $_.FullName -Directory -Force -ErrorAction SilentlyContinue })
+  if ($sub -eq 'plugins\cache') { $dirs = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -Force -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }) }
+  foreach ($d in $dirs) {
+    if (-not $d -or $d.Name -like '.*') { continue }
+    $nm = Get-PluginName $d.FullName
+    if (-not $nm) { $nm = $d.Name }
+    if (-not $found.Contains($nm)) { $found[$nm] = $d.FullName }
+  }
+}
+foreach ($want in (Get-List $cfg.plugins)) {
+  $hit = @($found.Keys | Where-Object { $want -in 'all', '*' -or $_ -eq $want })
+  if (-not $hit.Count) { Note "  plugin $want`: not found in your Claude folder"; continue }
+  foreach ($nm in $hit) {
+    $dir = $found[$nm]
+    if ($pluginPaths -contains $dir) { continue }
+    $hooks = Test-PathSafe (Join-Path $dir 'hooks\hooks.json')
+    $pluginPaths += $dir; $pluginNames += $(if ($hooks) { "$nm (has hooks: they run on AI team runs too)" } else { $nm })
   }
 }
 Set-Content -Path $pluginsOut -Value $pluginPaths -Encoding UTF8
 Note "Plugins: $(if ($pluginNames.Count) { $pluginNames -join ', ' } else { 'none' })."
+if ((Get-List $cfg.plugins).Count -and $pluginNames.Count -lt (Get-List $cfg.plugins).Count) {
+  Note "  Plugin names in your Claude folder: $(if ($found.Count) { @($found.Keys) -join ', ' } else { 'none found' }). Use these names in claude-extras.json."
+}
 
 # ---- 4. user MCP servers ----
 $mcpOut = Join-Path $teamHome 'webtricker-mcp.json'
