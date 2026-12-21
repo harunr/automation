@@ -347,6 +347,42 @@ C9. **What each engine type can do (shown in the screen):** `claude-login` reads
   list.
 - Research: add a `research` target with topics; leads answer with sourced reports.
 
+## 5b. Part E: reliability and safety (switch it on, walk away)
+
+Goal: he starts the app, leaves, and work keeps going; anything that needs him reaches his phone; nothing
+risky ever happens without him. P1 = build with the first target, P2 = right after.
+
+| # | Item | How | Check |
+|---|---|---|---|
+| E1 (P1) | Keep awake | Setup reads the power plan (`powercfg /query`) and warns if sleep or "Allow wake timers" is off. While the app runs it calls `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` (Settings toggle, on by default; screen may still turn off). `register-tasks.ps1` sets WakeToRun on every task. | Leave the PC 1 hour on default power settings: scheduled job ran, log shows it. |
+| E2 (P1) | Auto-start and crash recovery | App adds itself to Windows startup (toggle). Every job gets a state file `state\jobs\<id>.json` (queued, running, done, failed) with the process id. On start the app marks running jobs whose process is gone as `interrupted`; a job that had made drafts is never rerun by itself, one that made nothing is retried once. | Kill the app mid-run, reopen: the job shows `interrupted`, no duplicate drafts. |
+| E3 (P1) | Kill switch | **Pause all** button (top bar, red): writes `*` to `config\paused.txt`, stops the running job, skips every schedule and hand-off. **Resume** is manual only. Scheduled runs check it first. | Press Pause all during a chain: run stops, next scheduled run logs "paused", nothing new in Drafts. |
+| E4 (P1) | Health watchdog | Runner writes `state\heartbeat.json` every 30 s while a job runs. App flags a job with no output for N s (exists) and an engine that failed 3 times in a row (turned off for 1 hour, shown in red on the Engines screen). | Point an engine at a wrong URL: after 3 failures it is skipped and shown red. |
+| E5 (P1) | Phone alerts, only what needs him | Telegram to his own chat only (bot token and chat id already in `.env.example`); no email, since the app never sends mail. Alert types: blocker (login expired, key missing, target access failed), job failed after all engines, drafts waiting more than 24 h, morning summary line. Never routine progress. Settings: which alert types, quiet hours. | Expire a token on purpose: one Telegram message, not one per retry. |
+| E6 (P1) | Usage caps and backoff | Engines screen per engine: daily run cap and optional monthly cap; 429 or quota errors back off (1, 5, 15 min) then fall through the list; usage today shown per engine. Claude usage limit message = Claude paused until the time it names. | Set a cap of 1 run on an engine: second job uses the next engine. |
+| E7 (P1) | Job queue and locks | One queue for Command, schedules and hand-offs; at most 1 Claude job and 2 text-engine jobs at once (Settings); a per-target lock so two leads never write drafts or push to the same target at the same moment. | Start two jobs on the same target: the second waits, both finish. |
+| E8 (P1) | Audit log | `logs\audit.csv`: time, job id, lead, engine, target, action (draft made, pushed to site, hand-off, approval, push result), file. App: Logs > Audit view with filters. Never contains keys or message bodies. | Run the 1c example chain: every step is a row. |
+| E9 (P2) | Secrets out of plain text | Settings > Keys saves secrets in Windows Credential Manager through the app (Rust `keyring`), the runner passes them to scripts as environment variables for that run only; `.env` stays as fallback for anything not moved. Screen shows set / not set, never the value. Logs mask any 20+ character token-looking string. | Move one key, delete it from `.env`, the job still works; grep logs for it finds nothing. |
+| E10 (P1) | Per-target permissions | Each target in `targets.json` has `"allow": ["read","draft","revise"]`. `publish`, `delete`, `send`, `deploy`, `merge` are not valid values at all, so they cannot be turned on. Push script refuses an action the target does not allow. | Remove `revise` from a target: a revision draft is refused at push, with a clear message. |
+| E11 (P1) | Dry run | New targets start in `"mode": "dry-run"`: agents work and drafts appear, the push step only shows what it would send. He switches to `live` in the Targets tab after checking a few. | New target: approved draft shows "dry run, not sent to site". |
+| E12 (P2) | Daily backup | 23:30 job zips `state\` (board, memory, targets, today-plan), `config\` (without `.env`) and `outbox\approvals.csv` to `D:\automation-backups\<date>.zip`, keeps 30 days; Settings > Restore picks a date. | Delete a board file, restore yesterday: it is back. |
+| E13 (P1) | Self-test on start | Status screen on open: Claude CLI installed and logged in, each engine Test, each target access test, Zoho key, tracker, Outcomora token, disk space, power settings, git branch is main and up to date. Green / yellow / red with the one fix for each. | Rename `.env`: self-test shows red with the fix. |
+
+Further recommendations (added):
+- E14 (P1) **Prompt-injection guard.** Pages, mails and files an agent reads are data. The validator flags drafts
+  that contain new links, email addresses, phone numbers or instructions not in the task or target rules, and
+  marks them `risk_flags: ["injected?"]` so they cannot be bulk-approved.
+- E15 (P2) **Update notice.** Self-test compares the local main with GitHub; if behind, the app shows "Update
+  ready" with the exact commands (`git switch main`, `git pull`, and whether a rebuild is needed).
+- E16 (P2) **Old drafts.** Drafts older than 7 days are marked stale and excluded from "Approve all"; time-bound
+  ones (follow-ups, job posts) older than their `send_after` window get flagged.
+- E17 (P2) **Log housekeeping.** Logs older than 60 days are zipped into the backup and removed from `logs\`.
+- E18 (P1) **Friday and quiet hours.** One setting for days off and quiet hours used by schedules, hand-offs and
+  alerts alike (Friday off is already the rule).
+
+His rules stay as they are: agents only draft; he approves, sends, publishes, merges and deploys; never name or
+show the NDA agency client; no invented numbers; no AggregateRating or self-made Review schema.
+
 ## 6. Numbered tasks (build order)
 
 1. webtricker-v2: A1 auth helper + env check.
@@ -369,6 +405,7 @@ C9. **What each engine type can do (shown in the screen):** `claude-login` reads
 12. automation: B7 schedule + register-tasks.
 13. automation: C1-C3, C6-C9 engine list, Engines/Models screen (add, order, test), openai-compatible type,
     second Gemini key, Antigravity test path, Claude CLI setup check.
+13b. automation: Part E P1 items (E1-E8, E10, E11, E13, E14, E18), then P2 (E9, E12, E15-E17).
 14. Docs: update the operating guide (website section, new engines) and README.
 15. Rust tests + `node --check` + jsdom smoke test, draft PR, stop for his review.
 
