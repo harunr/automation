@@ -354,7 +354,7 @@ risky ever happens without him. P1 = build with the first target, P2 = right aft
 
 | # | Item | How | Check |
 |---|---|---|---|
-| E1 (P1) | Keep awake | Setup reads the power plan (`powercfg /query`) and warns if sleep or "Allow wake timers" is off. While the app runs it calls `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` (Settings toggle, on by default; screen may still turn off). `register-tasks.ps1` sets WakeToRun on every task. | Leave the PC 1 hour on default power settings: scheduled job ran, log shows it. |
+| E1 (P1) | Keep awake (setup check) | His PC already has sleep set to Never. Setup only reads the power plan (`powercfg /query`) and warns if sleep or "Allow wake timers" changes; `register-tasks.ps1` sets WakeToRun on every task. The app does not change power settings. | Self-test shows sleep Never in green. |
 | E2 (P1) | Auto-start and crash recovery | App adds itself to Windows startup (toggle). Every job gets a state file `state\jobs\<id>.json` (queued, running, done, failed) with the process id. On start the app marks running jobs whose process is gone as `interrupted`; a job that had made drafts is never rerun by itself, one that made nothing is retried once. | Kill the app mid-run, reopen: the job shows `interrupted`, no duplicate drafts. |
 | E3 (P1) | Kill switch | **Pause all** button (top bar, red): writes `*` to `config\paused.txt`, stops the running job, skips every schedule and hand-off. **Resume** is manual only. Scheduled runs check it first. | Press Pause all during a chain: run stops, next scheduled run logs "paused", nothing new in Drafts. |
 | E4 (P1) | Health watchdog | Runner writes `state\heartbeat.json` every 30 s while a job runs. App flags a job with no output for N s (exists) and an engine that failed 3 times in a row (turned off for 1 hour, shown in red on the Engines screen). | Point an engine at a wrong URL: after 3 failures it is skipped and shown red. |
@@ -367,6 +367,13 @@ risky ever happens without him. P1 = build with the first target, P2 = right aft
 | E11 (P1) | Dry run | New targets start in `"mode": "dry-run"`: agents work and drafts appear, the push step only shows what it would send. He switches to `live` in the Targets tab after checking a few. | New target: approved draft shows "dry run, not sent to site". |
 | E12 (P2) | Daily backup | 23:30 job zips `state\` (board, memory, targets, today-plan), `config\` (without `.env`) and `outbox\approvals.csv` to `D:\automation-backups\<date>.zip`, keeps 30 days; Settings > Restore picks a date. | Delete a board file, restore yesterday: it is back. |
 | E13 (P1) | Self-test on start | Status screen on open: Claude CLI installed and logged in, each engine Test, each target access test, Zoho key, tracker, Outcomora token, disk space, power settings, git branch is main and up to date. Green / yellow / red with the one fix for each. | Rename `.env`: self-test shows red with the fix. |
+
+| E19 (P1) | Restart recovery (Windows Update) | (1) App starts at Windows sign-in (Startup toggle, on by default) and opens to the tray. (2) Every Task Scheduler task gets "Run task as soon as possible after a scheduled start is missed" (`StartWhenAvailable`) plus WakeToRun, so a run missed during a restart happens right after. (3) On start the app reads `state\jobs\*.json`: jobs that were running are resumed from their last checkpoint (the step list of a chain, e.g. "seo brief done, marketing next") or marked `interrupted`; a step that already made drafts or pushed to a site is never run again. (4) One Telegram alert: "PC restarted at <time>; resumed: <jobs>; missed runs started: <runs>". (5) Setup shows his Windows Update active hours (read from the registry, read only) and suggests setting them to his work hours or pausing updates; the app never changes Windows settings itself. | Restart Windows mid-chain: after sign-in the app opens, the chain continues from the next step, one alert arrives, no duplicate drafts. |
+
+Note on E19: after a Windows Update restart Windows waits at the sign-in screen, and the app and the Claude
+login live in his user account, so work continues once he signs in. Two options he can choose himself, both
+with a security trade-off: Task Scheduler "Run whether user is logged on or not" (Windows stores his password
+for the task), or Windows automatic sign-in. The plan does not turn on either; the setup screen explains them.
 
 Further recommendations (added):
 - E14 (P1) **Prompt-injection guard.** Pages, mails and files an agent reads are data. The validator flags drafts
@@ -405,7 +412,7 @@ show the NDA agency client; no invented numbers; no AggregateRating or self-made
 12. automation: B7 schedule + register-tasks.
 13. automation: C1-C3, C6-C9 engine list, Engines/Models screen (add, order, test), openai-compatible type,
     second Gemini key, Antigravity test path, Claude CLI setup check.
-13b. automation: Part E P1 items (E1-E8, E10, E11, E13, E14, E18), then P2 (E9, E12, E15-E17).
+13b. automation: Part E P1 items (E1-E8, E10, E11, E13, E14, E18, E19), then P2 (E9, E12, E15-E17).
 14. Docs: update the operating guide (website section, new engines) and README.
 15. Rust tests + `node --check` + jsdom smoke test, draft PR, stop for his review.
 
