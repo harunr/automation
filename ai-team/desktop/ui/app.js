@@ -128,10 +128,10 @@
     $("plan").replaceChildren(...info.plans.map((p) => el("option", { value: p, text: p.replace("_", " ") })));
 
     $("scripts").replaceChildren(...info.scripts.map((s) =>
-      el("button", { title: s.label, "data-runs": "1", text: s.name, onclick: () => runScript(s.name, s.label) })));
+      el("button", { class: "tone " + (s.name === "zoho-make-drafts" ? "t-amber" : "t-blue"), title: s.label, "data-runs": "1", text: s.name, onclick: () => runScript(s.name, s.label) })));
 
     $("quick").replaceChildren(...QUICK.filter(([a]) => info.agents.includes(a)).map(([a, t]) =>
-      el("button", { text: a.replace("lead-", "") + ": " + t.slice(0, 38) + (t.length > 38 ? "…" : ""), title: t,
+      el("button", { class: "tone t-teal", text: a.replace("lead-", "") + ": " + t.slice(0, 38) + (t.length > 38 ? "…" : ""), title: t,
         onclick: () => { $("agent").value = a; $("task").value = t; $("task").focus(); } })));
 
     $("primary-engine").value = info.engines.primary;
@@ -155,7 +155,7 @@
       const paused = info.paused.includes(a);
       return el("span", { class: "agent-chip" + (paused ? " paused" : "") },
         a.replace("lead-", ""),
-        el("button", { text: paused ? "Resume" : "Pause", title: paused ? "Remove from paused.txt" : "Add to paused.txt (skipped in scheduled runs)",
+        el("button", { class: "tone " + (paused ? "t-green" : "t-amber"), text: paused ? "Resume" : "Pause", title: paused ? "Remove from paused.txt" : "Add to paused.txt (skipped in scheduled runs)",
           onclick: async () => { info.paused = await call("set_paused", { agent: a, paused: !paused }); renderAgents(); } }));
     }));
   }
@@ -166,9 +166,15 @@
     const task = $("task").value.trim();
     if (!task) { $("task").focus(); return; }
     const engine = $("engine").value;
-    const id = await call("run_agent", { agent, task, engine });
+    const files = attachments.flatMap((a) => (a.extra.length ? a.extra : [a.path]));
+    const id = await call("run_agent", { agent, task, engine, attachments: files, links: links.slice() });
     $("output").replaceChildren();
     out(`> ${agent}: ${task}`, "sys");
+    if (attachments.length || links.length) {
+      out(`  with ${[...attachments.map((a) => a.name), ...links].join(", ")}`, "sys");
+      if (attachments.length && engine === "auto") out("  Files attached, so this run uses Claude (it can open files).", "sys");
+    }
+    attachments = []; links = []; renderAttachments();
     setRunning(id, agent);
     startStatus();
   }
@@ -251,6 +257,96 @@
     if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch (_) { /* fall through */ } }
     return text;
   }
+
+  // ---------- attachments ----------
+  // Attach file, Add link, Ctrl+V screenshots and dropped files. Files are copied into
+  // ai-team\inbox\attachments\<date>\ by save_attachment; the run's task then names them so Claude reads them.
+  const MAX_FILE_MB = 25;
+  let attachments = [];  // { name, path, extra: [paths], note, thumb }
+  let links = [];
+  function attMsg(text, isErr) { voiceMsg(text, isErr); }
+  function renderAttachments() {
+    const box = $("att-list");
+    const chips = [
+      ...attachments.map((a, i) => el("span", { class: "chip", title: a.note || a.path },
+        a.thumb ? el("img", { src: a.thumb, alt: "" }) : el("span", { class: "chip-kind", text: a.name.split(".").pop().toUpperCase() }),
+        el("span", { text: a.name }),
+        a.note ? el("span", { class: "chip-note", text: "!" }) : null,
+        el("button", { class: "chip-x", title: "Remove", text: "×", onclick: () => { attachments.splice(i, 1); renderAttachments(); } }))),
+      ...links.map((l, i) => el("span", { class: "chip link", title: l },
+        el("span", { class: "chip-kind", text: "LINK" }),
+        el("span", { text: l.replace(/^https?:\/\//, "").slice(0, 40) }),
+        el("button", { class: "chip-x", title: "Remove", text: "×", onclick: () => { links.splice(i, 1); renderAttachments(); } }))),
+    ];
+    box.replaceChildren(...chips);
+  }
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  }
+  function stamp() { const d = new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(""); }
+  async function addFiles(fileList, fromPaste) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    for (const f of files) {
+      if (f.size > MAX_FILE_MB * 1024 * 1024) { attMsg(`${f.name} is over ${MAX_FILE_MB} MB.`, true); continue; }
+      let name = f.name || "";
+      if (fromPaste || !name || /^image\.\w+$/i.test(name)) {
+        const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "");
+        name = `screenshot-${stamp()}.${ext}`;
+      }
+      attMsg(`Saving ${name}…`);
+      try {
+        const dataUrl = await fileToBase64(f);
+        const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
+        const saved = await invoke("save_attachment", { name, data });
+        const thumb = f.type.startsWith("image/") && dataUrl.length < 3_000_000 ? dataUrl : null;
+        attachments.push({ name, path: saved.path, extra: saved.extra || [], note: saved.note || null, thumb });
+        renderAttachments();
+        attMsg(saved.note ? `${name}: ${saved.note}` : `Attached ${name}. It goes with the next Run agent.`, !!saved.note);
+      } catch (e) { attMsg(`${name}: ${e}`, true); }
+    }
+  }
+  $("attach").addEventListener("click", () => $("attach-input").click());
+  $("attach-input").addEventListener("change", async (e) => { await addFiles(e.target.files, false); e.target.value = ""; });
+  function addLink(raw) {
+    const l = String(raw || "").trim();
+    if (!/^https?:\/\/[^\s"'`]+$/i.test(l) || l.length > 500) { attMsg("That is not a web link. Start it with https://", true); return false; }
+    if (links.length >= 10) { attMsg("10 links at most.", true); return false; }
+    if (!links.includes(l)) links.push(l);
+    renderAttachments(); attMsg("Link added. Claude reads it during the run.");
+    return true;
+  }
+  $("add-link").addEventListener("click", () => { $("link-row").hidden = false; $("link-input").focus(); });
+  $("link-ok").addEventListener("click", () => { if (addLink($("link-input").value)) { $("link-input").value = ""; $("link-row").hidden = true; } });
+  $("link-cancel").addEventListener("click", () => { $("link-input").value = ""; $("link-row").hidden = true; });
+  $("link-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("link-ok").click(); } else if (e.key === "Escape") $("link-cancel").click(); });
+  // Ctrl+V: a picture (or copied files) becomes an attachment; plain text pastes as usual.
+  $("task").addEventListener("paste", (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    if ((cd.getData("text/plain") || "").trim()) return;
+    const files = Array.from(cd.items || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files, files.every((f) => f.type.startsWith("image/") && /^image\.\w+$/i.test(f.name || "image.png")));
+  });
+  // Drag and drop files (or a link) onto the Task box. Elsewhere a drop does nothing, so the window never navigates away.
+  for (const ev of ["dragover", "drop"]) document.addEventListener(ev, (e) => e.preventDefault());
+  $("task").addEventListener("dragover", (e) => { e.preventDefault(); $("task").classList.add("dropping"); });
+  $("task").addEventListener("dragleave", () => $("task").classList.remove("dropping"));
+  $("task").addEventListener("drop", (e) => {
+    e.preventDefault();
+    $("task").classList.remove("dropping");
+    const dt = e.dataTransfer;
+    if (dt && dt.files && dt.files.length) { addFiles(dt.files, false); return; }
+    const url = dt && (dt.getData("text/uri-list") || dt.getData("text/plain"));
+    if (url && /^https?:\/\//i.test(url.trim())) addLink(url.trim().split(/\s+/)[0]);
+  });
 
   // ---------- voice ----------
   // Mic button: record, turn speech into text (Whisper via FreeLLMAPI or Groq, see scripts\transcribe.ps1),
@@ -410,8 +506,8 @@
     card.append(el("div", { class: "body", text: d.body }));
     const can = !info.outcomora_mode && d.status !== "InZoho";
     const actions = el("div", { class: "row" },
-      el("button", { class: "ok", text: "Approve", onclick: () => mark(d, "Approved") }),
-      el("button", { class: "bad", text: "Reject", onclick: () => mark(d, "Rejected") }),
+      el("button", { class: "tone t-green solid", text: "Approve", onclick: () => mark(d, "Approved") }),
+      el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       el("span", { class: "muted small", text: d.file }));
     if (!can) {
@@ -548,5 +644,5 @@
     await loadInfo();
   });
 
-  loadInfo().then(loadToday).catch(() => {});
+  loadInfo().then(loadToday).then(() => $("task").focus()).catch(() => {});
 })();

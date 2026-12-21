@@ -6,7 +6,8 @@
 //!   ai-team\outbox\approvals.csv (the same file push-drafts.ps1 and zoho-make-drafts.ps1 use),
 //! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
 //! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI),
-//! - turn a voice recording into task text (scripts\transcribe.ps1 reads the keys, not this app).
+//! - turn a voice recording into task text (scripts\transcribe.ps1 reads the keys, not this app),
+//! - save attached or pasted files into ai-team\inbox\attachments\<date>\ and name them in the task.
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
 //! command for any of that, no free-form shell, and it never reads secret values from config\.env
@@ -519,8 +520,16 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
 /// Runs one agent with a task through run-agent.ps1: Claude Code (claude -p --agent, agent-settings.json),
 /// with Gemini CLI as fallback per engines.json. engine = auto | claude | gemini.
 #[tauri::command]
-fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String, engine: Option<String>) -> Result<u64, String> {
-    let engine = engine.unwrap_or_else(|| "auto".into());
+fn run_agent(
+    app: AppHandle,
+    state: State<AppState>,
+    agent: String,
+    task: String,
+    engine: Option<String>,
+    attachments: Option<Vec<String>>,
+    links: Option<Vec<String>>,
+) -> Result<u64, String> {
+    let mut engine = engine.unwrap_or_else(|| "auto".into());
     if !["auto", "claude", "gemini", "omniroute"].contains(&engine.as_str()) {
         return Err(format!("Unknown engine: {engine}"));
     }
@@ -546,7 +555,27 @@ fn run_agent(app: AppHandle, state: State<AppState>, agent: String, task: String
     if task.chars().count() > MAX_TASK_CHARS {
         return Err(format!("Task is too long (max {MAX_TASK_CHARS} characters)."));
     }
+    let files = attachments.unwrap_or_default();
+    let links = links.unwrap_or_default();
+    if files.len() > 20 || links.len() > MAX_LINKS {
+        return Err(format!("Too many attachments (20 files and {MAX_LINKS} links at most)."));
+    }
+    if let Some(f) = files.iter().find(|f| !attachment_ok(&r, f)) {
+        return Err(format!("This attached file is missing: {f}. Attach it again."));
+    }
+    if let Some(l) = links.iter().find(|l| !link_ok(l)) {
+        return Err(format!("This link can't be used: {l}"));
+    }
+    // Only Claude Code can open files. Gemini and FreeLLMAPI get the prompt text alone.
+    if !files.is_empty() {
+        match engine.as_str() {
+            "auto" => engine = "claude".into(),
+            "claude" => {}
+            _ => return Err("Gemini and FreeLLMAPI can't open attached files. Pick Auto or Claude only.".into()),
+        }
+    }
     let label = format!("{agent}: {task}");
+    let task = format!("{task}{}", attachment_text(&files, &links));
     let args = vec!["-Agent".into(), agent.clone(), "-Task".into(), task, "-Engine".into(), engine];
     start(app, &state, "run-agent", args, label, Some(agent))
 }
@@ -1056,6 +1085,141 @@ fn read_log(app: AppHandle, state: State<AppState>, date: String, name: String) 
     Ok(text)
 }
 
+// ---------- attachments ----------
+
+/// Files you attach on the Command tab are copied here (git-ignored), one folder per day.
+const ATTACH_DIR: &str = "ai-team/inbox/attachments";
+const MAX_ATTACH_BYTES: usize = 25 * 1024 * 1024;
+const ATTACH_EXT: &[&str] = &[
+    "pdf", "xlsx", "xls", "csv", "txt", "md", "json", "docx", "doc", "png", "jpg", "jpeg", "gif", "webp",
+];
+const MAX_LINKS: usize = 10;
+
+#[derive(Serialize)]
+struct SavedAttachment {
+    /// The copy of your file, as a path from the automation folder (ai-team/inbox/attachments/...).
+    path: String,
+    /// Text copies made from Excel or Word files, which agents read instead.
+    extra: Vec<String>,
+    note: Option<String>,
+}
+
+/// "My Report (final).PDF" -> ("My-Report-final-", "pdf"). Keeps it a plain one-part file name.
+fn attachment_name(name: &str) -> Option<(String, String)> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let (stem, ext) = base.rsplit_once('.')?;
+    let ext = ext.to_ascii_lowercase();
+    if !ATTACH_EXT.contains(&ext.as_str()) {
+        return None;
+    }
+    let mut stem: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    stem.truncate(60);
+    let stem = stem.trim_matches('-').to_string();
+    Some((if stem.is_empty() { "file".into() } else { stem }, ext))
+}
+
+/// A path the app saved: ai-team/inbox/attachments/<date>/<file>, nothing else.
+fn attachment_ok(root: &Path, rel: &str) -> bool {
+    let Some(rest) = rel.strip_prefix(ATTACH_DIR).and_then(|r| r.strip_prefix('/')) else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    let (Some(date), Some(file), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    valid_date(date) && safe_name(file) && root.join(ATTACH_DIR).join(date).join(file).is_file()
+}
+
+fn link_ok(s: &str) -> bool {
+    (s.starts_with("https://") || s.starts_with("http://"))
+        && s.len() <= 500
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\'' || c == '`')
+}
+
+/// Shown to the agent as part of the task.
+fn attachment_text(files: &[String], links: &[String]) -> String {
+    let mut s = String::new();
+    if !files.is_empty() {
+        let shown: Vec<String> =
+            files.iter().map(|f| if cfg!(windows) { f.replace('/', "\\") } else { f.clone() }).collect();
+        s.push_str(" Attached files (open each with the Read tool and use them): ");
+        s.push_str(&shown.join(", "));
+        s.push('.');
+    }
+    if !links.is_empty() {
+        s.push_str(" Links to read: ");
+        s.push_str(&links.join(" "));
+        s.push('.');
+    }
+    s
+}
+
+/// Saves one attached or pasted file into ai-team\inbox\attachments\<today>\. Excel and Word files also
+/// get text copies (scripts\attachment-to-text.ps1) so the agent can read them.
+#[tauri::command]
+async fn save_attachment(app: AppHandle, state: State<'_, AppState>, name: String, data: String) -> Result<SavedAttachment, String> {
+    let r = root(&app, &state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set. Open Settings and pick it.".into());
+    }
+    let (stem, ext) = attachment_name(&name)
+        .ok_or("This file type can't be attached. Use PDF, Excel, Word, CSV, text or a picture.")?;
+    if data.len() > MAX_ATTACH_BYTES / 3 * 4 + 16 {
+        return Err("The file is over 25 MB.".into());
+    }
+    let bytes = b64_decode(&data)?;
+    if bytes.is_empty() {
+        return Err("The file is empty.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let date = today();
+        let dir = r.join(ATTACH_DIR).join(&date);
+        fs::create_dir_all(&dir).map_err(|e| format!("Could not save the file: {e}"))?;
+        let stamp = chrono::Local::now().format("%H%M%S").to_string();
+        let mut file = format!("{stamp}-{stem}.{ext}");
+        let mut n = 2;
+        while dir.join(&file).exists() {
+            file = format!("{stamp}-{stem}-{n}.{ext}");
+            n += 1;
+        }
+        let full = dir.join(&file);
+        fs::write(&full, &bytes).map_err(|e| format!("Could not save the file: {e}"))?;
+        let rel = |f: &str| format!("{ATTACH_DIR}/{date}/{f}");
+        let mut extra = Vec::new();
+        let mut note = None;
+        if ["xlsx", "xls", "docx", "doc"].contains(&ext.as_str()) {
+            let args = vec!["-Path".to_string(), full.to_string_lossy().to_string()];
+            match powershell(&r, "attachment-to-text", &args).output() {
+                Ok(out) => {
+                    for line in String::from_utf8_lossy(&out.stdout).lines() {
+                        if let Some(p) = line.trim().strip_prefix("OUT: ") {
+                            if let Some(f) = Path::new(p.trim()).file_name() {
+                                let f = f.to_string_lossy().to_string();
+                                if safe_name(&f) && dir.join(&f).is_file() {
+                                    extra.push(rel(&f));
+                                }
+                            }
+                        } else if let Some(n) = line.trim().strip_prefix("NOTE: ") {
+                            note = Some(n.to_string());
+                        }
+                    }
+                    if !out.status.success() {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect::<String>();
+                        note = Some(if err.is_empty() { "Could not turn it into text.".into() } else { err });
+                    }
+                }
+                Err(e) => note = Some(format!("Could not turn it into text: {e}")),
+            }
+        }
+        Ok(SavedAttachment { path: rel(&file), extra, note })
+    })
+    .await
+    .map_err(|e| format!("Saving stopped: {e}"))?
+}
+
 // ---------- voice ----------
 
 /// Biggest recording the app accepts (Groq's limit is 25 MB; a minute of speech is about 0.5 MB).
@@ -1212,7 +1376,8 @@ pub fn run() {
             set_draft_status,
             list_logs,
             read_log,
-            transcribe_voice
+            transcribe_voice,
+            save_attachment
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1307,6 +1472,27 @@ mod tests {
         assert_eq!(voice_type("audio/webm;codecs=opus"), Some(("audio/webm", "webm")));
         assert_eq!(voice_type("audio/mp4"), Some(("audio/mp4", "m4a")));
         assert_eq!(voice_type("text/html"), None);
+    }
+
+    #[test]
+    fn attachment_names_paths_and_links() {
+        assert_eq!(attachment_name("C:\\x\\My Report (final).PDF"), Some(("My-Report--final".into(), "pdf".into())));
+        assert_eq!(attachment_name("screenshot.png"), Some(("screenshot".into(), "png".into())));
+        assert_eq!(attachment_name("run.exe"), None);
+        assert_eq!(attachment_name("noext"), None);
+        let root = std::env::temp_dir().join(format!("aiteam-att-{}", std::process::id()));
+        let dir = root.join(ATTACH_DIR).join("2026-12-21");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("101010-a.pdf"), b"x").unwrap();
+        assert!(attachment_ok(&root, "ai-team/inbox/attachments/2026-12-21/101010-a.pdf"));
+        assert!(!attachment_ok(&root, "ai-team/inbox/attachments/2026-12-21/../../../config/.env"));
+        assert!(!attachment_ok(&root, "ai-team/config/.env"));
+        assert!(!attachment_ok(&root, "ai-team/inbox/attachments/2026-12-21/missing.pdf"));
+        let _ = fs::remove_dir_all(&root);
+        assert!(link_ok("https://example.com/a?b=1"));
+        assert!(!link_ok("file:///C:/x"));
+        assert!(!link_ok("https://a.com/x\" -Engine gemini"));
+        assert!(attachment_text(&[], &["https://a.com".into()]).contains("https://a.com"));
     }
 
     #[test]

@@ -13,8 +13,8 @@
       <span class="muted" id="today"></span>
     </div>
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="today" role="tab" aria-selected="true">Today</button>
-      <button class="tab" data-view="command" role="tab" aria-selected="false">Command</button>
+      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
+      <button class="tab" data-view="today" role="tab" aria-selected="false">Today</button>
       <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
       <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
       <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
@@ -26,7 +26,7 @@
 
   <main>
     <!-- Today -->
-    <section class="view" id="view-today">
+    <section class="view" id="view-today" hidden>
       <div class="grid2">
         <div class="card">
           <h2>Waiting for you</h2>
@@ -37,7 +37,7 @@
           </div>
           <div class="row">
             <button class="primary" id="go-drafts">Review drafts</button>
-            <button id="approve-safe" data-runs="1">Approve all without risk flags</button>
+            <button id="approve-safe" class="tone t-green" data-runs="1">Approve all without risk flags</button>
           </div>
           <h2 class="gap">Today's runs</h2>
           <pre class="output short" id="runner-tail"></pre>
@@ -53,14 +53,14 @@
           <ul class="declist" id="declist"></ul>
           <h2 class="gap">Setup checks</h2>
           <ul class="checks" id="checks"></ul>
-          <div class="row"><button id="agy-login">Log in Gemini Pro (Antigravity)</button><span class="muted small">Once, if Settings > Gemini uses your Pro login.</span></div>
-          <div class="row"><button id="claude-login">Log in Claude for the AI team</button><span class="muted small">Once. Uses your claude.ai account, not the gateway in your own Claude settings.</span></div>
+          <div class="row"><button id="agy-login" class="tone t-indigo">Log in Gemini Pro (Antigravity)</button><span class="muted small">Once, if Settings > Gemini uses your Pro login.</span></div>
+          <div class="row"><button id="claude-login" class="tone t-indigo">Log in Claude for the AI team</button><span class="muted small">Once. Uses your claude.ai account, not the gateway in your own Claude settings.</span></div>
         </div>
       </div>
     </section>
 
     <!-- Command -->
-    <section class="view" id="view-command" hidden>
+    <section class="view" id="view-command">
       <div class="grid2">
         <div class="card">
           <h2>Give a task</h2>
@@ -82,17 +82,32 @@
                 <option value="en">Voice: English</option>
                 <option value="to-en">Voice: বাংলা → English text</option>
               </select>
-              <button id="mic" class="mic" type="button" title="Speak your task (Ctrl+M). Click again to stop, Esc cancels." aria-pressed="false">
+              <button id="mic" class="mic tone t-rose" type="button" title="Speak your task (Ctrl+M). Click again to stop, Esc cancels." aria-pressed="false">
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
                 <span id="mic-label">Speak</span>
               </button>
             </div>
           </div>
-          <textarea id="task" rows="5" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+          <textarea id="task" rows="5" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. Paste a screenshot with Ctrl+V, or drop files here. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+          <div class="row attach-bar">
+            <button id="attach" class="tone t-violet" type="button" title="PDF, Excel, Word, CSV, text or pictures. Saved in ai-team\inbox\attachments\">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg>
+              Attach file
+            </button>
+            <button id="add-link" class="tone t-blue" type="button" title="A web page the agent should read">Add link</button>
+            <input type="file" id="attach-input" multiple hidden accept=".pdf,.xlsx,.xls,.csv,.txt,.md,.json,.docx,.doc,.png,.jpg,.jpeg,.gif,.webp">
+            <span class="muted small">Ctrl+V pastes a screenshot. You can also drop files on the Task box.</span>
+          </div>
+          <div class="row link-row" id="link-row" hidden>
+            <input type="text" id="link-input" class="grow" placeholder="https://..." spellcheck="false">
+            <button id="link-ok" class="tone t-blue" type="button">Add</button>
+            <button id="link-cancel" type="button">Cancel</button>
+          </div>
+          <div class="chips" id="att-list"></div>
           <div class="small voice-status" id="voice-status" aria-live="polite"></div>
           <div class="row">
             <button class="primary" id="run-agent">Run agent</button>
-            <button id="stop" disabled>Stop</button>
+            <button id="stop" class="tone t-red solid" disabled>Stop</button>
             <span class="muted small">Ctrl+Enter runs</span>
           </div>
           <div class="quick" id="quick"></div>
@@ -102,7 +117,7 @@
           <label for="plan">Daily or weekly run</label>
           <div class="row">
             <select id="plan"></select>
-            <button id="run-plan">Run now</button>
+            <button id="run-plan" class="tone t-indigo">Run now</button>
           </div>
           <label>Scripts</label>
           <div class="scripts" id="scripts"></div>
@@ -138,7 +153,7 @@
           </select>
           <button id="refresh-drafts">Refresh</button>
         </div>
-        <button id="make-zoho" title="Runs zoho-make-drafts.ps1: approved emails become Zoho drafts. Nothing is sent.">Make Zoho drafts from approved</button>
+        <button id="make-zoho" class="tone t-amber" title="Runs zoho-make-drafts.ps1: approved emails become Zoho drafts. Nothing is sent.">Make Zoho drafts from approved</button>
       </div>
       <div class="drafts" id="drafts"></div>
     </section>
@@ -167,7 +182,7 @@
         <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
         <div class="row">
           <input type="text" id="root" class="grow" spellcheck="false">
-          <button id="save-root">Save</button>
+          <button id="save-root" class="tone t-teal">Save</button>
         </div>
         <p class="small" id="root-status"></p>
         <h2>AI engine</h2>
@@ -178,7 +193,7 @@
             <option value="gemini">Gemini CLI first</option>
           </select>
           <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
-          <button id="save-engines">Save</button>
+          <button id="save-engines" class="tone t-teal">Save</button>
         </div>
         <div class="row">
           <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
@@ -195,7 +210,7 @@
             <option value="api_key">API key (Gemini CLI, GEMINI_API_KEY)</option>
             <option value="google_login">My Google AI Pro login (Antigravity CLI, agy)</option>
           </select>
-          <button id="save-gemini-auth">Save</button>
+          <button id="save-gemini-auth" class="tone t-teal">Save</button>
         </div>
         <p class="muted small">Pro login: install Antigravity CLI, press Log in Gemini Pro on the Today screen once. Private work goes there only with <code>AGY_SEND_PRIVATE_FILES=true</code> in .env, which you set after turning off <b>Enable Telemetry</b> in Antigravity (Settings &gt; Account &gt; General).</p>
         <h2>Approvals</h2>
@@ -204,7 +219,7 @@
             <option value="app">Approve in this app (Drafts tab)</option>
             <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
           </select>
-          <button id="save-approvals">Save</button>
+          <button id="save-approvals" class="tone t-teal">Save</button>
         </div>
         <h2>Approval mode</h2>
         <p class="muted" id="mode-text"></p>
