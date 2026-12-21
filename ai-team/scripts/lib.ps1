@@ -136,8 +136,8 @@ $ClaudeRouteVars = @('ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_AP
 function Get-RepoClaudeRouteSettings {
   $found = @()
   foreach ($f in @('.claude\settings.json', '.claude\settings.local.json')) {
-    $p = Join-Path $Root $f
-    if (-not (Test-Path $p)) { continue }
+    $p = Join-Path ([string]$Root) $f
+    try { if (-not (Test-Path -LiteralPath $p)) { continue } } catch { $found += "$f (path check failed: $($_.Exception.Message))"; continue }
     try { $j = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $found += "$f (unreadable)"; continue }
     if ($j.env) { foreach ($n in $j.env.PSObject.Properties.Name) { if ($ClaudeRouteVars -contains $n) { $found += "$f -> $n" } } }
     if ($j.apiKeyHelper) { $found += "$f -> apiKeyHelper" }
@@ -164,7 +164,10 @@ function Get-TeamClaudeExtras {
   $m = Join-Path $h 'webtricker-mcp.json'
   if (Test-Path $m) { $x.mcp = $m }
   $p = Join-Path $h 'webtricker-plugins.txt'
-  if (Test-Path $p) { $x.plugins = @(Get-Content $p -Encoding UTF8 | Where-Object { $_.Trim() -and (Test-Path $_.Trim()) } | ForEach-Object { $_.Trim() }) }
+  if (Test-Path $p) {
+    $x.plugins = @(Get-Content $p -Encoding UTF8 | ForEach-Object { $_.Trim() } |
+      Where-Object { $d = $_; $d -and $(try { Test-Path -LiteralPath $d } catch { $false }) })
+  }
   return $x
 }
 
