@@ -14,8 +14,11 @@ $items = New-Object System.Collections.Generic.List[object]
 $status = [ordered]@{ outcomora = 'off'; plan = 'off' }
 $dayNumber = $null
 
-$rules = @()
-try { $rules = @((Get-Content (Join-Path $Team 'config\plan-owners.json') -Raw -Encoding UTF8 | ConvertFrom-Json).rules) } catch {}
+$rules = @(); $sourceOwner = $null
+try {
+  $po = Get-Content (Join-Path $Team 'config\plan-owners.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $rules = @($po.rules); $sourceOwner = $po.source_owner
+} catch {}
 function Get-Owner([string]$Text, [string]$Agent) {
   if ($Agent -match '^lead-[a-z-]+$') { return $Agent }
   $t = " $($Text.ToLower()) "
@@ -40,7 +43,10 @@ if ($env:OUTCOMORA_URL -and $env:AGENT_TOKEN) {
     }
     foreach ($j in @($r.jobs)) {
       if (-not $j) { continue }
-      Add-Item '90d_job' $j.id $j.title "$($j.platform): $($j.reason_for_human)" 'waiting on you' $false (Get-Owner "$($j.title) $($j.platform) $($j.kind)" "$($j.agent)") $j.target_url
+      # A draft an agent made stays with that agent; other 90D jobs (job applications) go to source_owner.90d_job.
+      $owner = Get-Owner "$($j.title) $($j.platform) $($j.kind)" "$($j.agent)"
+      if ("$($j.agent)" -notmatch '^lead-' -and $sourceOwner -and "$($sourceOwner.'90d_job')" -match '^lead-[a-z-]+$') { $owner = "$($sourceOwner.'90d_job')" }
+      Add-Item '90d_job' $j.id $j.title "$($j.platform): $($j.reason_for_human)" 'waiting on you' $false $owner $j.target_url
     }
     foreach ($s in @($r.schedules)) {
       if (-not $s) { continue }
