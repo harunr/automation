@@ -17,6 +17,7 @@
       <button class="tab" data-view="today" role="tab" aria-selected="false">Today</button>
       <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
       <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
+      <button class="tab" data-view="team" role="tab" aria-selected="false">Team</button>
       <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
     </nav>
   </header>
@@ -139,6 +140,7 @@
     <section class="view" id="view-drafts" hidden>
       <div class="row between">
         <div class="row">
+          <select id="draft-agent" title="Which lead (with its workers)"><option value="all">All leads</option></select>
           <select id="draft-filter">
             <option value="Pending">Pending</option>
             <option value="Approved">Approved</option>
@@ -171,6 +173,24 @@
         <div class="card">
           <h2 id="log-name">Pick a log</h2>
           <pre class="output tall" id="log-text"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Team: one view per lead, with its workers -->
+    <section class="view" id="view-team" hidden>
+      <div class="grid-team">
+        <div class="card">
+          <h2>Leads</h2>
+          <div class="leadlist" id="leadlist"></div>
+          <p class="muted small">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p>
+        </div>
+        <div>
+          <div class="card" id="leadpanel"><div class="empty">Pick a lead.</div></div>
+          <div class="card" id="leadviewer" hidden>
+            <div class="row between"><h2 id="leadviewer-name"></h2><button id="leadviewer-close" type="button">Close</button></div>
+            <pre class="output" id="leadviewer-text"></pre>
+          </div>
         </div>
       </div>
     </section>

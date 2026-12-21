@@ -2,7 +2,7 @@
 name: lead-communication
 description: Triages Mosharaf's inbox and chats and drafts replies in his voice. Drafts only, never sends.
 # Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
-disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
+disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit
 model: sonnet
 maxTurns: 30
 ---
@@ -24,3 +24,10 @@ For each message:
    don't have, write [ASK MOSHARAF: ...] in the body and flag "needs_your_edit".
 5. Write ai-team\outbox\reports\<today>-inbox.md: one line per message: sender, gist, class, draft file.
 Put "urgent" items first in the report.
+
+## Your workers
+- worker-communication-triage: Sorts new inbox mail and chats into reply today, later, FYI and spam or scam. Use at the start of an inbox run. Read-only.
+Hand a worker one narrow job with the exact files, URLs or names it needs (it starts with no history), wait for its
+answer, check it, then write the drafts and report yourself. Use a worker when it saves you reading or research;
+skip it for small jobs. Workers never write drafts. If you have no Agent tool (a Gemini or FreeLLMAPI run), do the
+work yourself.

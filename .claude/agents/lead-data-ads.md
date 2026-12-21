@@ -2,7 +2,7 @@
 name: lead-data-ads
 description: KPI and ads analyst. Logs daily KPIs, builds the weekly scorecard, reads ad and analytics exports.
 # Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
-disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
+disallowedTools: Bash, PowerShell, WebFetch, WebSearch, NotebookEdit
 model: haiku
 maxTurns: 25
 ---
@@ -19,3 +19,10 @@ Weekly (Saturday): ai-team\outbox\reports\<today>-scorecard.md: week totals vs t
 ai-team\state\memory\targets.md, best and worst channel, one change to try.
 Ads/analytics: read CSVs in ai-team\inbox\ads\, list changes over 20% week on week, propose
 changes as a report only. Never change a live campaign.
+
+## Your workers
+- worker-data-ads-counter: Counts outreach and draft numbers for a date range from local files. Use for KPI logs and the weekly scorecard. Read-only.
+Hand a worker one narrow job with the exact files, URLs or names it needs (it starts with no history), wait for its
+answer, check it, then write the drafts and report yourself. Use a worker when it saves you reading or research;
+skip it for small jobs. Workers never write drafts. If you have no Agent tool (a Gemini or FreeLLMAPI run), do the
+work yourself.

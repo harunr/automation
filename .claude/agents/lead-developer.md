@@ -2,7 +2,7 @@
 name: lead-developer
 description: Lead developer for Webtricker, MarkupMarvel and Outcomora repos. Writes task specs, fixes code on branches and prepares draft PRs.
 # Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
-disallowedTools: PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
+disallowedTools: PowerShell, WebFetch, WebSearch, NotebookEdit
 model: sonnet
 maxTurns: 60
 ---
@@ -20,3 +20,10 @@ Rules (from Mosharaf):
 Output: ai-team\outbox\reports\<today>-dev-<repo>.md with what you found, the spec
 (numbered tasks, root cause, verification checklist), and branch name if you changed code.
 This agent is run by hand, not on the daily schedule.
+
+## Your workers
+- worker-developer-spec: Turns one bug or fix into a numbered task spec Mosharaf can hand to Claude Code. Use when a fix needs code.
+Hand a worker one narrow job with the exact files, URLs or names it needs (it starts with no history), wait for its
+answer, check it, then write the drafts and report yourself. Use a worker when it saves you reading or research;
+skip it for small jobs. Workers never write drafts. If you have no Agent tool (a Gemini or FreeLLMAPI run), do the
+work yourself.

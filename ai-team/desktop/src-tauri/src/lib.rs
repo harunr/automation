@@ -7,6 +7,7 @@
 //! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
 //! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI),
 //! - turn a voice recording into task text (scripts\transcribe.ps1 reads the keys, not this app),
+//! - show each lead with its workers, runs, reports and draft counts (Team tab),
 //! - save attached or pasted files into ai-team\inbox\attachments\<date>\ and name them in the task.
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
@@ -1085,6 +1086,185 @@ fn read_log(app: AppHandle, state: State<AppState>, date: String, name: String) 
     Ok(text)
 }
 
+// ---------- team (one view per lead, with its workers) ----------
+
+#[derive(Serialize, Clone)]
+struct AgentCard {
+    name: String,
+    description: String,
+    model: String,
+    public: bool,
+    paused: bool,
+}
+
+#[derive(Serialize)]
+struct RunRef {
+    date: String,
+    name: String,
+    agent: String,
+    size: u64,
+}
+
+#[derive(Serialize)]
+struct LeadCard {
+    lead: AgentCard,
+    workers: Vec<AgentCard>,
+    runs: Vec<RunRef>,
+    reports: Vec<String>,
+    pending: usize,
+    approved: usize,
+    rejected: usize,
+    in_zoho: usize,
+}
+
+/// description: and model: from an agent file's front matter (between the first two --- lines).
+fn agent_front(root: &Path, name: &str) -> (String, String) {
+    let text = fs::read_to_string(root.join(".claude").join("agents").join(format!("{name}.md"))).unwrap_or_default();
+    let mut lines = text.lines();
+    let (mut desc, mut model) = (String::new(), String::new());
+    if lines.next().map(str::trim) == Some("---") {
+        for l in lines {
+            let l = l.trim();
+            if l == "---" {
+                break;
+            }
+            if let Some(v) = l.strip_prefix("description:") {
+                desc = v.trim().trim_matches('"').to_string();
+            } else if let Some(v) = l.strip_prefix("model:") {
+                model = v.trim().to_string();
+            }
+        }
+    }
+    (desc, model)
+}
+
+fn public_agents(team: &Path) -> Vec<String> {
+    fs::read_to_string(team.join("config").join("agent-privacy.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("public").and_then(|p| p.as_array()).cloned())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// lead-seo -> seo; its workers are named worker-seo-<job>.
+fn lead_short(lead: &str) -> &str {
+    lead.strip_prefix("lead-").unwrap_or(lead)
+}
+
+fn workers_of<'a>(agents: &'a [String], lead: &str) -> Vec<&'a String> {
+    let prefix = format!("worker-{}-", lead_short(lead));
+    agents.iter().filter(|a| a.starts_with(&prefix)).collect()
+}
+
+/// A run log run-agent.ps1 wrote for this agent: <agent>-HHmm.json (maybe with a -2 suffix).
+fn is_run_log(file: &str, agent: &str) -> bool {
+    file.strip_prefix(agent)
+        .and_then(|r| r.strip_prefix('-'))
+        .map(|r| r.ends_with(".json") && r.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn team_overview(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Result<Vec<LeadCard>, String> {
+    let r = root(&app, &state);
+    let t = r.join("ai-team");
+    let agents = list_agents(&r);
+    let paused = read_paused(&t);
+    let public = public_agents(&t);
+    let drafts = list_drafts(app.clone(), state.clone(), Some(30)).unwrap_or_default();
+    let days = days.unwrap_or(7).clamp(1, 60) as i64;
+    let today = chrono::Local::now().date_naive();
+    let dates: Vec<String> = (0..days).map(|i| (today - chrono::Duration::days(i)).format("%Y-%m-%d").to_string()).collect();
+    let mut reports_all: Vec<String> = fs::read_dir(t.join("outbox").join("reports"))
+        .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .unwrap_or_default();
+    reports_all.sort_by(|a, b| b.cmp(a));
+    let card = |name: &str| {
+        let (description, model) = agent_front(&r, name);
+        AgentCard {
+            name: name.to_string(),
+            description,
+            model,
+            public: public.iter().any(|p| p == name),
+            paused: paused.iter().any(|p| p == name),
+        }
+    };
+    let mut out = Vec::new();
+    for lead in agents.iter().filter(|a| a.starts_with("lead-")) {
+        let workers = workers_of(&agents, lead);
+        let mut members: Vec<&str> = vec![lead.as_str()];
+        members.extend(workers.iter().map(|w| w.as_str()));
+        let mut runs = Vec::new();
+        for date in &dates {
+            let Ok(rd) = fs::read_dir(t.join("logs").join(date)) else { continue };
+            for e in rd.filter_map(|e| e.ok()) {
+                let file = e.file_name().to_string_lossy().to_string();
+                if let Some(agent) = members.iter().find(|m| is_run_log(&file, m)) {
+                    let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    runs.push(RunRef { date: date.clone(), name: file, agent: agent.to_string(), size });
+                }
+            }
+        }
+        runs.sort_by(|a, b| (&b.date, &b.name).cmp(&(&a.date, &a.name)));
+        runs.truncate(20);
+        let short = lead_short(lead);
+        let reports: Vec<String> = reports_all
+            .iter()
+            .filter(|f| {
+                let stem = f.trim_end_matches(".md");
+                stem.ends_with(&format!("-{short}"))
+                    || f.contains(&format!("-{short}-"))
+                    || members.iter().any(|m| f.contains(m))
+            })
+            .take(12)
+            .cloned()
+            .collect();
+        let mine = drafts.iter().filter(|d| members.contains(&d.agent.as_str()));
+        let (mut pending, mut approved, mut rejected, mut in_zoho) = (0, 0, 0, 0);
+        for d in mine {
+            match d.status.as_str() {
+                "Pending" => pending += 1,
+                "Approved" => approved += 1,
+                "Rejected" => rejected += 1,
+                "InZoho" => in_zoho += 1,
+                _ => {}
+            }
+        }
+        out.push(LeadCard {
+            lead: card(lead),
+            workers: workers.iter().map(|w| card(w)).collect(),
+            runs,
+            reports,
+            pending,
+            approved,
+            rejected,
+            in_zoho,
+        });
+    }
+    Ok(out)
+}
+
+/// One report from ai-team\outbox\reports (read-only).
+#[tauri::command]
+fn read_report(app: AppHandle, state: State<AppState>, name: String) -> Result<String, String> {
+    if !safe_name(&name) {
+        return Err("Bad report name.".into());
+    }
+    let path = team(&app, &state).join("outbox").join("reports").join(&name);
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string();
+    const MAX: usize = 200_000;
+    if text.len() > MAX {
+        let mut cut = MAX;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        return Ok(format!("{}\n... (cut, open the file for the rest)", &text[..cut]));
+    }
+    Ok(text)
+}
+
 // ---------- attachments ----------
 
 /// Files you attach on the Command tab are copied here (git-ignored), one folder per day.
@@ -1377,7 +1557,9 @@ pub fn run() {
             list_logs,
             read_log,
             transcribe_voice,
-            save_attachment
+            save_attachment,
+            team_overview,
+            read_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1493,6 +1675,24 @@ mod tests {
         assert!(!link_ok("file:///C:/x"));
         assert!(!link_ok("https://a.com/x\" -Engine gemini"));
         assert!(attachment_text(&[], &["https://a.com".into()]).contains("https://a.com"));
+    }
+
+    #[test]
+    fn team_helpers() {
+        let agents: Vec<String> = ["lead-seo", "lead-data-ads", "worker-seo-brief", "worker-seo-page-check", "worker-data-ads-counter", "worker-seox-z"]
+            .iter().map(|s| s.to_string()).collect();
+        let w: Vec<&String> = workers_of(&agents, "lead-seo");
+        assert_eq!(w.len(), 2);
+        assert_eq!(workers_of(&agents, "lead-data-ads").len(), 1);
+        assert!(is_run_log("lead-seo-0930.json", "lead-seo"));
+        assert!(is_run_log("lead-seo-0930-2.json", "lead-seo"));
+        assert!(!is_run_log("lead-seo-memory.md", "lead-seo"));
+        assert!(!is_run_log("lead-seox-0930.json", "lead-seo"));
+        let root = std::env::temp_dir().join(format!("aiteam-team-{}", std::process::id()));
+        fs::create_dir_all(root.join(".claude").join("agents")).unwrap();
+        fs::write(root.join(".claude").join("agents").join("lead-x.md"), "---\nname: lead-x\ndescription: Does X.\nmodel: haiku\n---\nbody\ndescription: not this\n").unwrap();
+        assert_eq!(agent_front(&root, "lead-x"), ("Does X.".to_string(), "haiku".to_string()));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -10,7 +10,24 @@
       "Edit(./ai-team/state/memory/**)",
       "Edit(./ai-team/state/suppression.csv)",
       "WebSearch",
-      "WebFetch"
+      "WebFetch",
+      "Agent(lead-collections)",
+      "Agent(lead-communication)",
+      "Agent(lead-data-ads)",
+      "Agent(lead-developer)",
+      "Agent(lead-growth)",
+      "Agent(lead-marketing)",
+      "Agent(lead-seo)",
+      "Agent(worker-collections-followups)",
+      "Agent(worker-collections-research)",
+      "Agent(worker-communication-triage)",
+      "Agent(worker-data-ads-counter)",
+      "Agent(worker-developer-spec)",
+      "Agent(worker-engineer-checker)",
+      "Agent(worker-growth-jobscout)",
+      "Agent(worker-marketing-writer)",
+      "Agent(worker-seo-brief)",
+      "Agent(worker-seo-page-check)"
     ],
     "deny": [
       "Read(./ai-team/config/.env)",
@@ -19,7 +36,12 @@
       "WebFetch(domain:linkedin.com)",
       "WebFetch(domain:www.linkedin.com)",
       "WebFetch(domain:facebook.com)",
-      "WebFetch(domain:www.facebook.com)"
+      "WebFetch(domain:www.facebook.com)",
+      "Agent(general-purpose)",
+      "Agent(claude)",
+      "Agent(Explore)",
+      "Agent(Plan)",
+      "Agent(statusline-setup)"
     ]
   }
 }
