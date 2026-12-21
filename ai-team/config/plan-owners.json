@@ -1,12 +1,104 @@
 {
-  "_note": "Which lead owns an item in today's plan (sync-90d.ps1). First rule whose word appears in the item's title, category or platform wins; no match = lead-engineer. Edit freely.",
+  "_note": "Which lead owns an item in today's plan (sync-90d.ps1). An item from a source listed in source_owner goes to that lead (unless an agent made it). Otherwise the first rule whose word appears in the item's title, category or platform wins; no match = lead-engineer. Edit freely.",
+  "source_owner": {
+    "_note": "90d_job = jobs waiting on you in Outcomora's 90D queue (job applications to review and submit): lead-growth drafts job applications.",
+    "90d_job": "lead-growth"
+  },
   "rules": [
-    { "lead": "lead-growth", "words": ["job", "upwork", "apply", "application", "bid", "proposal", "retainer", "pricing", "offer", "gate review", "phase 2", "lead studio", "product"] },
-    { "lead": "lead-collections", "words": ["cold email", "email", "follow-up", "follow up", "outreach", "invoice", "sequence", "prospect", "whatsapp", "phone"] },
-    { "lead": "lead-communication", "words": ["inbox", "reply", "chat", "message", "client call"] },
-    { "lead": "lead-marketing", "words": ["linkedin", "facebook", "post", "content", "case study", "video", "blog idea"] },
-    { "lead": "lead-seo", "words": ["seo", "citation", "backlink", "schema", "directory", "clutch", "goodfirms", "aeo", "geo", "ranking"] },
-    { "lead": "lead-data-ads", "words": ["kpi", "metric", "scorecard", "ads", "analytics", "report numbers"] },
-    { "lead": "lead-developer", "words": ["code", "bug", "deploy", "repo", "pr ", "release", "build", "website fix", "site fix"] }
+    {
+      "lead": "lead-growth",
+      "words": [
+        "job",
+        "upwork",
+        "apply",
+        "application",
+        "bid",
+        "proposal",
+        "retainer",
+        "pricing",
+        "offer",
+        "gate review",
+        "phase 2",
+        "lead studio",
+        "product"
+      ]
+    },
+    {
+      "lead": "lead-collections",
+      "words": [
+        "cold email",
+        "email",
+        "follow-up",
+        "follow up",
+        "outreach",
+        "invoice",
+        "sequence",
+        "prospect",
+        "whatsapp",
+        "phone"
+      ]
+    },
+    {
+      "lead": "lead-communication",
+      "words": [
+        "inbox",
+        "reply",
+        "chat",
+        "message",
+        "client call"
+      ]
+    },
+    {
+      "lead": "lead-marketing",
+      "words": [
+        "linkedin",
+        "facebook",
+        "post",
+        "content",
+        "case study",
+        "video",
+        "blog idea"
+      ]
+    },
+    {
+      "lead": "lead-seo",
+      "words": [
+        "seo",
+        "citation",
+        "backlink",
+        "schema",
+        "directory",
+        "clutch",
+        "goodfirms",
+        "aeo",
+        "geo",
+        "ranking"
+      ]
+    },
+    {
+      "lead": "lead-data-ads",
+      "words": [
+        "kpi",
+        "metric",
+        "scorecard",
+        "ads",
+        "analytics",
+        "report numbers"
+      ]
+    },
+    {
+      "lead": "lead-developer",
+      "words": [
+        "code",
+        "bug",
+        "deploy",
+        "repo",
+        "pr ",
+        "release",
+        "build",
+        "website fix",
+        "site fix"
+      ]
+    }
   ]
 }
