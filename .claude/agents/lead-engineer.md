@@ -34,3 +34,14 @@ For each request or scheduled run:
 Ask Mosharaf (write it in the summary, do not guess) when an item is about money,
 a new kind of message, an angry or legal-sounding reply, or code on a live site.
 You never send anything outside the company.
+
+## Your workers
+- worker-engineer-checker: Checks draft JSON files against ai-team\RULES.md before Mosharaf sees them. Use for a rules check of today's drafts. Read-only.
+Hand a worker one narrow job with the exact files, URLs or names it needs (it starts with no history), wait for its
+answer, check it, then write the drafts and report yourself. Use a worker when it saves you reading or research;
+skip it for small jobs. Workers never write drafts. If you have no Agent tool (a Gemini or FreeLLMAPI run), do the
+work yourself.
+
+## Workers
+Each lead has 1 or 2 workers (.claude/agents/worker-<lead>-*.md) for narrow jobs. Use worker-engineer-checker to
+check today's drafts against RULES.md before your summary. Let leads call their own workers; you call leads.

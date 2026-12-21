@@ -21,6 +21,19 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
 - **Opens on Command.** Tabs: Command, Today, Drafts, Logs, Settings. Buttons have one color per kind of
   action: green approve, red stop or reject, blue scripts and links, violet attach, amber anything that touches
   Zoho, rose voice, indigo runs and logins, teal save.
+- **Team tab:** one view per lead (engineer, collections, communication, data-ads, developer, growth, marketing,
+  seo): what it does, Public or Private, its model, its workers, its drafts (waiting, approved, in Zoho, rejected,
+  last 30 days), its runs and reports from the last 7 days (click one to read it), **Give a task** (opens Command with
+  that lead or worker picked), **Open drafts** (Drafts tab filtered to that lead and its workers) and Pause / Resume.
+  The Drafts tab also has a lead filter.
+- **Workers:** each lead has 1 or 2 workers in `.claude\agents\worker-<lead>-<job>.md` for one narrow job each
+  (for example worker-collections-research reads a prospect's own website, worker-seo-page-check checks one URL).
+  On a Claude run the lead hands them jobs with the Agent tool and writes the drafts itself; workers never draft,
+  send or post. The Output panel shows "handed a job to <worker>". Gemini and FreeLLMAPI runs have no workers: the
+  lead does the work itself. You can also run a worker alone from Command (Workers group in the Agent box); it then
+  saves its answer to `outbox\reports\<today>-<worker>.md`. `config\agent-settings.json` allows only these
+  workers and leads as subagents and blocks the built-in ones; `config\agent-privacy.json` marks the marketing and
+  SEO workers public, the rest private.
 - **Attachments:** on the Command tab, **Attach file** (PDF, Excel, Word, CSV, text, pictures, 25 MB each),
   **Add link**, **Ctrl+V** in the Task box to paste a screenshot, or drop files on the Task box. Each file is
   copied to `ai-team\inbox\attachments\<date>\` (git-ignored) and shows as a chip under the box; × removes it.

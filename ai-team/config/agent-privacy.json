@@ -1,5 +1,25 @@
 {
   "_note": "private = reads leads, inbox, outreach, Zoho, client names or private memory, or drafts to a named person. Private work runs only on Claude (claude.ai login) or Gemini with GEMINI_SEND_PRIVATE_FILES=true. public = may also use free engines (free Gemini key, OmniRoute) with public files only. Unknown agents count as private.",
-  "public": ["lead-marketing", "lead-seo"],
-  "private": ["lead-engineer", "lead-collections", "lead-communication", "lead-growth", "lead-data-ads", "lead-developer"]
+  "public": [
+    "lead-marketing",
+    "lead-seo",
+    "worker-marketing-writer",
+    "worker-seo-page-check",
+    "worker-seo-brief"
+  ],
+  "private": [
+    "lead-engineer",
+    "lead-collections",
+    "lead-communication",
+    "lead-growth",
+    "lead-data-ads",
+    "lead-developer",
+    "worker-collections-followups",
+    "worker-collections-research",
+    "worker-communication-triage",
+    "worker-data-ads-counter",
+    "worker-developer-spec",
+    "worker-engineer-checker",
+    "worker-growth-jobscout"
+  ]
 }

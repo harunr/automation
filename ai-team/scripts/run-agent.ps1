@@ -218,7 +218,7 @@ function Invoke-Claude {
           if ($c.text -match '(?i)usage limit reached|limit reached\|') { return 'Claude usage limit' }
           Say ('  Claude: ' + (Get-Short $c.text 300))
         } elseif ($c.type -eq 'tool_use') {
-          $hint = ''; if ($c.input.file_path) { $hint = $c.input.file_path } elseif ($c.input.pattern) { $hint = $c.input.pattern } elseif ($c.input.query) { $hint = $c.input.query } elseif ($c.input.url) { $hint = $c.input.url }
+          $hint = ''; if ($c.input.subagent_type) { $hint = "$($c.input.subagent_type): $(Get-Short "$($c.input.description)" 120)"; Say "WORKER: $($c.input.subagent_type)" } elseif ($c.input.file_path) { $hint = $c.input.file_path } elseif ($c.input.pattern) { $hint = $c.input.pattern } elseif ($c.input.query) { $hint = $c.input.query } elseif ($c.input.url) { $hint = $c.input.url }
           Say ("  tool: $($c.name) $hint")
         }
       }

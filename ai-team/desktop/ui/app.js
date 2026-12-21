@@ -99,6 +99,7 @@
       if (t.dataset.view === "today") loadToday();
       if (t.dataset.view === "drafts") loadDrafts();
       if (t.dataset.view === "logs") loadLogs();
+      if (t.dataset.view === "team") loadTeam();
     });
   }
 
@@ -121,7 +122,15 @@
 
     const agentSel = $("agent");
     const prev = agentSel.value;
-    agentSel.replaceChildren(...info.agents.map((a) => el("option", { value: a, text: a })));
+    const leadsOnly = info.agents.filter((a) => !a.startsWith("worker-"));
+    const workersOnly = info.agents.filter((a) => a.startsWith("worker-"));
+    agentSel.replaceChildren(
+      el("optgroup", { label: "Leads" }, ...leadsOnly.map((a) => el("option", { value: a, text: a }))),
+      workersOnly.length ? el("optgroup", { label: "Workers (one narrow job each)" }, ...workersOnly.map((a) => el("option", { value: a, text: a }))) : null);
+    const dAgent = $("draft-agent"), dPrev = dAgent.value;
+    dAgent.replaceChildren(el("option", { value: "all", text: "All leads" }),
+      ...info.agents.filter((a) => a.startsWith("lead-")).map((a) => el("option", { value: a, text: a + " + workers" })));
+    dAgent.value = [...dAgent.options].some((o) => o.value === dPrev) ? dPrev : "all";
     if (info.agents.includes(prev)) agentSel.value = prev;
     else if (info.agents.includes("lead-engineer")) agentSel.value = "lead-engineer";
 
@@ -209,6 +218,7 @@
     lastLineAt = Date.now();
     const line = e.payload.line;
     if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    if (line.startsWith("WORKER: ")) { const w = line.slice(8).trim(); phase("Working with " + w); out("  -> handed a job to " + w, "sys"); return; }
     if (line.startsWith("PRIVACY: ")) { const pv = line.slice(9).trim(); $("run-privacy").textContent = pv === "public" ? "Public task" : "Private task"; return; }
     if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.startsWith("AUTH: Gemini") ? "Gemini: Pro login" : (line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"); $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
     out(line, e.payload.stream === "err" ? "err" : "");
@@ -256,6 +266,83 @@
     const m = text.match(/"result"\s*:\s*"((?:[^"\\]|\\.)*)"/);
     if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch (_) { /* fall through */ } }
     return text;
+  }
+
+  // ---------- team ----------
+  // One view per lead: what it does, its workers, its drafts, runs and reports. Read-only, plus
+  // "Give a task" (fills the Command tab) and Pause / Resume.
+  const LEAD_TONE = { engineer: "t-indigo", collections: "t-green", communication: "t-blue", "data-ads": "t-amber",
+    developer: "t-slate", growth: "t-violet", marketing: "t-rose", seo: "t-teal" };
+  let team = [], teamPick = null;
+  const shortOf = (a) => a.replace(/^lead-/, "").replace(/^worker-/, "");
+  function toneOf(lead) { return LEAD_TONE[shortOf(lead)] || "t-teal"; }
+  function giveTask(agent) {
+    document.querySelector('.tab[data-view="command"]').click();
+    $("agent").value = agent;
+    $("task").focus();
+    voiceMsg(`Task for ${agent}. Type or speak it, then press Run agent.`);
+  }
+  function showInViewer(title, text) {
+    $("leadviewer").hidden = false;
+    $("leadviewer-name").textContent = title;
+    $("leadviewer-text").textContent = text;
+    $("leadviewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  $("leadviewer-close").addEventListener("click", () => { $("leadviewer").hidden = true; });
+  function badge(text, cls) { return el("span", { class: "badge " + (cls || ""), text }); }
+  function agentBadges(a) {
+    return [badge(a.public ? "Public: free engines allowed" : "Private: Claude only", a.public ? "pub" : "priv"),
+      a.model ? badge(a.model) : null, a.paused ? badge("Paused", "paused") : null];
+  }
+  async function loadTeam() {
+    try { team = await invoke("team_overview", { days: 7 }); } catch (e) { banner(String(e)); return; }
+    if (!teamPick || !team.some((c) => c.lead.name === teamPick)) teamPick = team.length ? team[0].lead.name : null;
+    $("leadlist").replaceChildren(...team.map((c) => el("button", {
+      class: "leadbtn tone " + toneOf(c.lead.name) + (c.lead.name === teamPick ? " solid" : ""),
+      onclick: () => { teamPick = c.lead.name; $("leadviewer").hidden = true; loadTeam(); } },
+      el("span", { text: shortOf(c.lead.name) }),
+      c.pending ? el("span", { class: "pill", text: String(c.pending), title: "drafts waiting for you" }) : null,
+      c.lead.paused ? el("span", { class: "small", text: "paused" }) : null)));
+    renderLead(team.find((c) => c.lead.name === teamPick));
+  }
+  function renderLead(c) {
+    const box = $("leadpanel");
+    if (!c) { box.replaceChildren(el("div", { class: "empty", text: "No lead agents found in .claude\\agents." })); return; }
+    const L = c.lead;
+    const head = el("div", { class: "leadhead " + toneOf(L.name) },
+      el("h2", { text: L.name }), ...agentBadges(L));
+    const actions = el("div", { class: "row" },
+      el("button", { class: "tone solid " + toneOf(L.name), text: "Give " + shortOf(L.name) + " a task", onclick: () => giveTask(L.name) }),
+      el("button", { class: "tone t-blue", text: `Open drafts (${c.pending} waiting)`, onclick: () => {
+        $("draft-agent").value = L.name; $("draft-filter").value = "Pending";
+        document.querySelector('.tab[data-view="drafts"]').click(); } }),
+      el("button", { class: "tone " + (L.paused ? "t-green" : "t-amber"), text: L.paused ? "Resume" : "Pause",
+        title: "Paused leads are skipped in scheduled runs", onclick: async () => {
+          info.paused = await call("set_paused", { agent: L.name, paused: !L.paused }); renderAgents(); loadTeam(); } }));
+    const counts = el("div", { class: "stats" },
+      ...[["Waiting", c.pending, ""], ["Approved", c.approved, "ok"], ["In Zoho", c.in_zoho, ""], ["Rejected", c.rejected, "bad"]]
+        .map(([k, v, cls]) => el("div", {}, el("span", { class: "big " + cls, text: String(v) }), el("span", { class: "muted small", text: k + " (30 days)" }))));
+    const workers = c.workers.length
+      ? c.workers.map((w) => el("div", { class: "worker" },
+          el("div", { class: "row between" },
+            el("div", { class: "row" }, el("strong", { text: w.name }), ...agentBadges(w)),
+            el("button", { class: "tone " + toneOf(L.name), text: "Give a task", onclick: () => giveTask(w.name) })),
+          el("p", { class: "muted small", text: w.description })))
+      : [el("p", { class: "muted small", text: "No workers yet. Add .claude\\agents\\worker-" + shortOf(L.name) + "-<job>.md." })];
+    const runs = c.runs.length
+      ? el("ul", { class: "loglist short" }, ...c.runs.map((r) => el("li", {}, el("button", {
+          text: `${r.date}  ${r.name}`, title: r.agent,
+          onclick: async () => { const t = await call("read_log", { date: r.date, name: r.name }); showInViewer(r.name, prettyAgentLog(t)); } }))))
+      : el("p", { class: "muted small", text: "No runs in the last 7 days." });
+    const reports = c.reports.length
+      ? el("ul", { class: "loglist short" }, ...c.reports.map((f) => el("li", {}, el("button", { text: f,
+          onclick: async () => showInViewer(f, await call("read_report", { name: f })) }))))
+      : el("p", { class: "muted small", text: "No reports yet." });
+    box.replaceChildren(head, el("p", { class: "muted", text: L.description }), actions, counts,
+      el("h2", { class: "gap", text: "Workers" }), ...workers,
+      el("div", { class: "grid2 gap" },
+        el("div", {}, el("h2", { text: "Recent runs (7 days)" }), runs),
+        el("div", {}, el("h2", { text: "Reports" }), reports)));
   }
 
   // ---------- attachments ----------
@@ -479,7 +566,10 @@
     const filter = $("draft-filter").value;
     const all = await call("list_drafts", { days });
     updateCount(all);
-    const list = filter === "all" ? all : all.filter((d) => d.status === filter);
+    const who = $("draft-agent").value;
+    const short = who.replace(/^lead-/, "");
+    const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
+    const list = filter === "all" ? mineOnly : mineOnly.filter((d) => d.status === filter);
     const box = $("drafts");
     if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
     box.replaceChildren(...list.map(renderDraft));
@@ -598,6 +688,7 @@
 
   $("refresh-drafts").addEventListener("click", loadDrafts);
   $("draft-filter").addEventListener("change", loadDrafts);
+  $("draft-agent").addEventListener("change", loadDrafts);
   $("draft-days").addEventListener("change", loadDrafts);
   $("make-zoho").addEventListener("click", async () => {
     if (!confirm("Turn approved emails into Zoho drafts now? Nothing is sent. You still open Zoho, check each one and press Send.")) return;
