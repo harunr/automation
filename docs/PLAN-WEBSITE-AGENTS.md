@@ -212,7 +212,9 @@ C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
 
 Make a long random token on your PC (it is shown only in your own window):
 ```powershell
-[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+$b = New-Object byte[] 48
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b)
 ```
 Put it in both places yourself. On the VPS (you run this, as you do for deploys):
 ```bash
