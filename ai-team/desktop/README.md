@@ -18,6 +18,17 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
   The agent's answer shows in the Output panel when the run ends.
+- **Voice commands:** on the Command tab, press **Speak** (or Ctrl+M) and say the task in Bangla, English or
+  both. Press **Stop** (or Ctrl+M) when you finish; Esc cancels. Whisper turns it into text and puts it in the
+  Task box. **Nothing runs by itself:** you check or edit the text, then press Run agent. The box beside Speak
+  picks the language: Auto, Bangla, English, or **Bangla → English text** (you speak Bangla, the task is
+  written in English, handy for the Gemini and FreeLLMAPI engines). `scripts\transcribe.ps1` does the speech
+  to text: it reads the keys from `config\.env` (the app never sees them), tries **FreeLLMAPI**
+  (`OMNIROUTE_BASE_URL` + `OMNIROUTE_TOKEN`, its `/v1/audio/transcriptions`) first, then **Groq** directly
+  (`GROQ_API_KEY`). Your recording goes to that provider and is deleted from the PC after; `logs\<date>\voice.log`
+  keeps only the engine and the length, never the words. The first time, Windows or the app may ask to allow
+  the microphone: press Allow. If it stays blocked: Windows Settings > Privacy & security > Microphone, turn on
+  **Microphone access** and **Let desktop apps access your microphone**.
 - **Live status:** while a run is going, the Output panel shows what the agent is doing as it happens
   (its messages, the files it reads, the tools it uses), a timer, the phase (Claude working, falling back to
   Gemini, saving drafts, done or failed) and "no output for N s". **Stop** ends the whole run, Claude or

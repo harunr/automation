@@ -5,7 +5,8 @@
 //! - list agent drafts in ai-team\outbox\drafts and mark them Approved / Rejected / Pending in
 //!   ai-team\outbox\approvals.csv (the same file push-drafts.ps1 and zoho-make-drafts.ps1 use),
 //! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
-//! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI).
+//! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI),
+//! - turn a voice recording into task text (scripts\transcribe.ps1 reads the keys, not this app).
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
 //! command for any of that, no free-form shell, and it never reads secret values from config\.env
@@ -71,6 +72,8 @@ struct Info {
     running: Option<u64>,
     engines: Engines,
     gemini_key: bool,
+    /// The mic button works: FreeLLMAPI (OMNIROUTE_BASE_URL) or GROQ_API_KEY is filled in.
+    voice_ready: bool,
 }
 
 /// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
@@ -317,6 +320,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         running,
         engines: read_engines(&t),
         gemini_key,
+        voice_ready: voice_ready(&t),
     }
 }
 
@@ -980,6 +984,12 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
         let ok = env_has_value(&t, key).1;
         checks.push(Check { name: name.into(), ok, note: if ok { ok_note.into() } else { bad_note.into() } });
     }
+    let vr = voice_ready(&t);
+    checks.push(Check {
+        name: "Voice commands".into(),
+        ok: vr,
+        note: if vr { "on (mic button on the Command tab)".into() } else { "off: add GROQ_API_KEY to config\\.env".into() },
+    });
     let gauth = read_engines(&t).gemini_auth;
     checks.push(Check {
         name: "Gemini mode".into(),
@@ -1046,6 +1056,141 @@ fn read_log(app: AppHandle, state: State<AppState>, date: String, name: String) 
     Ok(text)
 }
 
+// ---------- voice ----------
+
+/// Biggest recording the app accepts (Groq's limit is 25 MB; a minute of speech is about 0.5 MB).
+const MAX_VOICE_BYTES: usize = 20 * 1024 * 1024;
+
+fn voice_ready(team: &Path) -> bool {
+    env_has_value(team, "OMNIROUTE_BASE_URL").1 || env_has_value(team, "GROQ_API_KEY").1
+}
+
+/// "audio/webm;codecs=opus" -> ("audio/webm", "webm"). Only the types MediaRecorder makes.
+fn voice_type(mime: &str) -> Option<(&'static str, &'static str)> {
+    match mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "audio/webm" | "video/webm" => Some(("audio/webm", "webm")),
+        "audio/ogg" => Some(("audio/ogg", "ogg")),
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => Some(("audio/mp4", "m4a")),
+        "audio/wav" | "audio/x-wav" | "audio/wave" => Some(("audio/wav", "wav")),
+        _ => None,
+    }
+}
+
+/// Plain base64 decoder (standard alphabet, padding optional, whitespace skipped), so no extra crate.
+fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
+    fn val(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    let mut pad = false;
+    for &c in s.as_bytes() {
+        if c.is_ascii_whitespace() {
+            continue;
+        }
+        if c == b'=' {
+            pad = true;
+            continue;
+        }
+        if pad {
+            return Err("Bad audio data (text after padding).".into());
+        }
+        let v = val(c).ok_or("Bad audio data (not base64).")?;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+struct VoiceText {
+    text: String,
+    engine: String,
+}
+
+/// Turns one recording into text. Runs scripts\transcribe.ps1, which reads the keys from config\.env,
+/// sends the audio to FreeLLMAPI or Groq (Whisper) and writes the text to a temp file.
+/// The text only goes into the task box; nothing runs until you press Run agent.
+#[tauri::command]
+async fn transcribe_voice(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    audio: String,
+    mime: String,
+    language: String,
+) -> Result<VoiceText, String> {
+    let r = root(&app, &state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set. Open Settings and pick it.".into());
+    }
+    if !["auto", "bn", "en", "to-en"].contains(&language.as_str()) {
+        return Err("Unknown voice language.".into());
+    }
+    let (mime, ext) = voice_type(&mime).ok_or("This recording type is not supported.")?;
+    if audio.len() > MAX_VOICE_BYTES / 3 * 4 + 16 {
+        return Err("The recording is too long. Keep it under a few minutes.".into());
+    }
+    let bytes = b64_decode(&audio)?;
+    if bytes.len() < 800 {
+        return Err("The recording is empty. Check the microphone and try again.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join("WebtrickerAI-voice");
+        fs::create_dir_all(&dir).map_err(|e| format!("Could not save the recording: {e}"))?;
+        let stem = format!("voice-{}-{}", std::process::id(), next_id());
+        let audio_path = dir.join(format!("{stem}.{ext}"));
+        let text_path = dir.join(format!("{stem}.txt"));
+        fs::write(&audio_path, &bytes).map_err(|e| format!("Could not save the recording: {e}"))?;
+        let args = vec![
+            "-AudioFile".to_string(),
+            audio_path.to_string_lossy().to_string(),
+            "-OutFile".to_string(),
+            text_path.to_string_lossy().to_string(),
+            "-Language".to_string(),
+            language,
+            "-Mime".to_string(),
+            mime.to_string(),
+        ];
+        let result = powershell(&r, "transcribe", &args).output();
+        let text = fs::read(&text_path).ok();
+        // The recording and its text are not kept.
+        let _ = fs::remove_file(&audio_path);
+        let _ = fs::remove_file(&text_path);
+        let out = result.map_err(|e| format!("Could not start PowerShell: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let msg: Vec<&str> = err.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let msg: String = msg.join(" ").chars().take(500).collect();
+            return Err(if msg.is_empty() { "Speech to text failed. See today's voice.log in Logs.".into() } else { msg });
+        }
+        let engine = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("ENGINE: ").map(|s| s.trim().to_string()))
+            .unwrap_or_else(|| "Whisper".into());
+        let text = text
+            .map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').trim().to_string())
+            .unwrap_or_default();
+        if text.is_empty() {
+            return Err("It heard no words. Speak a little closer to the mic and try again.".into());
+        }
+        Ok(VoiceText { text, engine })
+    })
+    .await
+    .map_err(|e| format!("Speech to text stopped: {e}"))?
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
@@ -1066,7 +1211,8 @@ pub fn run() {
             list_drafts,
             set_draft_status,
             list_logs,
-            read_log
+            read_log,
+            transcribe_voice
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1148,6 +1294,19 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert!(moved[0].path().join("2026-12-21-linkedin.json").exists());
         fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn base64_and_voice_types() {
+        assert_eq!(b64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(b64_decode("aGVsbG8").unwrap(), b"hello");
+        assert_eq!(b64_decode("4KaV4Ka+4KacIA==").unwrap(), "\u{0995}\u{09be}\u{099c} ".as_bytes());
+        assert_eq!(b64_decode("YW Jj\nZA==").unwrap(), b"abcd");
+        assert!(b64_decode("YQ==YQ").is_err());
+        assert!(b64_decode("a$b").is_err());
+        assert_eq!(voice_type("audio/webm;codecs=opus"), Some(("audio/webm", "webm")));
+        assert_eq!(voice_type("audio/mp4"), Some(("audio/mp4", "m4a")));
+        assert_eq!(voice_type("text/html"), None);
     }
 
     #[test]

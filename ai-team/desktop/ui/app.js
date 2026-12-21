@@ -252,6 +252,131 @@
     return text;
   }
 
+  // ---------- voice ----------
+  // Mic button: record, turn speech into text (Whisper via FreeLLMAPI or Groq, see scripts\transcribe.ps1),
+  // put the text in the task box. It never runs the task: you check the text and press Run agent.
+  const VOICE_LANG_KEY = "voiceLang";
+  const MAX_REC_SEC = 180;
+  let rec = null, recStream = null, recChunks = [], recTimer = null, recStart = 0, recCancel = false, voiceBusy = false;
+  $("voice-lang").value = localStorage.getItem(VOICE_LANG_KEY) || "auto";
+  $("voice-lang").addEventListener("change", (e) => localStorage.setItem(VOICE_LANG_KEY, e.target.value));
+
+  function voiceMsg(text, isErr) {
+    const s = $("voice-status");
+    s.textContent = text || "";
+    s.classList.toggle("err", !!isErr);
+  }
+  function micLook(mode) {
+    const b = $("mic");
+    b.classList.toggle("rec", mode === "rec");
+    b.classList.toggle("busy", mode === "busy");
+    b.disabled = mode === "busy";
+    b.setAttribute("aria-pressed", mode === "rec" ? "true" : "false");
+    $("mic-label").textContent = mode === "rec" ? "Stop" : (mode === "busy" ? "Writing…" : "Speak");
+  }
+  function pickMime() {
+    if (!window.MediaRecorder) return "";
+    for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]) {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    }
+    return "";
+  }
+  function micError(e) {
+    const n = e && e.name;
+    if (n === "NotAllowedError" || n === "SecurityError")
+      return "The microphone is blocked. Allow it when the app asks, and in Windows Settings > Privacy & security > Microphone turn on Microphone access and Let desktop apps access your microphone.";
+    if (n === "NotFoundError" || n === "OverconstrainedError") return "No microphone found. Plug one in, or pick it in Windows Settings > System > Sound > Input.";
+    if (n === "NotReadableError") return "Another app is using the microphone. Close it and try again.";
+    return "Could not open the microphone: " + (e && e.message ? e.message : String(e));
+  }
+  function releaseMic() {
+    clearInterval(recTimer); recTimer = null;
+    if (recStream) recStream.getTracks().forEach((t) => t.stop());
+    recStream = null;
+  }
+  async function startRec() {
+    if (voiceBusy || rec) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      voiceMsg("This window can't record sound. Update WebView2 (Windows Update) and try again.", true); return;
+    }
+    if (info && !info.voice_ready) {
+      voiceMsg("Voice is off. Add GROQ_API_KEY (or OMNIROUTE_BASE_URL for FreeLLMAPI) to ai-team\\config\\.env, then press Speak again.", true);
+      try { info = await invoke("get_info"); } catch (_) { /* ignore */ }
+      if (!info || !info.voice_ready) return;
+    }
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) { voiceMsg(micError(e), true); return; }
+    const mime = pickMime();
+    try { rec = new MediaRecorder(recStream, mime ? { mimeType: mime } : undefined); }
+    catch (e) { releaseMic(); voiceMsg("Could not start recording: " + e, true); return; }
+    recChunks = []; recCancel = false;
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) recChunks.push(ev.data); };
+    rec.onstop = onRecStop;
+    rec.start(1000);
+    recStart = Date.now();
+    micLook("rec");
+    const tick = () => {
+      const s = (Date.now() - recStart) / 1000;
+      voiceMsg(`Listening ${fmt(s)}. Press Stop (or Ctrl+M) when you finish, Esc to cancel.`);
+      if (s >= MAX_REC_SEC) stopRec(false);
+    };
+    tick();
+    recTimer = setInterval(tick, 500);
+  }
+  function stopRec(cancel) {
+    if (!rec || rec.state === "inactive") return;
+    recCancel = !!cancel;
+    rec.stop();
+  }
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => { const s = String(r.result); resolve(s.slice(s.indexOf(",") + 1)); };
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+  }
+  function insertTask(text) {
+    const ta = $("task");
+    const cur = ta.value;
+    const at = ta.selectionStart ?? cur.length;
+    const end = ta.selectionEnd ?? cur.length;
+    const before = cur.slice(0, at), after = cur.slice(end);
+    const sep = before && !/\s$/.test(before) ? " " : "";
+    ta.value = before + sep + text + after;
+    const pos = (before + sep + text).length;
+    ta.focus();
+    ta.setSelectionRange(pos, pos);
+  }
+  async function onRecStop() {
+    const type = (rec && rec.mimeType) || "audio/webm";
+    const secs = (Date.now() - recStart) / 1000;
+    releaseMic();
+    rec = null;
+    if (recCancel) { recChunks = []; micLook("idle"); voiceMsg("Cancelled. Nothing was sent."); return; }
+    const blob = new Blob(recChunks, { type });
+    recChunks = [];
+    if (secs < 0.8 || blob.size < 1000) { micLook("idle"); voiceMsg("Too short. Press Speak and talk for at least a second.", true); return; }
+    voiceBusy = true; micLook("busy"); voiceMsg("Turning your words into text…");
+    try {
+      const audio = await blobToBase64(blob);
+      const r = await invoke("transcribe_voice", { audio, mime: type, language: $("voice-lang").value });
+      insertTask(r.text);
+      voiceMsg(`Written by Whisper on ${r.engine}. Check or edit the text, then press Run agent. Nothing runs by itself.`);
+    } catch (e) {
+      voiceMsg(String(e), true);
+    } finally {
+      voiceBusy = false; micLook("idle");
+    }
+  }
+  $("mic").addEventListener("click", () => { if (rec) stopRec(false); else startRec(); });
+  document.addEventListener("keydown", (e) => {
+    if ($("view-command").hidden) return;
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "m" || e.key === "M")) { e.preventDefault(); if (rec) stopRec(false); else startRec(); }
+    else if (e.key === "Escape" && rec) { e.preventDefault(); stopRec(true); }
+  });
+
   // ---------- drafts ----------
   async function loadDrafts() {
     const days = Number($("draft-days").value);
