@@ -206,25 +206,47 @@ $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.Redirec
 $psi.CreateNoWindow = $true; $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.WorkingDirectory = $Root
 foreach ($n in $ClaudeRouteVars) { if ($psi.EnvironmentVariables.ContainsKey($n)) { $psi.EnvironmentVariables.Remove($n) } }
 $psi.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = $teamHome
-Write-Host 'Starting Claude once to list the tools it can see (about 10 to 40 seconds)...'
-$proc = [Diagnostics.Process]::Start($psi)
-$proc.StandardInput.Close()
-$init = $null; $t0 = Get-Date
-$rd = $proc.StandardOutput.ReadLineAsync()
-while (((Get-Date) - $t0).TotalSeconds -lt 120) {
-  if (-not $rd.Wait(500)) { continue }
-  $ln = $rd.Result
-  if ($null -eq $ln) { break }
-  $ev = $null; try { $ev = $ln | ConvertFrom-Json } catch {}
-  if ($ev -and $ev.type -eq 'system' -and $ev.subtype -eq 'init') { $init = $ev; break }
+# claude.ai connectors connect in the background, so at start many show "pending" with no tools yet. Start Claude
+# up to 3 times, 20 seconds apart, while any are pending, and add up the tools seen across the tries.
+function Invoke-Probe {
+  $proc = [Diagnostics.Process]::Start($psi)
+  $proc.StandardInput.Close()
+  $ini = $null; $t0 = Get-Date
   $rd = $proc.StandardOutput.ReadLineAsync()
+  while (((Get-Date) - $t0).TotalSeconds -lt 120) {
+    if (-not $rd.Wait(500)) { continue }
+    $ln = $rd.Result
+    if ($null -eq $ln) { break }
+    $ev = $null; try { $ev = $ln | ConvertFrom-Json } catch {}
+    if ($ev -and $ev.type -eq 'system' -and $ev.subtype -eq 'init') { $ini = $ev; break }
+    $rd = $proc.StandardOutput.ReadLineAsync()
+  }
+  # Stop before the model answers: the list is all we need, and no usage is spent on a reply.
+  try { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null } catch {}
+  try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
+  if (-not $ini) { $script:probeErr = ''; try { $script:probeErr = $proc.StandardError.ReadToEnd() } catch {} }
+  return $ini
 }
-# Stop before the model answers: the list is all we need, and no usage is spent on a reply.
-try { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null } catch {}
-try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
+$init = $null
+$seenTools = New-Object System.Collections.Generic.HashSet[string]
+$serverState = [ordered]@{}   # server name -> best status seen (connected wins)
+for ($try = 1; $try -le 3; $try++) {
+  Write-Host "Starting Claude to list the tools it can see (try $try of 3, about 10 to 40 seconds)..."
+  $one = Invoke-Probe
+  if (-not $one) { break }
+  if (-not $init) { $init = $one }
+  if ("$($one.apiKeySource)" -and "$($one.apiKeySource)" -ne 'none') { $init = $one; break }
+  foreach ($t in @($one.tools)) { if ("$t" -like 'mcp__*') { [void]$seenTools.Add("$t") } }
+  foreach ($sv in @($one.mcp_servers)) {
+    if (-not $serverState.Contains($sv.name) -or $sv.status -eq 'connected') { $serverState[$sv.name] = "$($sv.status)" }
+  }
+  $stillPending = @($serverState.Keys | Where-Object { $serverState[$_] -eq 'pending' })
+  if (-not $stillPending.Count -or $try -eq 3) { break }
+  Write-Host "  $($stillPending.Count) connector(s) still connecting; trying again in 20 seconds."
+  Start-Sleep -Seconds 20
+}
 if (-not $init) {
-  $err = ''; try { $err = $proc.StandardError.ReadToEnd() } catch {}
-  Note "Claude did not start (no init event). $((Get-Short1 $err 300))"
+  Note "Claude did not start (no init event). $((Get-Short1 $script:probeErr 300))"
   Note 'If it says you are not logged in: run ai-team\scripts\claude-login.ps1 once.'
   exit 1
 }
@@ -248,7 +270,7 @@ function Get-Words([string]$s) {
 $blockTools = Get-List $cfg.block_tools
 $blockServers = Get-List $cfg.block_servers
 $allowed = New-Object System.Collections.Generic.List[string]; $blocked = New-Object System.Collections.Generic.List[string]
-$mcpTools = @($init.tools | Where-Object { "$_" -like 'mcp__*' })
+$mcpTools = @($seenTools)
 foreach ($t in $mcpTools) {
   $parts = "$t" -split '__'
   $server = ($parts[1..($parts.Count - 2)] -join '__'); $tool = $parts[-1]
@@ -256,21 +278,33 @@ foreach ($t in $mcpTools) {
   if ($blockTools -contains $t -or $blockServers -contains $server -or -not $cfg.allow_read_tools -or -not $isRead) { $blocked.Add($t) } else { $allowed.Add($t) }
 }
 # Servers still loading at start: keep their earlier allowed tools until the next check sees them.
-$pending = @($init.mcp_servers | Where-Object { $_.status -ne 'connected' })
-$keepOld = @($oldAllow | Where-Object { $_ -like 'mcp__*' -and $mcpTools -notcontains $_ -and $blockTools -notcontains $_ })
+$pending = @($serverState.Keys | Where-Object { $serverState[$_] -ne 'connected' })
+# Keep an earlier-allowed tool only when its server was not connected in any try (so its tools could not be
+# seen now), and only if it still passes the same read-only check and your block lists.
+$connected = @($serverState.Keys | Where-Object { $serverState[$_] -eq 'connected' } | ForEach-Object { $_ -replace '[^A-Za-z0-9_-]', '_' })
+$keepOld = @($oldAllow | Where-Object {
+  $t = "$_"
+  if ($t -notlike 'mcp__*' -or $mcpTools -contains $t -or $blockTools -contains $t) { return $false }
+  $parts = $t -split '__'
+  if ($parts.Count -lt 3) { return $false }
+  $server = ($parts[1..($parts.Count - 2)] -join '__')
+  if ($connected -contains $server -or $blockServers -contains $server -or -not $cfg.allow_read_tools) { return $false }
+  return -not (@(Get-Words $parts[-1]) | Where-Object { $actionWords -contains $_ })
+})
 Write-TeamSettings (@($allowed) + @(Get-List $cfg.allow_tools) + $keepOld)
 
 Note ''
 Note "Model: $($init.model). Login: claude.ai (no API key)."
-Note "MCP servers seen: $(@($init.mcp_servers | ForEach-Object { "$($_.name) ($($_.status))" }) -join ', ')"
-if ($pending.Count) { Note "Not connected at start: $(@($pending | ForEach-Object { $_.name }) -join ', '). Run this again later to include their tools (or connect them on claude.ai)." }
+Note "MCP servers seen: $(@($serverState.Keys | ForEach-Object { "$_ ($($serverState[$_]))" }) -join ', ')"
+if ($pending.Count) { Note "Still not connected after the tries: $($pending -join ', '). Their tools allowed in earlier runs are kept; run this again later to refresh them (or reconnect them on claude.ai)." }
 $sk = if ($init.skills) { @($init.skills) } else { @($init.slash_commands) }
 Note "Skills and commands Claude sees: $($sk -join ', ')"
-Note "Allowed (read-only) MCP tools: $($allowed.Count). Blocked (actions, or blocked by you): $($blocked.Count)."
+Note "Allowed (read-only) MCP tools: $($allowed.Count) seen now + $($keepOld.Count) kept from earlier runs = $(@(@($allowed) + $keepOld | Select-Object -Unique).Count). Blocked (actions, or blocked by you): $($blocked.Count)."
 $out = Join-Path $Team "logs\$Today"
 New-Item -ItemType Directory -Force $out | Out-Null
 $rep = Join-Path $out 'claude-team-setup.md'
-$body = @("# Claude team setup, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '') + $report + @('', '## Allowed MCP tools') + @($allowed | ForEach-Object { "- $_" }) +
+$body = @("# Claude team setup, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", '') + $report + @('', '## Allowed MCP tools (seen this run)') + @($allowed | ForEach-Object { "- $_" }) +
+  @('', '## Allowed MCP tools kept from earlier runs (their connector was not seen this time)') + @($keepOld | ForEach-Object { "- $_" }) +
   @('', '## Blocked MCP tools (dontAsk refuses them)') + @($blocked | ForEach-Object { "- $_" })
 Set-Content -Path $rep -Value $body -Encoding UTF8
 Write-Host "Full list: ai-team\logs\$Today\claude-team-setup.md. To allow a blocked tool, add its exact name to allow_tools in claude-extras.json and run this again."
