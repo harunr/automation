@@ -21,6 +21,14 @@ comments, connects, applies, pays, pushes or deploys. You still send from Zoho y
 - **Opens on Command.** Tabs: Command, Today, Drafts, Logs, Settings. Buttons have one color per kind of
   action: green approve, red stop or reject, blue scripts and links, violet attach, amber anything that touches
   Zoho, rose voice, indigo runs and logins, teal save.
+- **Today's plan (Today tab, top card):** your todo list for the day from two places, read only:
+  Outcomora's Automation 90D tab (today's plan tasks, open earlier ones, jobs waiting on you, schedules due in 24
+  hours, through `GET /api/agent/today` with `AGENT_TOKEN`) and the **Plan_3_6M** tab of your tracker (milestones
+  due in 14 days or overdue, through the tracker Apps Script's read action). Each item shows the lead that owns it
+  (rules in `config\plan-owners.json`, edit them freely); its button opens Command with that lead and the item as the
+  task. `scripts\sync-90d.ps1` does the reading, every morning before the agents (schedule.json) and when you press
+  **Refresh plan**; it saves `state\today-plan.json`. When a lead runs, it also gets its own plan items in its team
+  memory (Claude and private engines only). Nothing is marked done or changed in Outcomora or the tracker.
 - **Team tab:** one view per lead (engineer, collections, communication, data-ads, developer, growth, marketing,
   seo): what it does, Public or Private, its model, its workers, its drafts (waiting, approved, in Zoho, rejected,
   last 30 days), its runs and reports from the last 7 days (click one to read it), **Give a task** (opens Command with

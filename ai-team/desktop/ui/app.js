@@ -632,7 +632,56 @@
   }
 
   // ---------- today ----------
+  // ---------- today's plan (sync-90d.ps1 -> state\today-plan.json) ----------
+  const PLAN_GROUPS = [
+    ["Needs you", (i) => i.source === "90d_job"],
+    ["Overdue", (i) => i.overdue],
+    ["Today in the 90D plan", (i) => i.source === "90d_task" && !i.overdue],
+    ["Scheduled in the next 24 hours", (i) => i.source === "90d_schedule"],
+    ["Coming up (Plan_3_6M, next 14 days)", (i) => i.source === "plan" && !i.overdue],
+  ];
+  const SOURCE_LABEL = { "90d_task": "90D task", "90d_job": "90D job", "90d_schedule": "90D schedule", plan: "Plan_3_6M" };
+  function planTaskText(i) {
+    const what = i.title.length > 400 ? i.title.slice(0, 400) + "…" : i.title;
+    return `From today's plan (${SOURCE_LABEL[i.source] || i.source}, ${i.due}): ${what}. Draft what you can for this, and list anything that needs me.`;
+  }
+  async function loadPlan() {
+    let p = null;
+    try { p = await invoke("today_plan"); } catch (e) { $("plan-status").textContent = String(e); return; }
+    if (!p) {
+      $("plan-day").textContent = "";
+      $("plan-synced").textContent = "";
+      $("plan-status").textContent = "Not synced yet. Press Refresh plan (it also runs every morning before the agents).";
+      $("plan-list").replaceChildren();
+      return;
+    }
+    $("plan-day").textContent = p.day_number ? `· Day ${p.day_number}/90` : "";
+    $("plan-synced").textContent = (p.date !== info.today ? "Old: " : "Synced ") + p.synced_at;
+    const st = p.status || {};
+    $("plan-status").replaceChildren(
+      el("span", { class: /^ok/.test(st.outcomora || "") ? "okc" : "warnc", text: "Outcomora 90D: " + (st.outcomora || "?") }),
+      el("span", { text: "  ·  " }),
+      el("span", { class: /^ok/.test(st.plan || "") ? "okc" : "warnc", text: "Plan_3_6M: " + (st.plan || "?") }));
+    const items = p.items || [];
+    const used = new Set();
+    const groups = [];
+    for (const [name, test] of PLAN_GROUPS) {
+      const list = items.filter((i, k) => !used.has(k) && test(i) && used.add(k));
+      if (!list.length) continue;
+      groups.push(el("h3", { class: "plan-group", text: `${name} (${list.length})` }),
+        ...list.map((i) => el("div", { class: "plan-item" + (i.overdue ? " late" : "") },
+          el("button", { class: "tone " + toneOf(i.owner) + " plan-owner", text: shortOf(i.owner), title: "Give this to " + i.owner,
+            onclick: () => { giveTask(i.owner); $("task").value = planTaskText(i); } }),
+          el("div", { class: "plan-text" },
+            el("div", { text: i.title }),
+            el("div", { class: "muted small", text: [SOURCE_LABEL[i.source] || i.source, i.due, i.detail].filter(Boolean).join(" · ") })))));
+    }
+    $("plan-list").replaceChildren(...(groups.length ? groups : [el("div", { class: "empty", text: "Nothing in today's plan." })]));
+  }
+  $("plan-refresh").addEventListener("click", () => runScript("sync-90d", "refresh today's plan (reads only)").catch(() => {}));
+
   async function loadToday() {
+    loadPlan();
     let o;
     try { o = await invoke("overview"); } catch (e) { banner(String(e)); return; }
     $("st-pending").textContent = String(o.pending);
