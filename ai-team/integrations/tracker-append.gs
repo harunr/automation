@@ -1,5 +1,5 @@
 /**
- * Webtricker AI team -> Google Sheets tracker (append only).
+ * Webtricker AI team <-> Google Sheets tracker (append only, plus one read).
  *
  * Setup (once, in the tracker sheet itself):
  * 1. Open the tracker sheet > Extensions > Apps Script. Paste this whole file, Save.
@@ -8,10 +8,16 @@
  * 3. Deploy > New deployment > type Web app. Execute as: Me. Who has access: Anyone. Deploy, allow access.
  *    Copy the Web app URL into ai-team\config\.env as TRACKER_WEBHOOK_URL.
  *
+ * Optional: Script properties > TRACKER_SHEET_ID = the tracker's id (from its URL) if this script is not
+ * bound to the tracker sheet (a standalone project in Drive). Without it the script uses its own sheet.
+ *
  * What it does: adds new rows at the bottom of three tabs it creates if they are missing:
  * "AI Outreach Log", "AI Decisions", "AI Daily KPIs". It never edits, moves or deletes an existing row,
  * and it never touches your other tabs.
+ * Read (action "read"): returns the rows of the tabs in READ_TABS only (Plan_3_6M), for the desktop app's
+ * Today list. It changes nothing. Same secret as the append.
  */
+var READ_TABS = ['Plan_3_6M'];
 var TABS = {
   'AI Outreach Log': ['Date', 'Name', 'Email', 'Step', 'Status', 'Logged at'],
   'AI Decisions': ['Date', 'Decision', 'Why', 'Logged at'],
@@ -26,11 +32,12 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     var secret = PropertiesService.getScriptProperties().getProperty('TRACKER_SECRET');
     if (!secret || body.secret !== secret) return out_({ ok: false, error: 'bad secret' });
+    if (body.action === 'read') return read_(body.tab);
     var header = TABS[body.tab];
     if (!header) return out_({ ok: false, error: 'unknown tab' });
     var rows = (body.rows || []).slice(0, 500);
     if (!rows.length) return out_({ ok: true, added: 0 });
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ss = book_();
     var sh = ss.getSheetByName(body.tab);
     if (!sh) {
       sh = ss.insertSheet(body.tab);
@@ -51,6 +58,21 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function book_() {
+  var id = PropertiesService.getScriptProperties().getProperty('TRACKER_SHEET_ID');
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+
+// Rows of one allowed tab as text (first 300 rows, 12 columns). Read-only.
+function read_(tab) {
+  if (READ_TABS.indexOf(tab) < 0) return out_({ ok: false, error: 'tab not readable' });
+  var sh = book_().getSheetByName(tab);
+  if (!sh) return out_({ ok: false, error: 'tab not found: ' + tab });
+  var rows = Math.min(sh.getLastRow(), 300), cols = Math.min(sh.getLastColumn(), 12);
+  if (rows < 1 || cols < 1) return out_({ ok: true, tab: tab, rows: [] });
+  return out_({ ok: true, tab: tab, rows: sh.getRange(1, 1, rows, cols).getDisplayValues() });
 }
 
 // Text only: a value that starts with = + - @ is stored as text, not run as a formula.

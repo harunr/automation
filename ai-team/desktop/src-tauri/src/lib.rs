@@ -35,6 +35,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),
     ("push-metrics", "Push today's KPIs to Outcomora"),
     ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
+    ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
 const PLANS: &[&str] = &["morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday"];
@@ -1245,6 +1246,15 @@ fn team_overview(app: AppHandle, state: State<AppState>, days: Option<u32>) -> R
     Ok(out)
 }
 
+/// Today's plan as sync-90d.ps1 saved it (ai-team\state\today-plan.json), or null before the first sync.
+#[tauri::command]
+fn today_plan(app: AppHandle, state: State<AppState>) -> Result<serde_json::Value, String> {
+    let path = team(&app, &state).join("state").join("today-plan.json");
+    let Ok(bytes) = fs::read(&path) else { return Ok(serde_json::Value::Null) };
+    let text = String::from_utf8_lossy(&bytes);
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("today-plan.json is not valid: {e}"))
+}
+
 /// One report from ai-team\outbox\reports (read-only).
 #[tauri::command]
 fn read_report(app: AppHandle, state: State<AppState>, name: String) -> Result<String, String> {
@@ -1559,7 +1569,8 @@ pub fn run() {
             transcribe_voice,
             save_attachment,
             team_overview,
-            read_report
+            read_report,
+            today_plan
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");

@@ -28,6 +28,17 @@
   <main>
     <!-- Today -->
     <section class="view" id="view-today" hidden>
+      <div class="card" id="plan-card">
+        <div class="row between">
+          <h2>Today's plan <span class="muted small" id="plan-day"></span></h2>
+          <div class="row">
+            <span class="muted small" id="plan-synced"></span>
+            <button id="plan-refresh" class="tone t-indigo" type="button" data-runs="1" title="Runs sync-90d: reads Outcomora 90D and Plan_3_6M. Changes nothing there.">Refresh plan</button>
+          </div>
+        </div>
+        <div class="small" id="plan-status"></div>
+        <div id="plan-list"></div>
+      </div>
       <div class="grid2">
         <div class="card">
           <h2>Waiting for you</h2>

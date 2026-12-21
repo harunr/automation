@@ -1,0 +1,12 @@
+{
+  "_note": "Which lead owns an item in today's plan (sync-90d.ps1). First rule whose word appears in the item's title, category or platform wins; no match = lead-engineer. Edit freely.",
+  "rules": [
+    { "lead": "lead-growth", "words": ["job", "upwork", "apply", "application", "bid", "proposal", "retainer", "pricing", "offer", "gate review", "phase 2", "lead studio", "product"] },
+    { "lead": "lead-collections", "words": ["cold email", "email", "follow-up", "follow up", "outreach", "invoice", "sequence", "prospect", "whatsapp", "phone"] },
+    { "lead": "lead-communication", "words": ["inbox", "reply", "chat", "message", "client call"] },
+    { "lead": "lead-marketing", "words": ["linkedin", "facebook", "post", "content", "case study", "video", "blog idea"] },
+    { "lead": "lead-seo", "words": ["seo", "citation", "backlink", "schema", "directory", "clutch", "goodfirms", "aeo", "geo", "ranking"] },
+    { "lead": "lead-data-ads", "words": ["kpi", "metric", "scorecard", "ads", "analytics", "report numbers"] },
+    { "lead": "lead-developer", "words": ["code", "bug", "deploy", "repo", "pr ", "release", "build", "website fix", "site fix"] }
+  ]
+}

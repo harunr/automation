@@ -95,6 +95,12 @@ input.full { width: 100%; }
 .dot.warn { background: var(--warn); }
 @keyframes pulse { 50% { opacity: .3; } }
 input.num { width: 80px; }
+.plan-group { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
+.plan-item { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.plan-item.late .plan-text > div:first-child { color: var(--warn); }
+.plan-owner { min-width: 110px; font-size: 12px; padding: 4px 8px; text-transform: capitalize; }
+.plan-text { flex: 1; }
+.okc { color: var(--ok); } .warnc { color: var(--warn); }
 .grid-team { display: grid; grid-template-columns: 220px 1fr; gap: 14px; }
 @media (max-width: 1000px) { .grid-team { grid-template-columns: 1fr; } }
 .leadlist { display: flex; flex-direction: column; gap: 6px; }

@@ -35,6 +35,26 @@ Say "PRIVACY: $privacy"
 
 # Shared team memory: recent DONE lines, drafts and NOTEs that fit this agent and task (all engines get it).
 $memory = Get-TeamMemoryDigest $Agent $Task
+# Today's plan items this lead owns (state\today-plan.json from sync-90d.ps1; lead-engineer sees all). Every line
+# starts with "- " and never has the agent name between spaces, so free engines (public work) don't get them.
+$planFile = Join-Path $Team 'state\today-plan.json'
+if ($Agent -like 'lead-*' -and (Test-Path $planFile)) {
+  try {
+    $plan = Get-Content $planFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ("$($plan.date)" -eq $Today) {
+      $mine = @(@($plan.items) | Where-Object { $_ -and ($_.owner -eq $Agent -or $Agent -eq 'lead-engineer') } | Select-Object -First 15)
+      if ($mine.Count) {
+        $pl = @('- PLAN: items from Mosharaf''s 90D plan and Plan_3_6M for today. Draft what fits your job; list what needs him. Never mark them done.')
+        foreach ($it in $mine) {
+          $late = ''; if ($it.overdue) { $late = ' (overdue)' }
+          $pl += "- PLAN [$($it.owner)] $($it.due)$($late): $(Get-Short1 "$($it.title)" 200)"
+        }
+        $memory = (@($memory, ($pl -join "`n")) | Where-Object { $_ }) -join "`n"
+        Say "PLAN: $($mine.Count) item(s) from today's plan"
+      }
+    }
+  } catch { Say "  could not read today-plan.json: $($_.Exception.Message)" }
+}
 if ($memory) { Say "MEMORY: $(@($memory -split "`n").Count - 1) note line(s) from team-notes.md" }
 # Version for engines that may not get private data (free keys, FreeLLMAPI): no email addresses, and only this
 # agent's own lines plus NOTEs.
