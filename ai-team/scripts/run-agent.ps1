@@ -33,6 +33,19 @@ function Get-TaskPrivacy {
 $privacy = Get-TaskPrivacy
 Say "PRIVACY: $privacy"
 
+# Shared team memory: recent DONE lines, drafts and NOTEs that fit this agent and task (all engines get it).
+$memory = Get-TeamMemoryDigest $Agent $Task
+if ($memory) { Say "MEMORY: $(@($memory -split "`n").Count - 1) note line(s) from team-notes.md" }
+# Version for engines that may not get private data (free keys, FreeLLMAPI): no email addresses, and only this
+# agent's own lines plus NOTEs.
+function Get-MemoryBlock([bool]$Private) {
+  if (-not $memory) { return '' }
+  if ($Private) { return "===== $memory" }
+  $lines = @(@($memory -split "`n") | Where-Object { $_ -notmatch '@' -and ($_ -notmatch '^- ' -or $_ -match " $Agent " -or $_ -match ' NOTE: ') })
+  if (@($lines | Where-Object { $_ -match '^- ' }).Count -eq 0) { return '' }
+  return "===== " + ($lines -join "`n")
+}
+
 # Which engines to try, in order.
 # Private (main, secure) work: only Claude (claude.ai login) and Gemini; never OmniRoute.
 # Public work (light research, posts, SEO): OmniRoute first to save Claude quota, then Claude, then Gemini.
@@ -177,8 +190,8 @@ function Invoke-Claude {
   $cli = Resolve-Cli 'claude' @('node_modules\@anthropic-ai\claude-code\bin\claude.exe', 'node_modules\@anthropic-ai\claude-code\cli.js')
   if (-not $cli) { return @{ ok = $false; why = 'claude is not installed' } }
   # Fail closed: only Anthropic with the claude.ai login. A gateway or custom URL means no Claude run.
-  $route = @(Get-RepoClaudeRouteSettings)
-  if ($route.Count -gt 0) { return @{ ok = $false; why = "repo Claude settings point to another route ($($route -join ', ')); not running Claude" } }
+  $route = @(Get-RepoClaudeRouteSettings) + @(Get-TeamClaudeRouteSettings)
+  if ($route.Count -gt 0) { return @{ ok = $false; why = "Claude settings point to another route ($($route -join ', ')); not running Claude" } }
   $teamHome = Get-TeamClaudeHome
   Say 'PHASE: claude running'
   $file = Join-Path $logDir "$Agent-$(Get-Date -Format HHmm).json"
@@ -187,7 +200,7 @@ function Invoke-Claude {
     param($line, $stream)
     if ($stream -eq 'err') {
       Say "  $line"
-      if ($line -match "(?i)unknown option.*include-partial-messages") { return 'old-claude' }
+      if ($line -match "(?i)unknown option\W+(--[a-z0-9-]+)") { return "unknown-option $($Matches[1])" }
       if ($line -match '(?i)run /login|not logged in|invalid api key|please log ?in|authentication') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
       if ($line -match '(?i)usage limit|limit reached|rate.?limit|quota|overloaded|credit balance') { return 'Claude usage limit or rate limit' }
       return $null
@@ -217,17 +230,35 @@ function Invoke-Claude {
     return $null
   }
   $claudeArgs = @('-p', $prompt, '--agent', $Agent, '--settings', (Join-Path $Team 'config\agent-settings.json'),
-    '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--include-partial-messages')
-  $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
-  if ($r.stop -eq 'old-claude') {
-    # Older Claude Code without live progress events: run again without that flag.
-    $claudeArgs = @($claudeArgs | Where-Object { $_ -ne '--include-partial-messages' })
+    '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    # Same system prompt on every run, so the prompt cache is reused and repeat runs cost fewer tokens.
+    '--exclude-dynamic-system-prompt-sections')
+  # What claude-team-setup.ps1 shared: your MCP servers and plugins. Skills, CLAUDE.md and claude.ai connectors
+  # load from the team Claude folder by themselves. Only read-only MCP tools are allowed (dontAsk refuses the rest).
+  $extras = Get-TeamClaudeExtras
+  if ($extras.mcp) { $claudeArgs += @('--mcp-config', $extras.mcp) }
+  foreach ($pd in $extras.plugins) { $claudeArgs += @('--plugin-dir', $pd) }
+  if ($memory) {
+    $memFile = Join-Path $logDir "$Agent-memory.md"
+    [IO.File]::WriteAllText($memFile, $memory, (New-Object System.Text.UTF8Encoding $false))
+    $claudeArgs += @('--append-system-prompt-file', $memFile)
+  }
+  # Valued flags: an older Claude Code that does not know one is run again without it (and its value).
+  $valued = @('--mcp-config', '--plugin-dir', '--append-system-prompt-file')
+  for ($try = 0; $try -lt 4; $try++) {
     $r = Invoke-Streamed $cli $claudeArgs $null $on $cfg.idle_seconds ($cfg.max_minutes * 60) $file @{ CLAUDE_CONFIG_DIR = $teamHome } $ClaudeRouteVars
+    if ("$($r.stop)" -notmatch '^unknown-option (--\S+)') { break }
+    $flag = $Matches[1]; Say "  this Claude Code has no $flag; running again without it"
+    $na = @(); for ($i = 0; $i -lt $claudeArgs.Count; $i++) {
+      if ($claudeArgs[$i] -eq $flag) { if ($valued -contains $flag) { $i++ }; continue }
+      $na += $claudeArgs[$i]
+    }
+    $claudeArgs = $na
   }
   if ($r.stop) { return @{ ok = $false; why = $r.stop; log = $file } }
   if ($r.code -ne 0 -or $acc.isError -or $null -eq $acc.result) { return @{ ok = $false; why = "exit $($r.code)"; log = $file } }
   Say ('Claude answer: ' + (Get-Short $acc.result 1500))
-  return @{ ok = $true; log = $file }
+  return @{ ok = $true; log = $file; text = "$($acc.result)" }
 }
 
 function Get-AgentInstructions {
@@ -238,14 +269,25 @@ function Get-AgentInstructions {
 
 # Gemini CLI does not read files that git ignores, so the private files (memory, suppression list, recent
 # inbox, leads) go into the prompt. config\.env and other secrets are never included.
+# Only the files this agent needs (config\agent-context.json), so the prompt stays small. decisions.md and the
+# team notes go in their own sections, not twice. nda-deny-list.md and suppression.csv always go with private work.
 function Get-PrivateContext {
   $parts = New-Object System.Collections.Generic.List[string]
-  $budget = 400000
+  $ctx = Get-AgentContextConfig
+  $budget = $ctx.budget_chars
+  $pick = $null; if ($ctx.agents) { $pick = $ctx.agents.$Agent }
+  $memNames = if ($pick -and $null -ne $pick.memory) { @($pick.memory) } else { @('*') }
+  $inboxDirs = if ($pick -and $null -ne $pick.inbox) { @($pick.inbox) } else { @('*') }
   $files = @()
-  $files += Get-ChildItem (Join-Path $Team 'state\memory') -Filter *.md -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.example.md' }
+  $mem = @(Get-ChildItem (Join-Path $Team 'state\memory') -Filter *.md -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notlike '*.example.md' -and $_.Name -notin 'decisions.md', 'team-notes.md', 'team-notes-archive.md' })
+  $files += @($mem | Where-Object { $_.Name -eq 'nda-deny-list.md' })
+  $files += @($mem | Where-Object { $n = $_.Name; $_.Name -ne 'nda-deny-list.md' -and @($memNames | Where-Object { $n -like $_ }).Count })
   $files += Get-ChildItem (Join-Path $Team 'state') -Filter suppression.csv -File -ErrorAction SilentlyContinue
   $files += Get-ChildItem (Join-Path $Team 'inbox') -Recurse -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -ne '.keep' -and $_.LastWriteTime -gt (Get-Date).AddDays(-3) } | Sort-Object LastWriteTime -Descending
+    Where-Object { $_.Name -ne '.keep' -and $_.LastWriteTime -gt (Get-Date).AddDays(-$ctx.inbox_days) } |
+    Where-Object { $sub = ($_.FullName.Substring((Join-Path $Team 'inbox').Length).TrimStart('\', '/') -split '[\\/]')[0]; $inboxDirs -contains '*' -or $inboxDirs -contains $sub } |
+    Sort-Object LastWriteTime -Descending
   foreach ($f in $files) {
     if ($f.Name -like '*.env*' -or $f.Extension -in '.pem', '.key') { continue }
     $body = Get-Content $f.FullName -Raw -Encoding UTF8
@@ -319,6 +361,8 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 ===== MOSHARAF'S DECISIONS (ai-team\state\memory\decisions.md; newer ones win) =====
 $(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 
+$(Get-MemoryBlock ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true'))
+
 ===== PRIVATE FILES (from this PC) =====
 $private
 "@
@@ -367,7 +411,7 @@ $private
   New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
   Add-Content -Path $report -Value "# $Agent on Gemini, $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
   Say "Gemini saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini.md"
-  return @{ ok = $true; log = $file }
+  return @{ ok = $true; log = $file; text = $response }
 }
 
 # Gemini through Antigravity CLI (agy) with your Google AI Pro login. Google: consumer prompts are used for
@@ -404,6 +448,8 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 ===== MOSHARAF'S DECISIONS =====
 $(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 
+$(Get-MemoryBlock ($env:AGY_SEND_PRIVATE_FILES -eq 'true'))
+
 ===== FILES =====
 $private
 "@
@@ -438,7 +484,7 @@ $private
   New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
   Add-Content -Path $report -Value "# $Agent on Gemini Pro (Antigravity), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$response`n" -Encoding UTF8
   Say "Gemini Pro saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-gemini-pro.md"
-  return @{ ok = $true; log = $file }
+  return @{ ok = $true; log = $file; text = $response }
 }
 
 # OmniRoute: your free-LLM router (outside free APIs, data leaves the PC). Public work only, public files only,
@@ -468,6 +514,8 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 
 ===== PUBLIC FILES =====
 $($public -join "`n`n")
+
+$(Get-MemoryBlock $false)
 "@
   $base = $env:OMNIROUTE_BASE_URL.TrimEnd('/')
   $model = if ($env:OMNIROUTE_MODEL) { $env:OMNIROUTE_MODEL } else { 'auto' }
@@ -497,7 +545,7 @@ $($public -join "`n`n")
   New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
   Add-Content -Path $report -Value "# $Agent on OmniRoute ($used), $(Get-Date -Format HH:mm)`n`nTask: $Task`n`n$text`n" -Encoding UTF8
   Say "OmniRoute saved $n draft(s). Report: ai-team\outbox\reports\$Today-$Agent-omniroute.md"
-  return @{ ok = $true; log = $file }
+  return @{ ok = $true; log = $file; text = $text }
 }
 
 # Agents must never overwrite a draft. Keep a copy of every existing draft; after the run, a changed draft
@@ -538,6 +586,15 @@ foreach ($e in $order) {
 
 Restore-OverwrittenDrafts $snapshot
 Move-StrayDrafts
+
+if ($result) {
+  # Shared memory for later runs (every engine): what was done and which drafts were made.
+  try {
+    $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
+      Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
+    Add-TeamNotes $Agent $used "$($result.text)" $newDrafts
+  } catch { Write-Log 'runner' "team-notes.md not updated: $_" }
+}
 
 if (-not $result) {
   $msg = "$Agent failed on every engine: $($tried -join '; ')"

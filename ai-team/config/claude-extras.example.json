@@ -1,0 +1,12 @@
+{
+  "_help": "Copy to claude-extras.json (git-ignored), edit, then run ai-team\\scripts\\claude-team-setup.ps1 (or Scripts > claude-team-setup in the app). It shares parts of YOUR Claude Code setup with AI team Claude runs. It never reads or copies your ~\\.claude\\settings.json, so the gateway env block there never reaches the team.",
+  "user_claude_md": true,
+  "skills": "all",
+  "plugins": [],
+  "mcp_servers": [],
+  "connectors": true,
+  "allow_read_tools": true,
+  "allow_tools": [],
+  "block_tools": [],
+  "block_servers": []
+}

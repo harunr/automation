@@ -4,6 +4,7 @@
       "Read",
       "Glob",
       "Grep",
+      "Skill",
       "Edit(./ai-team/outbox/**)",
       "Edit(./ai-team/logs/**)",
       "Edit(./ai-team/state/memory/**)",

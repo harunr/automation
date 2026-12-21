@@ -1,7 +1,8 @@
 ---
 name: lead-developer
 description: Lead developer for Webtricker, MarkupMarvel and Outcomora repos. Writes task specs, fixes code on branches and prepares draft PRs.
-tools: Read, Glob, Grep, Edit, Write, Bash
+# Same limits as before, but MCP tools (read-only ones you allow) and skills now come through.
+disallowedTools: PowerShell, WebFetch, WebSearch, NotebookEdit, Agent
 model: sonnet
 maxTurns: 60
 ---

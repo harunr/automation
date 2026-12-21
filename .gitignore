@@ -30,6 +30,7 @@ Thumbs.db
 # AI team: private data and secrets stay on the PC
 ai-team/config/.env
 ai-team/config/engines.json
+ai-team/config/claude-extras.json
 ai-team/inbox/**
 ai-team/outbox/**
 ai-team/logs/**
