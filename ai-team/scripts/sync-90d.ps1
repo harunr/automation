@@ -8,7 +8,8 @@
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Say([string]$Text) { [Console]::Out.WriteLine($Text) }
-$today = [datetime]::ParseExact($Today, 'yyyy-MM-dd', $null)
+# Not $today: PowerShell names ignore case, so that would overwrite lib.ps1's $Today string (used in log paths).
+$todayDate = [datetime]::ParseExact($Today, 'yyyy-MM-dd', $null)
 $items = New-Object System.Collections.Generic.List[object]
 $status = [ordered]@{ outcomora = 'off'; plan = 'off' }
 $dayNumber = $null
@@ -90,8 +91,8 @@ if ($env:TRACKER_WEBHOOK_URL -and $env:TRACKER_WEBHOOK_SECRET) {
         $doneText = if ($ci.done -ge 0 -and $ci.done -lt $row.Count) { "$($row[$ci.done])".Trim() } else { '' }
         $done = $doneText -match '^(done|yes|complete|completed|closed)\b'
         if ($done) { continue }
-        $over = $d[1] -lt $today
-        if (-not $over -and $d[0] -gt $today.AddDays(14)) { continue }
+        $over = $d[1] -lt $todayDate
+        if (-not $over -and $d[0] -gt $todayDate.AddDays(14)) { continue }
         $src = if ($ci.src -ge 0 -and $ci.src -lt $row.Count) { "$($row[$ci.src])" } else { '' }
         $detail = (@($src, $doneText) | Where-Object { $_ }) -join ' - '
         Add-Item 'plan' "plan-$i" $title $detail "$($row[$ci.date])" $over (Get-Owner $title '') ''
