@@ -1,13 +1,19 @@
-# Build plan: AI team agents that work on websites (webtricker.com first)
+# Build plan: AI team agents that work on any target (sites, projects, research)
+
+webtricker.com is the first target built end to end. The core is generic.
 
 Status: plan only, nothing built. Written 22 Dec 2026 from the code on main
 (harunr/automation 3270071, Webtricker/webtricker-v2 55b93b7). Start building only on Mosharaf's yes.
 
 ## 0. Goal and fixed rules
 
-Goal: from the Webtricker AI Team app (Command box or schedule), the agents write new blog posts and refresh
-older posts on webtricker.com themselves. Mosharaf only checks and publishes. Work keeps going when one engine
-or account runs out (fallback). Later the same pattern is used for MarkupMarvel and client sites.
+Goal: one central command. From the Webtricker AI Team app (Command box or schedule) Mosharaf gives any lead a
+job on any **target**: one of his own sites, a client site, a project (repo), or a research topic. Each lead
+works on its own like a team member with its role (marketing writes, SEO audits and refreshes, developer specs
+and fixes, growth researches and proposes). Agents prepare everything up to the last step; Mosharaf checks and
+publishes or sends. Work keeps going when one engine or account runs out (fallback). webtricker.com is the first
+target built end to end; adding the next site is a form in the app, not new code, as long as its type has an
+adapter.
 
 Rules that do not change:
 - Agents draft only. Nothing publishes, deletes, deploys or pushes to main. Mosharaf publishes in the admin and
@@ -46,7 +52,79 @@ AI team app (harunr/automation):
 - Key point for this plan: the write to the website is done by a PowerShell script after his approval, not by a
   model. So every engine can produce website drafts, and fallback keeps working.
 
-## 2. Part A: webtricker-v2 agent draft API (PR 1, repo Webtricker/webtricker-v2)
+## 1b. The core: targets (sites, projects, research)
+
+A **target** is anything the team works on. Stored in `ai-team\config\targets.json` (committed, no secrets),
+edited from a new **Targets** tab in the app (Add / Edit / Pause). Keys and passwords never go in this file:
+the target names an env variable, and the value lives only in `ai-team\config\.env`.
+
+```json
+{
+  "webtricker": {
+    "name": "webtricker.com",
+    "type": "site",
+    "adapter": "agent-api",
+    "site_url": "https://webtricker.com",
+    "api_url": "https://webtricker.com/api/agent/blogs",
+    "key_env": "WEBTRICKER_AGENT_TOKEN",
+    "repo": "Webtricker/webtricker-v2",
+    "privacy": "public",
+    "owner": "own",
+    "rules_file": "ai-team/state/targets/webtricker/rules.md",
+    "leads": { "new_post": "lead-marketing", "refresh": "lead-seo", "audit": "lead-seo", "fix": "lead-developer" },
+    "schedule": [ { "job": "new_post", "days": "TUE,THU", "at": "10:00" }, { "job": "refresh", "days": "WED", "at": "10:00" } ]
+  },
+  "client-example": {
+    "name": "Client WordPress site",
+    "type": "site",
+    "adapter": "wordpress",
+    "site_url": "https://example-client.com",
+    "user_env": "CLIENTX_WP_USER",
+    "key_env": "CLIENTX_WP_APP_PASSWORD",
+    "privacy": "private",
+    "owner": "client"
+  },
+  "outcomora-research": {
+    "name": "Outcomora market research",
+    "type": "research",
+    "adapter": "none",
+    "privacy": "public",
+    "topics": ["executive OKR tools pricing", "AI agent dashboards"]
+  }
+}
+```
+
+Types and adapters (what the push step can do after his approval; every adapter creates drafts only):
+
+| Type / adapter | What agents can prepare | How it lands | He does |
+|---|---|---|---|
+| site / `agent-api` (custom Next.js, e.g. webtricker.com) | new posts, revisions of old posts | unpublished draft / pending revision via the site's agent API (Part A) | Publish in admin |
+| site / `wordpress` | posts, page text, SEO fields | REST API `status=draft` with a Contributor user + Application Password (Contributors cannot publish) | Publish in WP |
+| site / `shopify` | blog articles, product copy | Admin API with least-privilege scopes, article `published=false`, product copy as a draft note | Publish in Shopify |
+| site / `webflow` | CMS items | CMS API `isDraft: true` | Publish in Webflow |
+| project / `pr` (any repo: MDX, Laravel, theme code) | spec, code fix, content files | v1: task spec + patch file in outbox; v2: script opens a branch and draft PR | Review, merge, deploy |
+| site / `read-only` (any URL, any site without access) | audit, content plan, copy to paste | report + drafts in the app only | Paste or forward |
+| research / `none` | research report with sources | `outbox\reports\<date>-<target>-research.md` | Read |
+
+Any website works on day one as `read-only` (audit, plan, ready-to-paste drafts). Write access comes from
+picking an adapter and putting the key in `.env`.
+
+How the leads use targets:
+- Command tab gets a **Target** box next to Agent (default: none). The task sent to the lead names the target,
+  and `run-agent.ps1` adds the target's rules file, its recent notes and (for sites) its content snapshot.
+  Text-only engines get the same, inside the prompt.
+- Every draft JSON gets `"target": "<id>"`. Drafts tab and Team tab filter by target.
+- Per-target memory: `ai-team\state\targets\<id>\` (git-ignored): `rules.md` (from a committed
+  `rules.example.md`), `notes.md` (same NOTE: lines as team-notes, per target), `snapshot\` (content list).
+- Research mode: lead-growth or lead-seo with a research target writes a report where every claim has a source
+  URL and a date read; no drafts. Research targets are public unless marked private.
+- Privacy: `owner: client` or `privacy: private` makes every job on that target private (Claude login and paid
+  Gemini only, never FreeLLMAPI or a free key). Client targets get their own NDA list in `rules.md`.
+- Independence: each lead keeps working on its own targets on schedule; lead-engineer reviews all drafts before
+  he sees them, as today. Scheduled jobs come from each target's `schedule` list, so `register-tasks.ps1` makes
+  one Windows task per target job (folder `WebtrickerAI\Targets`).
+
+## 2. Part A: webtricker-v2 agent draft API (first `agent-api` target) (PR 1, repo Webtricker/webtricker-v2)
 
 Branch: `claude/agent-draft-api` from origin/main. Draft PR, his review, his merge, his deploy.
 
@@ -94,7 +172,8 @@ A5. Checks
 
 Branch: `claude/website-drafts`.
 
-B1. Project config `ai-team\config\projects.json` (new, committed, no secrets)
+B1. Targets config `ai-team\config\targets.json` (from section 1b) and the **Targets** tab (add, edit, pause,
+"Test access" button that calls the adapter's read endpoint). First entry shown below in its short form.
 ```json
 {
   "webtricker": {
@@ -103,13 +182,13 @@ B1. Project config `ai-team\config\projects.json` (new, committed, no secrets)
     "agent_api": "https://webtricker.com/api/agent/blogs",
     "token_env": "WEBTRICKER_AGENT_TOKEN",
     "repo": "Webtricker/webtricker-v2",
-    "rules_file": "ai-team/state/memory/site-webtricker.md",
+    "rules_file": "ai-team/state/targets/webtricker/rules.md",
     "owners": { "new_post": "lead-marketing", "refresh": "lead-seo", "audit": "lead-seo" },
     "public": true
   }
 }
 ```
-`site-webtricker.md` (private, git-ignored, from a committed `.example`): tone, banned names (NDA), no
+`state\targets\webtricker\rules.md` (private, git-ignored, from a committed `rules.example.md`): tone, banned names (NDA), no
 AggregateRating/Review schema, no invented numbers, internal-link targets, CTA, categories and tag ids.
 
 B2. Draft kinds (`ai-team\RULES.md`)
@@ -119,21 +198,21 @@ B2. Draft kinds (`ai-team\RULES.md`)
 - Validator in `run-agent.ps1` save step: lengths, required fields, no `<script>`, NDA deny-list check, no
   `AggregateRating`/`"@type":"Review"`. A failing draft gets `risk_flags: ["invalid"]` and cannot be approved.
 
-B3. Read tool for agents: `ai-team\scripts\site-snapshot.ps1 -Project webtricker`
-- Calls `GET /api/agent/blogs?status=all` and writes `ai-team\inbox\sites\webtricker\posts.json` plus one
+B3. Read tool for agents: `ai-team\scripts\target-snapshot.ps1 -Target webtricker`
+- Calls `GET /api/agent/blogs?status=all` and writes `ai-team\state\targets\webtricker\snapshot\posts.json` plus one
   `.html` per post fetched on request. Runs before content runs, so every engine (also text-only ones) gets
   the post list and the post to refresh inside its prompt or files.
 
-B4. Push script `ai-team\scripts\push-website-drafts.ps1`
+B4. Push script `ai-team\scripts\push-target-drafts.ps1` (one script, one adapter function per type; v1 ships `agent-api` and `wordpress`)
 - Reads Approved rows in `approvals.csv` with `kind` blog_post or blog_revision, POSTs or PUTs to the
-  project's `agent_api` with the token from `.env`, marks the row `In site` with the returned slug and admin URL.
+  target's `api_url` with the token from `.env`, marks the row `In site` with the returned slug and admin URL.
   Never retries a 4xx; logs status only, never the token. Added to the app's SCRIPTS allowlist.
 - Optional, like Zoho: Settings > Automation "After I approve website drafts, send them to the site as
   unpublished drafts".
 
 B5. Agents
 - `lead-marketing.md`: section "Website posts": write `blog_post` drafts for a project from the content
-  calendar, using `site-webtricker.md`; hand variants to worker-marketing-writer on Claude runs.
+  calendar, using the target's `rules.md`; hand variants to worker-marketing-writer on Claude runs.
 - `lead-seo.md`: section "Refresh older posts": pick from `posts.json` by age and seoScore, check the live page
   with worker-seo-page-check, write `blog_revision` (title, meta, headings, FAQ, internal links), and one
   report line per post.
@@ -142,12 +221,12 @@ B5. Agents
 B6. Drafts tab UI (needs one rebuild)
 - Preview for blog drafts: rendered HTML, SEO title/meta counters, FAQ list, and for revisions a before/after
   view (before from `posts.json`).
-- Status `In site` with an "Open in admin" link. Filter by project.
+- Status `In site` with an "Open in admin" link. Filter by target.
 
-B7. Schedule (`config\schedule.json`)
-- Tue and Thu 10:00 `website_new_post`: site-snapshot → lead-marketing "Draft one webtricker.com blog post from
+B7. Schedule (from each target's `schedule` list; webtricker.com below)
+- Tue and Thu 10:00 `website_new_post`: target-snapshot → lead-marketing "Draft one webtricker.com blog post from
   this week's content calendar." → lead-engineer review → push-drafts.
-- Wed 10:00 `website_refresh`: site-snapshot → lead-seo "Refresh one older webtricker.com post." → lead-engineer
+- Wed 10:00 `website_refresh`: target-snapshot → lead-seo "Refresh one older webtricker.com post." → lead-engineer
   review → push-drafts.
 - Sunday 09:30 SEO report stays. `register-tasks.ps1` gets the two new tasks (Friday stays off).
 
@@ -175,10 +254,9 @@ C4. Paid Claude API key (optional, last resort): engine `claude-api` using `ANTH
 C5. A second claude.ai login is not added unless Claude's terms allow it for this use.
 C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
 
-## 5. Part D: reusable project pattern (MarkupMarvel and client sites next)
+## 5. Part D: next targets (MarkupMarvel, client sites, research)
 
-- One entry per site in `projects.json`: name, site_url, agent_api (or `"mode": "pr"` for repo-based content
-  such as MDX), token_env, repo, rules_file, owners, public/private.
+- Each new site is one entry in `targets.json` added from the Targets tab; the adapter table in 1b says what it can do.
 - Two adapters:
   - `api` (webtricker.com style): site exposes the agent draft API from Part A. Copy the A1-A4 code as a small
     module per site.
@@ -188,7 +266,7 @@ C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
     script creates posts with `status=draft` through the REST API. Contributors cannot publish.
 - Client sites are private by default (Claude and paid Gemini only), and each has its own rules file and NDA
   list.
-- App: a project picker on Command and Drafts; Team tab shows per-project drafts.
+- Research: add a `research` target with topics; leads answer with sourced reports.
 
 ## 6. Numbered tasks (build order)
 
@@ -197,10 +275,13 @@ C6. Output panel and Logs show every hop: "Claude: usage limit → Gemini Pro".
 3. webtricker-v2: A3 four agent routes + activity log.
 4. webtricker-v2: A4 admin badges, filter, revision panel.
 5. webtricker-v2: A5 tests, `pnpm build`, `pnpm lint`, draft PR, stop for his review.
-6. automation: B1 projects.json + site rules example.
+6. automation: 1b targets.json, `state\targets\<id>\` memory, Target box on Command, `target` field on drafts,
+   run-agent.ps1 adds target rules/notes/snapshot to every engine's prompt.
+6b. automation: Targets tab (add/edit/pause/Test access) + per-target schedule in register-tasks.ps1.
+6c. automation: research mode (sourced report format, lead-growth and lead-seo instructions).
 7. automation: B2 draft fields + validator.
-8. automation: B3 site-snapshot.ps1.
-9. automation: B4 push-website-drafts.ps1 + allowlist + optional auto push.
+8. automation: B3 target-snapshot.ps1.
+9. automation: B4 push-target-drafts.ps1 with `agent-api` and `wordpress` adapters + allowlist + optional auto push.
 10. automation: B5 lead-marketing / lead-seo instructions.
 11. automation: B6 Drafts tab preview + In site status.
 12. automation: B7 schedule + register-tasks.
@@ -245,14 +326,14 @@ Install the new installer from `src-tauri\target\release\bundle\nsis\` over the 
 ```powershell
 cd D:\automation
 powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1
-powershell -ExecutionPolicy Bypass -File ai-team\scripts\site-snapshot.ps1 -Project webtricker
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-snapshot.ps1 -Project webtricker
 ```
 
 ## 8. Verification checklist
 
-- [ ] `site-snapshot` lists webtricker.com posts (published and drafts).
+- [ ] `target-snapshot` lists webtricker.com posts (published and drafts).
 - [ ] Command: lead-marketing new-post task on Auto makes one `blog_post` draft; Drafts tab preview looks right.
-- [ ] Approve → `push-website-drafts` → admin shows the post with "AI draft" badge, unpublished, not on /blog.
+- [ ] Approve → `push-target-drafts` → admin shows the post with "AI draft" badge, unpublished, not on /blog.
 - [ ] lead-seo refresh task makes a `blog_revision`; after approve, admin shows "Revision waiting"; live page
       unchanged until Apply revision.
 - [ ] Apply revision updates the post; Discard clears it; publish state unchanged in both.
@@ -261,6 +342,10 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\site-snapshot.ps1 -Proj
 - [ ] Antigravity login test passes or the failure is written down.
 - [ ] No NDA name, AggregateRating or Review schema in any draft (validator flags a planted test).
 - [ ] Logs never contain the token.
+- [ ] Targets tab: add a `read-only` target for any URL; lead-seo audit on it works with no keys.
+- [ ] Add a `research` target; lead-growth report has a source URL for every claim.
+- [ ] A `client` target job never runs on FreeLLMAPI or a free Gemini key.
+- [ ] Drafts and Team tabs filter by target.
 
 ## 9. Risks and how the plan handles them
 
@@ -278,5 +363,5 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\site-snapshot.ps1 -Proj
 
 ## 10. Not in v1
 
-Images (upload/generation), scheduling a publish time, service pages and portfolio items, the `pr` adapter,
-WordPress client sites. Each can follow once webtricker.com runs smoothly for a week.
+Images (upload/generation), scheduling a publish time, service pages and portfolio items, the `pr` adapter's
+automatic branch/PR (v1 writes spec + patch only), Shopify and Webflow adapters (table rows ready, code later). Each can follow once webtricker.com runs smoothly for a week.
