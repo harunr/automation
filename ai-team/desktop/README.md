@@ -155,3 +155,12 @@ target go in `state\targets\<id>\rules.md` (from `state\targets\rules.example.md
 - Drafts tab shows website drafts rendered in a sandboxed frame, with the slug and SEO title/description lengths.
 - Schedule: `WebsiteNewPost` (Tue, Thu 10:00) and `WebsiteRefresh` (Wed 10:00) run on the `webtricker` target; run
   `register-tasks.ps1` again to add them. Agents hand work to each other with `HANDOFF:` lines (see RULES.md).
+
+## Command history (chat-style)
+- The Task box clears as soon as you press Run agent (typed or spoken).
+- Every command joins one queue: press Run agent again while something runs and it waits its turn ("Add to queue");
+  plans and scripts join the same queue. Stop ends the running one and cancels the ones waiting.
+- Each command, its live progress and its result stay in the open **session** (right), and every session is listed in
+  **History** (left), newest first, titled by its first command. **New session** starts a fresh one. Sessions are saved
+  in `ai-team\state\sessions\` and come back after a restart; a run the app was doing when it closed shows as
+  "Interrupted" and is never rerun by itself.

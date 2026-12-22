@@ -9,6 +9,11 @@
 
   let info = null;
   let currentRun = null;
+  // Chat-style sessions: session = { id, title, created, updated, items: [] }; item = one command and its run.
+  const MAX_LINES = 600;
+  let session = null, runItem = null, runSession = null;
+  const runQueue = [];          // [{ s: session, it: item }] waiting to run, in order
+  const saveTimers = {};
 
   const QUICK = [
     ["lead-engineer", "Plan today's work and tell me what each lead should draft."],
@@ -31,11 +36,21 @@
     return e;
   }
 
+  // Output goes into the running item of the current chat-style session (saved in state\sessions\).
+  // With no run going, a line shows in the open session only (errors, notes) and is not saved.
   function out(line, cls) {
-    const o = $("output");
-    o.append(el("span", { class: cls || "", text: line + "\n" }));
-    o.scrollTop = o.scrollHeight;
+    if (runItem) {
+      runItem.lines.push([line, cls || ""]);
+      if (runItem.lines.length > MAX_LINES) runItem.lines.splice(0, runItem.lines.length - MAX_LINES);
+      saveSoon(runSession);
+      const pre = document.querySelector(`[data-item="${runItem.id}"] pre`);
+      if (pre) { pre.append(el("span", { class: cls || "", text: line + "\n" })); scrollThread(); }
+      return;
+    }
+    $("output").append(el("div", { class: "loose " + (cls || ""), text: line }));
+    scrollThread();
   }
+  function scrollThread() { const o = $("output"); o.scrollTop = o.scrollHeight; }
 
   function banner(text) {
     const b = $("banner");
@@ -73,9 +88,10 @@
 
   function setRunning(id, label) {
     currentRun = id;
-    $("stop").disabled = id == null;
-    for (const b of document.querySelectorAll("[data-runs]")) b.disabled = id != null;
+    $("stop").disabled = id == null && !runQueue.length;
+    $("run-agent").textContent = id != null ? "Add to queue" : "Run agent";
     $("run-label").textContent = label ? "· " + label : "";
+    $("queue-info").textContent = runQueue.length ? `${runQueue.length} waiting in the queue` : "";
   }
 
   async function call(cmd, args) {
@@ -169,50 +185,164 @@
     }));
   }
 
-  // ---------- runs ----------
+  // ---------- runs: every command becomes an item in the open session and joins one queue ----------
+  const pad = (n) => String(n).padStart(2, "0");
+  function newSessionId() {
+    const d = new Date();
+    return `s-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+  const nowIso = () => new Date().toISOString();
+  const fmtTime = (iso) => { if (!iso) return ""; const d = new Date(iso); return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  function freshSession() { return { id: newSessionId(), title: "", created: nowIso(), updated: nowIso(), items: [] }; }
+  function saveSoon(s) {
+    if (!s) return;
+    s.updated = nowIso();
+    clearTimeout(saveTimers[s.id]);
+    saveTimers[s.id] = setTimeout(() => {
+      invoke("save_session", { id: s.id, data: s }).then(() => { if (!runItem || s !== runSession) loadSessionList(); }).catch((e) => banner(String(e)));
+    }, 700);
+  }
+  const STATUS_TEXT = { queued: "Waiting", running: "Running", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted (app closed)" };
+  function itemBlock(it) {
+    const head = el("div", { class: "item-head row between" },
+      el("div", {}, el("strong", { text: it.label }),
+        it.target ? el("span", { class: "flag", text: "Target: " + it.target }) : null,
+        it.files && it.files.length ? el("span", { class: "muted small", text: ` + ${it.files.length} file(s)` }) : null,
+        it.links && it.links.length ? el("span", { class: "muted small", text: ` + ${it.links.length} link(s)` }) : null),
+      el("div", {}, el("span", { class: "status " + it.status, text: STATUS_TEXT[it.status] || it.status }),
+        el("span", { class: "muted small", text: " " + fmtTime(it.started || it.added) + (it.ended ? " to " + fmtTime(it.ended).split(" ").pop() : "") })));
+    const pre = el("pre", { class: "item-out" });
+    for (const [line, cls] of it.lines) pre.append(el("span", { class: cls, text: line + "\n" }));
+    return el("div", { class: "item " + it.status, "data-item": it.id }, head, pre);
+  }
+  function renderSession() {
+    $("session-title").textContent = session && session.title ? session.title : "New session";
+    const o = $("output");
+    if (!session || !session.items.length) {
+      o.replaceChildren(el("div", { class: "empty", text: "Give a task above. Every command, its progress and its result stay here, and in History on the left." }));
+      return;
+    }
+    o.replaceChildren(...session.items.map(itemBlock));
+    scrollThread();
+  }
+  function rerenderItem(it) {
+    const old = document.querySelector(`[data-item="${it.id}"]`);
+    if (old) old.replaceWith(itemBlock(it));
+  }
+  async function loadSessionList() {
+    let list = [];
+    try { list = await invoke("list_sessions"); } catch (_) { list = []; }
+    const box = $("session-list");
+    if (session && !list.some((h) => h.id === session.id) && session.items.length) list.unshift({ id: session.id, title: session.title, updated: session.updated, count: session.items.length });
+    if (!list.length) { box.replaceChildren(el("div", { class: "muted small", text: "No sessions yet." })); return; }
+    box.replaceChildren(...list.map((h) => el("button", {
+      class: "session-btn" + (session && h.id === session.id ? " active" : ""), title: h.title,
+      onclick: () => openSession(h.id) },
+      el("span", { class: "s-title", text: h.title || "(untitled)" }),
+      el("span", { class: "muted small", text: fmtTime(h.updated) + " · " + h.count + (h.running ? " · running" : "") }))));
+  }
+  async function openSession(id) {
+    if (runSession && runSession.id === id) { session = runSession; renderSession(); loadSessionList(); return; }
+    try { session = await invoke("load_session", { id }); } catch (e) { banner(String(e)); return; }
+    session.items = session.items || [];
+    // A run the app was doing when it closed can't be followed any more: mark it, never rerun it by itself.
+    let changed = false;
+    for (const it of session.items) if (it.status === "running" || (it.status === "queued" && !runQueue.some((q) => q.it.id === it.id))) { it.status = "interrupted"; changed = true; }
+    if (changed) saveSoon(session);
+    renderSession(); loadSessionList();
+  }
+  function ensureSession(titleFrom) {
+    if (!session) session = freshSession();
+    if (!session.title) session.title = titleFrom.replace(/\s+/g, " ").slice(0, 60);
+    return session;
+  }
+  function addItem(it) {
+    const s = ensureSession(it.label);
+    it.id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    it.status = "queued"; it.added = nowIso(); it.lines = [];
+    s.items.push(it);
+    runQueue.push({ s, it });
+    saveSoon(s);
+    if (session === s) { if (s.items.length === 1) renderSession(); else { $("output").append(itemBlock(it)); scrollThread(); } }
+    $("session-title").textContent = s.title;
+    loadSessionList();
+    if (currentRun == null && !starting) runNext(); else setRunning(currentRun, runItem ? runItem.label : "");
+    return it;
+  }
+  let starting = false;
+  async function runNext() {
+    if (currentRun != null || starting) return;
+    const next = runQueue.shift();
+    if (!next) { setRunning(null); return; }
+    starting = true;
+    const { s, it } = next;
+    runSession = s; runItem = it;
+    it.status = "running"; it.started = nowIso();
+    if (session === s) rerenderItem(it);
+    let id;
+    try {
+      if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null });
+      else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan });
+      else id = await invoke("run_script", { name: it.script });
+    } catch (e) {
+      out("Could not start: " + e, "err");
+      it.status = "failed"; it.ended = nowIso(); saveSoon(s);
+      if (session === s) rerenderItem(it);
+      runItem = null; runSession = null;
+      banner(String(e));
+      starting = false;
+      return runNext();
+    }
+    starting = false;
+    if (it.kind === "agent" && it.files.length && it.engine === "auto") out("Files attached, so this run uses Claude (it can open files).", "sys");
+    setRunning(id, it.label);
+    startStatus();
+    if (it.kind === "script") phase("Running " + it.script);
+  }
   async function runAgent() {
     const agent = $("agent").value;
     const task = $("task").value.trim();
     if (!task) { $("task").focus(); return; }
     const engine = $("engine").value;
     const files = attachments.flatMap((a) => (a.extra.length ? a.extra : [a.path]));
-    const target = $("target").value || null;
-    const id = await call("run_agent", { agent, task, engine, attachments: files, links: links.slice(), target });
-    $("output").replaceChildren();
-    out(`> ${agent}: ${task}` + (target ? `  [target: ${target}]` : ""), "sys");
-    if (attachments.length || links.length) {
-      out(`  with ${[...attachments.map((a) => a.name), ...links].join(", ")}`, "sys");
-      if (attachments.length && engine === "auto") out("  Files attached, so this run uses Claude (it can open files).", "sys");
-    }
+    const target = $("target").value || "";
+    addItem({ kind: "agent", agent, task, engine, files, links: links.slice(), target, label: `${agent}: ${task}` });
+    // The Task box clears as soon as the command is taken, typed or spoken.
+    $("task").value = "";
     attachments = []; links = []; renderAttachments();
-    setRunning(id, agent);
-    startStatus();
+    $("task").focus();
   }
   async function runPlan() {
     const plan = $("plan").value;
     if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
-    const id = await call("run_plan", { plan });
-    $("output").replaceChildren();
-    out(`> plan ${plan}`, "sys");
-    setRunning(id, "plan " + plan);
-    startStatus();
+    addItem({ kind: "plan", plan, files: [], links: [], label: `Plan: ${plan}` });
   }
   async function runScript(name, label) {
-    const id = await call("run_script", { name });
-    $("output").replaceChildren();
-    out(`> ${name}.ps1 (${label})`, "sys");
-    setRunning(id, name);
-    startStatus(); phase("Running " + name);
+    addItem({ kind: "script", script: name, files: [], links: [], label: `${name} (${label})` });
   }
 
-  $("run-agent").dataset.runs = "1";
   $("run-plan").dataset.runs = "1";
   $("make-zoho").dataset.runs = "1";
   $("run-agent").addEventListener("click", runAgent);
   $("run-plan").addEventListener("click", runPlan);
   $("task").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) runAgent(); });
-  $("stop").addEventListener("click", async () => { await call("stop_run"); out("Stopped by you.", "err"); setRunning(null); stopStatus("Stopped", "bad"); });
-  $("clear-output").addEventListener("click", () => $("output").replaceChildren());
+  $("stop").addEventListener("click", async () => {
+    // Stop ends the running command and cancels the ones waiting in the queue.
+    const waiting = runQueue.splice(0);
+    for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); }
+    if (currentRun != null) { await call("stop_run"); out("Stopped by you.", "err"); stopStatus("Stopped", "bad"); }
+    if (runItem) { runItem.status = "stopped"; runItem.ended = nowIso(); saveSoon(runSession); if (session === runSession) rerenderItem(runItem); }
+    runItem = null; runSession = null;
+    setRunning(null);
+  });
+  $("new-session").addEventListener("click", () => { session = freshSession(); renderSession(); loadSessionList(); $("task").focus(); });
+  (async () => {
+    await loadSessionList();
+    try {
+      const list = await invoke("list_sessions");
+      if (list && list.length) await openSession(list[0].id); else { session = freshSession(); renderSession(); }
+    } catch (_) { session = freshSession(); renderSession(); }
+  })();
 
   listen("run-line", (e) => {
     if (e.payload.id !== currentRun) return;
@@ -237,8 +367,16 @@
         out(text.trim().split(/\r?\n/).slice(-30).join("\n"));
       } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
     }
-    out(p.code === 0 ? "\nDone." : `\nFinished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    out(p.code === 0 ? "Done." : `Finished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    if (runItem) {
+      runItem.status = ok ? "done" : "failed"; runItem.ended = nowIso();
+      saveSoon(runSession);
+      if (session === runSession) rerenderItem(runItem);
+    }
+    runItem = null; runSession = null;
+    currentRun = null;
     setRunning(null);
+    runNext();
     loadToday();
     if (!$("view-drafts").hidden) loadDrafts();
   });
