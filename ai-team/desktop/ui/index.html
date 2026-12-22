@@ -326,6 +326,13 @@
           <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
           <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
           and only when its mode is <b>live</b>. You publish.</p>
+        <div class="row wrap">
+          <input type="text" id="site-url" class="grow" placeholder="Add a site: https://markupmarvel.com (or http://localhost/works/...)" spellcheck="false">
+          <select id="site-owner"><option value="own">My own site</option><option value="client">Client site (private)</option></select>
+          <label class="inline"><input type="checkbox" id="site-review" checked> lead-engineer reviews the proposal</label>
+          <button id="site-check" class="tone t-teal" type="button" title="Looks at the site's public pages only (no login, nothing changed) and proposes a setup for your approval">Check site</button>
+        </div>
+        <div id="proposals"></div>
         <div id="targets-list" class="muted small">No targets yet.</div>
         <div class="row">
           <button id="targets-refresh" class="tone t-blue">Read post lists</button>

@@ -11,7 +11,24 @@ $env:WT_SCHEDULED = '1'   # hand-offs from scheduled runs also respect days off
 Write-Audit 'plan_start' '' '' '' '' $Plan
 Send-HeldAlerts
 foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
+# "target": "*" means every active site in targets.json whose "schedule" lists this plan. "role" picks the lead
+# that target names for it in "leads" (for example new_post -> lead-marketing), so each site can use its own lead.
+$jobs = @()
 foreach ($a in $p.agents) {
+  if ("$($a.target)" -ne '*') { $jobs += $a; continue }
+  foreach ($tid in Get-TargetIds) {
+    $t = Get-Target $tid
+    if (-not $t -or $t.paused -or "$($t.type)" -ne 'site') { continue }
+    # No "schedule" in the entry: sites the team can write drafts to get both website plans (as before).
+    $sched = if ($null -eq $t.schedule) { if (@('agent-api', 'wordpress') -contains "$($t.adapter)") { @('website_new_post', 'website_refresh') } else { @() } } else { @($t.schedule) }
+    if ($sched -notcontains $Plan) { continue }
+    $who = $a.agent
+    if ($a.role -and $t.leads -and "$($t.leads.$($a.role))" -match '^lead-[a-z-]+$') { $who = "$($t.leads.$($a.role))" }
+    $jobs += [pscustomobject]@{ agent = $who; target = $tid; task = $a.task }
+  }
+}
+if (-not $jobs.Count) { Write-Log 'runner' "${Plan}: no agent or target to run (no active site lists this plan in its schedule)" }
+foreach ($a in $jobs) {
   if (Test-PausedAll) { Write-Log 'runner' "Pause all pressed during $Plan; the rest is skipped"; break }
   if ($paused -contains $a.agent) { Write-Log 'runner' "$($a.agent) paused, skipped"; continue }
   if ($a.target) {
