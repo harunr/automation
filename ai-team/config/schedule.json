@@ -45,7 +45,8 @@
     ],
     "after": [
       "push-drafts.ps1",
-      "zoho-make-drafts.ps1"
+      "zoho-make-drafts.ps1",
+      "push-tracker.ps1"
     ]
   },
   "evening": {
@@ -61,7 +62,8 @@
       }
     ],
     "after": [
-      "push-drafts.ps1"
+      "push-drafts.ps1",
+      "push-tracker.ps1"
     ]
   },
   "night": {

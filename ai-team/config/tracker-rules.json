@@ -1,0 +1,87 @@
+{
+  "_note": "Which tab and column of your Google Sheets tracker each event updates. You approve each tab once in the app (Settings > Tracker); after that push-tracker.ps1 updates it by itself. {e.x} is filled on this PC from the event; {Column} or {Column|fallback} is filled by the sheet from the lookup row. Modes: update (only an existing row), append_if_missing (adds a row when none matches), add (adds numbers). Rows are never deleted; every written cell is logged in the AI Change Log tab and can be undone. Only events from the day you approved a tab onwards are sent.",
+  "events": {
+    "email_sent": "A mail you sent from Zoho (Sent folder, via outreach.md)",
+    "reply_received": "A mail in your Zoho inbox from someone you emailed",
+    "application_approved": "A job application draft you approved",
+    "post_approved": "A LinkedIn or Facebook post draft you approved",
+    "connect_approved": "A LinkedIn connection note you approved",
+    "kpi_day": "One finished day's KPI numbers (night run)",
+    "plan_done": "A Plan_3_6M milestone you marked Done in the app"
+  },
+  "rules": [
+    {
+      "id": "outreach-log", "event": "email_sent", "tab": "Outreach_Log", "mode": "append_if_missing",
+      "what": "One row per email you send (lead, touch number, date, next follow-up)",
+      "lookup": { "tab": "Leads_Final", "match": { "Email": "{e.email}" }, "get": { "ID": "ID", "Company": "Company" } },
+      "match": { "Lead ID": "{ID} {Company}", "Channel": "Email", "Touch #": "{e.step}" },
+      "set": { "Sent date": "{e.date}", "Next action": "{e.next_action}", "Next date": "{e.next_date}" },
+      "if_not_found": { "match": { "Lead ID": "NEW {e.name} ({e.email})", "Channel": "Email", "Touch #": "{e.step}" } }
+    },
+    {
+      "id": "leads-contacted", "event": "email_sent", "tab": "Leads_Final", "mode": "update",
+      "what": "Marks the lead contacted (found by Email)",
+      "match": { "Email": "{e.email}" },
+      "set": { "Status": "Already contacted", "Contacted?": "Yes ({e.first_date})", "Next action": "Follow-up per Outreach_Log" }
+    },
+    {
+      "id": "queue-sent", "event": "email_sent", "tab": "Send_Queue", "mode": "update",
+      "what": "Ticks the planned mail as sent (found by Email and Email#)",
+      "match": { "Email": "{e.email}", "Email#": "{e.step}" },
+      "set": { "Status": "sent", "Sent?": "Yes {e.date}" }
+    },
+    {
+      "id": "leads-replied", "event": "reply_received", "tab": "Leads_Final", "mode": "update",
+      "what": "Marks the lead replied (found by Email)",
+      "match": { "Email": "{e.email}" },
+      "set": { "Replied?": "Yes ({e.date})", "Next action": "Reply (see Replies_To_Handle)" }
+    },
+    {
+      "id": "replies-to-handle", "event": "reply_received", "tab": "Replies_To_Handle", "mode": "append_if_missing",
+      "what": "Adds the reply to your to-handle list (one row per address)",
+      "lookup": { "tab": "Leads_Final", "match": { "Email": "{e.email}" }, "get": { "Company": "Company", "Country": "Country", "Contact": "Contact" } },
+      "match": { "Email": "{e.email}" },
+      "set": { "Company": "{Company}", "Country": "{Country}", "Contact": "{Contact|{e.name}}", "Type": "Email reply",
+        "Source": "Zoho inbox (AI team)", "What did they say? (fill)": "Subject: {e.subject}", "My reply status": "To reply", "Next date": "{e.date}" }
+    },
+    {
+      "id": "outreach-reply", "event": "reply_received", "tab": "Outreach_Log", "mode": "update",
+      "what": "Notes the reply on that lead's latest email row",
+      "lookup": { "tab": "Leads_Final", "match": { "Email": "{e.email}" }, "get": { "ID": "ID", "Company": "Company" } },
+      "match": { "Lead ID": "{ID} {Company}", "Channel": "Email", "Touch #": "{e.last_step}" },
+      "set": { "Reply": "Yes {e.date}" },
+      "if_not_found": { "match": { "Lead ID": "NEW {e.name} ({e.email})", "Channel": "Email", "Touch #": "{e.last_step}" } }
+    },
+    {
+      "id": "applications", "event": "application_approved", "tab": "Applications", "mode": "append_if_missing",
+      "what": "One row per job application you approved (you apply yourself)",
+      "match": { "Company": "{e.company}", "Role": "{e.role}" },
+      "set": { "Date": "{e.date}", "Platform": "{e.platform}", "Link": "{e.link}", "Status": "Draft approved (apply yourself)" }
+    },
+    {
+      "id": "content-calendar", "event": "post_approved", "tab": "Content_Calendar", "mode": "append_if_missing",
+      "what": "One row per post you approved",
+      "match": { "Date": "{e.date}", "Platform": "{e.platform}", "Hook": "{e.hook}" },
+      "set": { "Status": "Approved draft (post yourself)" }
+    },
+    {
+      "id": "linkedin-requests", "event": "connect_approved", "tab": "LinkedIn_Requests", "mode": "append_if_missing",
+      "what": "One row per LinkedIn connection note you approved",
+      "match": { "LinkedIn URL": "{e.url}" },
+      "set": { "Contact": "{e.name}", "Status": "Approved draft (send yourself)", "Date": "{e.date}" }
+    },
+    {
+      "id": "weekly-kpi", "event": "kpi_day", "tab": "Weekly_KPI", "mode": "add",
+      "what": "Adds each finished day's numbers to that week's ACTUAL row (found by Dates)",
+      "match": { "Dates": "~in:{e.date}", "Row": "ACTUAL" },
+      "set": { "Emails sent": "{e.emails_sent}", "Replies": "{e.replies}", "Positive": "{e.positive_replies}", "Calls booked": "{e.calls_booked}",
+        "LI requests": "{e.li_requests}", "Posts": "{e.li_posts}", "Applications": "{e.job_apps}" }
+    },
+    {
+      "id": "plan-done", "event": "plan_done", "tab": "Plan_3_6M", "mode": "update",
+      "what": "Sets Done? when you press Done on a Plan_3_6M item in Today",
+      "match": { "Gate / milestone": "{e.title}" },
+      "set": { "Done?": "Done {e.date} (app)" }
+    }
+  ]
+}

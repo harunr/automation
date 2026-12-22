@@ -29,6 +29,22 @@
   <main>
     <!-- Today -->
     <section class="view" id="view-today" hidden>
+      <div class="card" id="progress-card">
+        <div class="row between">
+          <h2>Today's progress <span class="muted small" id="prog-note"></span></h2>
+          <div class="row">
+            <label class="inline small"><input type="radio" name="prog-days" value="7" checked> 7 days</label>
+            <label class="inline small"><input type="radio" name="prog-days" value="30"> 30 days</label>
+          </div>
+        </div>
+        <div class="progress-row">
+          <div class="prog-big"><span class="big" id="prog-pct">0%</span><span class="muted small" id="prog-count">Nothing counted yet</span></div>
+          <div class="prog-bar" aria-hidden="true"><div id="prog-fill"></div></div>
+        </div>
+        <div id="prog-chart" class="prog-chart" role="img" aria-label="Percent of each day's items done"></div>
+        <p class="muted small">Counts today's plan items (90D tasks, jobs waiting on you, Plan_3_6M items due or overdue) and today's drafts.
+          Done = items you marked Done or that were finished at their source, and drafts you approved or rejected.</p>
+      </div>
       <div class="card glance" id="glance-card">
         <div class="row between">
           <h2>Today at a glance <span class="muted small" id="glance-date"></span></h2>
@@ -50,7 +66,8 @@
           </div>
         </div>
         <div class="small" id="plan-status"></div>
-        <div id="plan-list"></div>
+        <div id="plan-note" class="small muted"></div>
+        <div id="plan-list" class="scrollbox tall"></div>
       </div>
       <div class="grid2">
         <div class="card">
@@ -348,6 +365,24 @@
           <h3>Target notes (newest first)</h3>
           <ul class="glist" id="board-notes"></ul>
         </div>
+      </div>
+      <div class="card" id="tracker-card">
+        <div class="row between">
+          <h2>Tracker (Google Sheets)</h2>
+          <div class="row">
+            <span class="muted small" id="trk-read"></span>
+            <button id="trk-schema" class="tone t-blue" type="button" title="Reads tab names and header rows only. Changes nothing.">Read the sheet's columns</button>
+            <button id="trk-push" class="tone t-amber" type="button" title="Sends what is new now. It also runs by itself after the morning, midday, evening and night runs.">Update tracker now</button>
+          </div>
+        </div>
+        <p class="muted small">Approve each tab once. After that the tracker updates by itself after every run and when you press Done:
+          rows are found by their key columns (for example Email), only the columns listed are written, rows are never deleted,
+          formula cells are never touched, and only events from the day you approve a tab are sent. Every changed cell goes to the
+          <b>AI Change Log</b> tab with its old value, and each batch below can be undone.</p>
+        <div id="trk-tabs" class="scrollbox"></div>
+        <div class="row"><button id="trk-approve-all" class="tone t-green" type="button">Approve all tabs whose columns were all found</button></div>
+        <h3>Changes made (newest first)</h3>
+        <ul class="glist scrollbox short" id="trk-batches"><li class="muted">No changes yet.</li></ul>
       </div>
       <div class="card">
         <h2>Automation folder</h2>

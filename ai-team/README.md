@@ -102,12 +102,29 @@ the desktop app's Scripts list. Mail to your own domains is skipped; add other a
 ## 4c. Your Google Sheets tracker and Outcomora get the same updates
 - **Outcomora:** each outreach sync sends that day's sent-mail count to the Automation 90D KPIs
   (`/api/agent/metrics`), and the night run sends the full KPI row. Needs `OUTCOMORA_URL` and `AGENT_TOKEN`.
-- **Tracker (Google Sheet):** `push-tracker.ps1` adds new outreach rows, decisions and daily KPIs to three tabs
-  it creates in your tracker ("AI Outreach Log", "AI Decisions", "AI Daily KPIs"). Append only; your other tabs
-  are not touched. Setup, once: paste `ai-team\integrations\tracker-append.gs` into the tracker
-  (Extensions > Apps Script), set the script property `TRACKER_SECRET`, deploy it as a Web app (Execute as: Me,
-  Who has access: Anyone), then put `TRACKER_WEBHOOK_URL` and `TRACKER_WEBHOOK_SECRET` in `config\.env`.
-  Runs after the morning and night runs.
+- **Tracker (Google Sheet):** `push-tracker.ps1` keeps the tracker up to date by itself after the morning, midday,
+  evening and night runs (and right after you press **Done** on a Plan_3_6M item):
+  - its own three tabs ("AI Outreach Log", "AI Decisions", "AI Daily KPIs") get new rows at the bottom, as before;
+  - your own tabs get updated by the rules in `config\tracker-rules.json`, but only after you approve each tab once
+    in the app (**Settings > Tracker**): Outreach_Log (one row per email you send), Leads_Final (Contacted?, Replied?,
+    Status, Next action, found by Email), Send_Queue (Sent?, Status by Email and Email#), Replies_To_Handle (a row per
+    reply from someone you emailed), Applications and Content_Calendar and LinkedIn_Requests (drafts you approved),
+    Weekly_KPI (each finished day's numbers added to that week's ACTUAL row) and Plan_3_6M (Done?).
+  - Safety: rows are found by key columns and never deleted; the header row and formula cells are never written; only
+    the listed columns change; only events from the day you approved a tab are sent (no back-fill); at most 200
+    changes per call; every changed cell goes to the **AI Change Log** tab with its old value, and **Undo** in
+    Settings > Tracker puts a batch back (cells changed since are left alone, added rows stay).
+  - **Read the sheet's columns** (`tracker-schema.ps1`) reads tab names and headers only and shows which columns
+    each rule needs; a missing column is skipped.
+
+### 5c. Tracker script setup and redeploy
+Once: in the tracker sheet open Extensions > Apps Script, paste all of `ai-team\integrations\tracker-append.gs`,
+Save, set the script property `TRACKER_SECRET` (and `TRACKER_SHEET_ID` if the script is not bound to the sheet),
+Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone), then put `TRACKER_WEBHOOK_URL` and
+`TRACKER_WEBHOOK_SECRET` in `config\.env`.
+After a new version of the file: paste it over the old code, Save, then Deploy > Manage deployments > pencil (Edit)
+> Version: **New version** > Deploy. The web app URL stays the same, so `.env` does not change.
+Optional script property `TRACKER_EDIT_TABS` (comma list) narrows which tabs the script may update.
 
 ## 5. Schedule
 `powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1`

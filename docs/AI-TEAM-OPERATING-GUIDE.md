@@ -113,7 +113,8 @@ App-এর Scripts list-এ শুধু এগুলো (কোনো free-form
 | zoho-make-drafts | Approved email → Zoho **draft** (send করে না) |
 | zoho-test | Zoho key test: নিজেকে একটা test draft |
 | push-metrics | আজকের KPI Outcomora-য় |
-| push-tracker | Tracker-এ নতুন row: AI Outreach Log, AI Decisions, AI Daily KPIs (append only) |
+| push-tracker | Tracker update: AI tab-গুলোতে নতুন row, আর Settings > Tracker-এ approve করা tab-গুলোতে ঠিক row-এর ঠিক column (কখনো row delete করে না, সব বদল Undo করা যায়) |
+| tracker-schema | Tracker-এর tab আর column-এর নাম পড়ে (শুধু পড়ে) |
 | claude-team-setup | তোমার skills, plugins, MCP, CLAUDE.md AI team Claude run-এ share (শুধু read-only tools) |
 
 **Task Scheduler:** `WebtrickerAI` folder-এ ৬টা task: Morning, Midday, Evening, Night, SundaySEO, Scorecard। সব থামাতে ওগুলো Disable করো। আবার register করতে:
@@ -127,7 +128,19 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1
 
 # ৭. Today's plan আর plan-owners.json
 
-`sync-90d.ps1` দুই জায়গা থেকে পড়ে: Outcomora (`GET /api/agent/today`, `AGENT_TOKEN` দিয়ে) আর tracker-এর **Plan_3_6M** tab (Apps Script-এর read action দিয়ে)। ফল যায় `state\today-plan.json`-এ। Outcomora বা tracker-এ কিছু done mark বা বদল করে না।
+`sync-90d.ps1` দুই জায়গা থেকে পড়ে: Outcomora (`GET /api/agent/today`, `AGENT_TOKEN` দিয়ে) আর tracker-এর **Plan_3_6M** tab (Apps Script-এর read action দিয়ে)। ফল যায় `state\today-plan.json`-এ। পড়া কিছু বদলায় না।
+
+**Done বাটন:** প্রতিটা item-এর পাশে **Done**। চাপলে app-এ done হয় (`state\done.json`), আর Plan_3_6M item হলে tracker-এর Done? cell-ও নিজে update হয় (Plan_3_6M tab approve করা থাকলে)। 90D task Outcomora-তে আলাদা করে tick করতে হয়। ভুল হলে Undo।
+
+**Today's progress:** Today tab-এর উপরে আজকের কত % Done (আজকের বা overdue plan item, আপনার অপেক্ষায় থাকা job, আজকের drafts; Done = Done চাপা বা approve/reject করা), সাথে 7 বা 30 দিনের graph।
+
+# ৭b. Tracker নিজে থেকে update (Settings > Tracker)
+
+1. **Read the sheet's columns** চাপো (শুধু পড়ে)।
+2. প্রতিটা tab-এর card-এ দেখো কোন column লিখবে। **Approve** একবার চাপো (বা "Approve all")। সেদিন থেকে tab-টা নিজে update হয়, আর জিজ্ঞেস করে না।
+3. প্রতিটা morning, midday, evening আর night run-এর পর `push-tracker` চলে: পাঠানো email → Outreach_Log, Leads_Final, Send_Queue; reply → Leads_Final, Replies_To_Handle; approve করা job application → Applications; post → Content_Calendar; LinkedIn connect → LinkedIn_Requests; দিনের KPI → Weekly_KPI-র ACTUAL row; Done → Plan_3_6M।
+4. Row কখনো delete হয় না, header আর formula cell বদলায় না, approve-এর আগের কিছু পাঠায় না। প্রতিটা বদল tracker-এর **AI Change Log** tab-এ পুরনো value সহ থাকে, আর Settings > Tracker-এর list থেকে **Undo** করা যায়।
+5. নতুন `tracker-append.gs` এলে: Apps Script-এ পুরো code paste > Save > Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy। URL একই থাকে।
 
 **কোন item কোন lead-এর:** `ai-team\config\plan-owners.json`।
 
