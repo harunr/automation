@@ -164,3 +164,11 @@ target go in `state\targets\<id>\rules.md` (from `state\targets\rules.example.md
   **History** (left), newest first, titled by its first command. **New session** starts a fresh one. Sessions are saved
   in `ai-team\state\sessions\` and come back after a restart; a run the app was doing when it closed shows as
   "Interrupted" and is never rerun by itself.
+
+## Today at a glance
+Top of the Today tab, and one line above the Command history (click it to open Today). Updates every minute:
+- **Waiting on you:** drafts to approve (per lead), approved emails not in Zoho yet, approved website drafts not
+  sent to their site, job applications waiting in Outcomora 90D, and any setup check that fails. Click a line to go there.
+- **Done today:** each finished run (time, lead, engine, its DONE line, drafts made), from `state\memory\team-notes.md`.
+- **Failed today:** runs that failed on every engine and scripts that failed, from `logs\<date>\runner.log`.
+- **Next scheduled runs:** the next five from the Task Scheduler times (Friday off).

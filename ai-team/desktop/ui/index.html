@@ -28,6 +28,18 @@
   <main>
     <!-- Today -->
     <section class="view" id="view-today" hidden>
+      <div class="card glance" id="glance-card">
+        <div class="row between">
+          <h2>Today at a glance <span class="muted small" id="glance-date"></span></h2>
+          <span class="muted small">Updates by itself every minute</span>
+        </div>
+        <div class="glance-grid">
+          <div><h3>Waiting on you</h3><ul id="g-waiting" class="glist"></ul></div>
+          <div><h3>Done today</h3><ul id="g-done" class="glist"></ul></div>
+          <div><h3>Failed today</h3><ul id="g-failed" class="glist"></ul></div>
+          <div><h3>Next scheduled runs</h3><ul id="g-next" class="glist"></ul></div>
+        </div>
+      </div>
       <div class="card" id="plan-card">
         <div class="row between">
           <h2>Today's plan <span class="muted small" id="plan-day"></span></h2>
@@ -139,6 +151,7 @@
           <div class="agents" id="agents"></div>
         </div>
       </div>
+      <div class="glance-strip" id="glance-strip" title="Open Today at a glance"></div>
       <div class="card session-card">
         <div class="session-layout">
           <aside class="history">

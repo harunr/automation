@@ -1281,6 +1281,69 @@ fn today_plan(app: AppHandle, state: State<AppState>) -> Result<serde_json::Valu
 }
 
 
+// ---------- Today at a glance (read only): team-notes DONE lines and runner.log failures for one day ----------
+
+#[derive(Serialize, Default)]
+struct GlanceDone {
+    time: String,
+    agent: String,
+    engine: String,
+    text: String,
+    drafts: String,
+}
+
+#[derive(Serialize, Default)]
+struct GlanceFail {
+    time: String,
+    text: String,
+}
+
+#[derive(Serialize, Default)]
+struct Glance {
+    date: String,
+    done: Vec<GlanceDone>,
+    failed: Vec<GlanceFail>,
+}
+
+/// One team-notes line: "- 2026-12-22 09:41 lead-seo [claude]: DONE: ... | drafts: ...".
+fn parse_done_line(line: &str, date: &str) -> Option<GlanceDone> {
+    let rest = line.strip_prefix("- ")?.strip_prefix(date)?.trim_start();
+    let (time, rest) = rest.split_once(' ')?;
+    let (agent, rest) = rest.split_once(' ')?;
+    let rest = rest.strip_prefix('[')?;
+    let (engine, rest) = rest.split_once("]: DONE: ")?;
+    let (text, drafts) = match rest.split_once(" | drafts: ") {
+        Some((t, d)) => (t, d),
+        None => (rest, ""),
+    };
+    Some(GlanceDone { time: time.into(), agent: agent.into(), engine: engine.into(), text: text.into(), drafts: drafts.into() })
+}
+
+/// runner.log lines that mean something failed: "HH:MM:SS <agent> failed on every engine: ..." or "<script> failed: ...".
+fn parse_fail_line(line: &str) -> Option<GlanceFail> {
+    let (time, text) = line.split_once(' ')?;
+    if !(text.contains("failed on every engine") || text.contains(".ps1 failed")) {
+        return None;
+    }
+    Some(GlanceFail { time: time.chars().take(5).collect(), text: text.chars().take(300).collect() })
+}
+
+#[tauri::command]
+fn day_glance(app: AppHandle, state: State<AppState>, date: Option<String>) -> Result<Glance, String> {
+    let t = team(&app, &state);
+    let date = date.unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+    if !valid_date(&date) {
+        return Err("Bad date.".into());
+    }
+    let notes = fs::read(t.join("state").join("memory").join("team-notes.md")).unwrap_or_default();
+    let notes = String::from_utf8_lossy(&notes);
+    let done: Vec<GlanceDone> = notes.lines().filter_map(|l| parse_done_line(l.trim_end(), &date)).collect();
+    let log = fs::read(t.join("logs").join(&date).join("runner.log")).unwrap_or_default();
+    let log = String::from_utf8_lossy(&log);
+    let failed: Vec<GlanceFail> = log.lines().filter_map(parse_fail_line).collect();
+    Ok(Glance { date, done, failed })
+}
+
 // ---------- Command history (state\sessions\<id>.json, one file per chat-style session) ----------
 
 fn session_id_ok(id: &str) -> bool {
@@ -1756,7 +1819,8 @@ pub fn run() {
             list_sessions,
             load_session,
             save_session,
-            delete_session
+            delete_session,
+            day_glance
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1931,5 +1995,18 @@ mod tests {
         assert!(!session_id_ok("../x"));
         assert!(!session_id_ok(""));
         assert!(!session_id_ok("a/b"));
+    }
+
+    #[test]
+    fn glance_lines() {
+        let d = parse_done_line("- 2026-12-22 09:41 lead-seo [claude]: DONE: 2 drafts | drafts: blog_post \"X\"", "2026-12-22").unwrap();
+        assert_eq!((d.time.as_str(), d.agent.as_str(), d.engine.as_str(), d.text.as_str()), ("09:41", "lead-seo", "claude", "2 drafts"));
+        assert_eq!(d.drafts, "blog_post \"X\"");
+        assert!(parse_done_line("- 2026-12-21 09:41 lead-seo [claude]: DONE: x", "2026-12-22").is_none());
+        assert!(parse_done_line("- 2026-12-22 09:41 lead-seo NOTE: x", "2026-12-22").is_none());
+        let f = parse_fail_line("07:31:02 lead-growth failed on every engine: claude: limit").unwrap();
+        assert_eq!(f.time, "07:31");
+        assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
+        assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
     }
 }
