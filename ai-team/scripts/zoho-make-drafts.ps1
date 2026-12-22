@@ -30,8 +30,9 @@ if (Use-OutcomoraApprovals) {
     if (Test-Suppressed $r.To) { $r.Status = 'Rejected'; continue }
     New-ZohoDraft $r.To $r.Subject $r.Body
     $r.Status = 'InZoho'; $made++
+    Write-Audit 'zoho_draft' $r.Agent 'zoho' '' $r.File "to $($r.To)"
   }
   $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8
 }
 Write-Log 'zoho' "Made $made Zoho drafts"
-if ($made -gt 0) { Send-Alert "Webtricker AI: $made approved emails are in Zoho Drafts. Check the date and press Send in Zoho." }
+if ($made -gt 0) { Send-Alert "Webtricker AI: $made approved emails are in Zoho Drafts. Check the date and press Send in Zoho." 'summary' }

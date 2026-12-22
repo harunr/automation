@@ -127,6 +127,33 @@ and `GEMINI_API_KEY` in `config\.env`; no key = no fallback). Change the order i
 FreeLLMAPI is tried first if `OMNIROUTE_BASE_URL` points at it, then Groq. Press Speak (Ctrl+M) on the Command
 tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop\README.md`.
 
+## 5b. Leave it running (reliability)
+- **Pause all** (red button, top right of the app): stops the run going now, clears the queue, and every scheduled
+  run is skipped until you press **Resume all**. It writes a `*` line into `config\paused.txt`; every script checks
+  it first. Agent pauses stay as they were.
+- **Days off and quiet hours** (Settings > Reliability, saved in `config\hours.json`): no scheduled run starts on
+  a day off (Friday by default). Phone alerts that come in quiet hours (default 23:30 to 07:00) wait and arrive as
+  one message when they end.
+- **Phone alerts** (Telegram, your own chat only, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`): only
+  what needs you: a blocker (login expired, key missing, engine resting), a job that failed on every engine, a PC
+  restart that cut a job off, and a run that made drafts. The same alert is not repeated for 6 hours. Routine
+  notes are off unless you tick them.
+- **One job per target, one Claude run at a time**: a second job on the same site waits (up to 30 minutes);
+  a second Claude run waits up to 20 minutes, then uses the next engine. The lock files in `state\locks\` free
+  themselves if a run crashes.
+- **Audit log** (`logs\audit.csv`, Logs tab > Audit log): one row per run start/end, draft made, flag, approve or
+  reject, Zoho draft, email sent on your press, site push, Pause all. Never keys or message bodies.
+- **Injection guard**: after a run, a draft that carries a link (emails and messages only), an email address or a
+  phone number that is not in the task, target rules or company facts, or text that reads like instructions to an
+  AI, gets the flag `injected?`. "Approve all without risk flags" leaves it out; read it before you approve.
+- **Restart recovery**: Settings > Reliability > Start with Windows opens the app minimized at sign-in. Each time
+  the app opens it runs `scripts\recover.ps1`: jobs a restart cut off are marked `interrupted`; one that had made
+  no drafts runs once more; one that made drafts or pushed to a site never runs again. After a restart you get one
+  alert. Missed scheduled runs start by themselves (Task Scheduler catch-up). Windows waits at the sign-in screen
+  after an update restart, so work continues once you sign in.
+- **Self-test** (Today tab, runs when the app opens): power plan sleep and wake timers, Windows Update active
+  hours, scheduled tasks, disk space, git branch, Pause all. Read only: it changes no Windows setting.
+
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
 and one manual `run-agent.ps1` first and fix any error before registering the schedule.

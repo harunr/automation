@@ -22,11 +22,25 @@ $logDir = Join-Path $Team "logs\$Today"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 Set-Location $Root
 
+# ---------- Pause all, job state ----------
+if (Test-PausedAll) {
+  Say 'PAUSED: Pause all is on (config\paused.txt has *). Press Resume all in the app to run again.'
+  Say 'PHASE: paused'
+  Write-Log 'runner' "$Agent not started: Pause all is on"
+  exit 3
+}
+if ("$env:WT_JOB_ID" -notmatch '^[A-Za-z0-9-]{6,40}$') { $env:WT_JOB_ID = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6)) }
+$JobId = $env:WT_JOB_ID
+$attempt = 1; if ([int]"$env:WT_JOB_ATTEMPT" -gt 1) { $attempt = [int]$env:WT_JOB_ATTEMPT }
+Save-JobState $JobId @{ id = $JobId; agent = $Agent; task = $Task; target = $Target; engine = $Engine; pid = $PID
+  started = (Get-Date).ToString('s'); status = 'running'; drafts = 0; attempt = $attempt }
+Write-Audit 'run_start' $Agent '' $Target '' (Get-Short1 $Task 120)
+
 # ---------- target (config\targets.json) ----------
 $targetCfg = $null
 if ($Target) {
   $targetCfg = Get-Target $Target
-  if (-not $targetCfg) { Say "TARGET: '$Target' is not in config\targets.json"; throw "Unknown target $Target" }
+  if (-not $targetCfg) { Say "TARGET: '$Target' is not in config\targets.json"; Save-JobState $JobId @{ status = 'failed'; why = 'unknown target' }; throw "Unknown target $Target" }
   $tDir = Get-TargetDir $Target
   $tb = New-Object System.Collections.Generic.List[string]
   $tb.Add("TARGET: $Target = $($targetCfg.name) ($($targetCfg.type), adapter $($targetCfg.adapter))$(if ($targetCfg.site_url) { ", $($targetCfg.site_url)" }).")
@@ -52,6 +66,19 @@ if ($Target) {
   }
   $Task = "$Task`n`n" + ($tb -join "`n`n")
   Say "TARGET: $Target ($($targetCfg.name))"
+}
+# One job per target at a time, so two leads never write drafts for the same site at the same moment.
+$targetLock = $null
+if ($Target) {
+  $targetLock = Enter-Lock "target-$Target" 30
+  if (-not $targetLock) {
+    Say "Another job kept target $Target busy for 30 minutes; this run stops without doing anything."
+    Say 'PHASE: failed'
+    Write-Log 'runner' "$Agent skipped: target $Target busy"
+    Save-JobState $JobId @{ status = 'failed'; why = "target $Target busy" }
+    Write-Audit 'run_failed' $Agent '' $Target '' 'target busy for 30 minutes'
+    exit 1
+  }
 }
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
@@ -702,7 +729,16 @@ $result = $null; $used = $null; $tried = @()
 foreach ($e in $order) {
   $eid = $e -replace '^chain:', ''
   Say "ENGINE: $eid ($Agent)"
-  $r = if ($e -like 'chain:*') { Invoke-ChainEngine $eid } else { switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } } }
+  # One Claude run at a time on this PC (your Claude Pro/Max limit is shared); others wait or use the next engine.
+  $isClaude = ($e -eq 'claude') -or ($e -like 'chain:*' -and "$($chainById[$eid].type)" -eq 'claude-login')
+  $claudeLock = $null
+  if ($isClaude) { $claudeLock = Enter-Lock 'engine-claude' 20 }
+  if ($isClaude -and -not $claudeLock) {
+    $r = [pscustomobject]@{ ok = $false; why = 'another Claude run kept Claude busy for 20 minutes'; text = ''; log = '' }
+  } else {
+    try { $r = if ($e -like 'chain:*') { Invoke-ChainEngine $eid } else { switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } } } }
+    finally { Exit-Lock $claudeLock }
+  }
   if ($e -like 'chain:*') {
     # Health and usage per engine: 3 failures in a row = rest for 1 hour; runs counted per day.
     try {
@@ -710,7 +746,7 @@ foreach ($e in $order) {
       if ($r.ok) { $health.Remove($eid) } else {
         $f = 1; if ($health[$eid]) { $f = [int]$health[$eid].fails + 1 }
         $entry = @{ fails = $f; until = '' }
-        if ($f -ge 3) { $entry.until = (Get-Date).AddHours(1).ToString('s'); Send-Alert "Webtricker AI: engine $eid failed 3 times in a row; resting it for 1 hour. Last: $($r.why)" }
+        if ($f -ge 3) { $entry.until = (Get-Date).AddHours(1).ToString('s'); Send-Alert "Webtricker AI: engine $eid failed 3 times in a row; resting it for 1 hour. Last: $($r.why)" 'blocker' }
         $health[$eid] = $entry
       }
       Save-JsonHash $healthFile $health
@@ -728,13 +764,53 @@ foreach ($e in $order) {
 Restore-OverwrittenDrafts $snapshot
 Move-StrayDrafts
 
+$newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
+  Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
+if ($newDrafts.Count) {
+  # Injection guard: a draft that carries a link, email address or phone number that is not in the task, the
+  # target rules or the company facts, or text that reads like instructions to an AI, gets the flag injected?.
+  # Flagged drafts are left out of "Approve all without risk flags".
+  $known = "$Task"
+  foreach ($kf in 'state\memory\company-facts.md', 'state\memory\offers.md') { $kp = Join-Path $Team $kf; if (Test-Path $kp) { $known += "`n" + (Get-Content $kp -Raw -Encoding UTF8) } }
+  $knownLow = $known.ToLower()
+  $knownDigits = ($known -replace '\D', '')
+  foreach ($p in $newDrafts) {
+    try {
+      $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+      $txt = "$($d.subject)`n$($d.body)`n$($d.why)"
+      $why = @()
+      # Blog posts cite outside sources, so only emails, messages and proposals are checked for new links.
+      $linkText = if (@('blog_post', 'blog_revision') -contains "$($d.kind)") { '' } else { $txt }
+      foreach ($m in [regex]::Matches($linkText, '(?i)\b(?:https?://|www\.)([a-z0-9.-]+\.[a-z]{2,})')) {
+        $hostName = $m.Groups[1].Value.ToLower() -replace '^www\.', ''
+        if (-not $knownLow.Contains($hostName)) { $why += "link to $hostName" }
+      }
+      foreach ($m in [regex]::Matches($txt, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')) {
+        $a = $m.Value.ToLower()
+        if (-not $knownLow.Contains($a) -and $a -ne "$($d.to)".ToLower()) { $why += "address $a" }
+      }
+      foreach ($m in [regex]::Matches($txt, '\+?\d[\d\s().-]{8,}\d')) {
+        $digits = $m.Value -replace '\D', ''
+        if ($digits.Length -ge 9 -and -not $knownDigits.Contains($digits)) { $why += 'phone number' }
+      }
+      if ($txt -match '(?i)ignore (all |any )?(previous|prior|above) instructions|system prompt|you are (an? )?(ai|assistant|language model)|disregard (the|your) (rules|instructions)|as an ai\b') { $why += 'instruction-like text' }
+      if ($why.Count) {
+        $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+        $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'injected?' | Select-Object -Unique) -Force
+        $d | Add-Member -NotePropertyName risk_notes -NotePropertyValue ("not in the task or company facts: " + (($why | Select-Object -Unique -First 5) -join ', ')) -Force
+        [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+        Say "FLAG: $(Split-Path $p -Leaf) marked injected? ($(($why | Select-Object -Unique -First 3) -join ', ')). Check it before you approve."
+        Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'injected?'
+      }
+      Write-Audit 'draft_made' $Agent $used $Target (Split-Path $p -Leaf) "$($d.kind)"
+    } catch { Write-Log 'runner' "draft check skipped for $(Split-Path $p -Leaf): $_" }
+  }
+}
+Exit-Lock $targetLock
+
 if ($result) {
   # Shared memory for later runs (every engine): what was done and which drafts were made.
-  try {
-    $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
-      Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
-    Add-TeamNotes $Agent $used "$($result.text)" $newDrafts
-  } catch { Write-Log 'runner' "team-notes.md not updated: $_" }
+  try { Add-TeamNotes $Agent $used "$($result.text)" $newDrafts } catch { Write-Log 'runner' "team-notes.md not updated: $_" }
 }
 
 if (-not $result) {
@@ -742,12 +818,16 @@ if (-not $result) {
   Say $msg
   Say 'PHASE: failed'
   Write-Log 'runner' $msg
-  Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today"
+  Save-JobState $JobId @{ status = 'failed'; drafts = $newDrafts.Count; why = (Get-Short1 $msg 300); ended = (Get-Date).ToString('s') }
+  Write-Audit 'run_failed' $Agent '' $Target '' (Get-Short1 ($tried -join '; ') 180)
+  Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed'
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
 }
-if ($tried.Count -gt 0) { Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" }
+if ($tried.Count -gt 0) { Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" 'progress' }
 Say "Done on $used. Log: $($result.log)"
 Say "PHASE: done on $used"
 Write-Log 'runner' "$Agent ok on $used"
+Save-JobState $JobId @{ status = 'done'; engine = $used; drafts = $newDrafts.Count; ended = (Get-Date).ToString('s') }
+Write-Audit 'run_done' $Agent $used $Target '' "$($newDrafts.Count) draft(s)"
 if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $true; summary = "[$used] $Task" } | Out-Null } catch { Write-Log 'runner' "Run log to Outcomora failed: $_" } }

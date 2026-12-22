@@ -33,6 +33,7 @@ ai-team/config/engines.json
 ai-team/config/claude-extras.json
 ai-team/config/targets.json
 ai-team/config/engine-chain.json
+ai-team/config/hours.json
 ai-team/inbox/**
 ai-team/outbox/**
 ai-team/logs/**
