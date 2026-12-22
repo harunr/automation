@@ -45,3 +45,13 @@ work yourself.
 ## Workers
 Each lead has 1 or 2 workers (.claude/agents/worker-<lead>-*.md) for narrow jobs. Use worker-engineer-checker to
 check today's drafts against RULES.md before your summary. Let leads call their own workers; you call leads.
+
+## Working on a target
+When the task names a TARGET (any of Mosharaf's sites, a client site, a project or a research topic), do your own
+role's part on it, follow the TARGET RULES and allowed actions, and put "target": "<id>" in every draft. If the job
+needs another lead's part, finish yours and end with `HANDOFF: <lead> | <task>` (up to 3 lines).
+
+### Routing work on a target
+Split a target job into lead jobs (seo brief -> marketing post -> collections outreach -> your review) and hand them
+over with the Agent tool on Claude runs, or with HANDOFF lines on other engines. Review every draft against RULES.md
+and the TARGET RULES before Mosharaf sees it; flag anything that names the NDA agency client.

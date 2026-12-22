@@ -2,7 +2,10 @@ param(
   [Parameter(Mandatory)][string]$Agent,
   [Parameter(Mandatory)][string]$Task,
   # auto = use config\engines.json (default: Claude first, Gemini CLI if Claude fails). claude / gemini = that engine only.
-  [ValidateSet('auto','claude','gemini','omniroute')][string]$Engine = 'auto'
+  [ValidateSet('auto','claude','gemini','omniroute')][string]$Engine = 'auto',
+  # Optional target from config\targets.json (a site, project or research topic). Adds its rules, notes and
+  # content list to the task; a private or client target makes the whole run private.
+  [string]$Target = ''
 )
 . "$PSScriptRoot\lib.ps1"
 Import-Env
@@ -18,6 +21,38 @@ New-Item -ItemType Directory -Force $draftDir | Out-Null
 $logDir = Join-Path $Team "logs\$Today"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 Set-Location $Root
+
+# ---------- target (config\targets.json) ----------
+$targetCfg = $null
+if ($Target) {
+  $targetCfg = Get-Target $Target
+  if (-not $targetCfg) { Say "TARGET: '$Target' is not in config\targets.json"; throw "Unknown target $Target" }
+  $tDir = Get-TargetDir $Target
+  $tb = New-Object System.Collections.Generic.List[string]
+  $tb.Add("TARGET: $Target = $($targetCfg.name) ($($targetCfg.type), adapter $($targetCfg.adapter))$(if ($targetCfg.site_url) { ", $($targetCfg.site_url)" }).")
+  $allow = @(@($targetCfg.allow) | Where-Object { @('read','draft','revise') -contains $_ })
+  $tb.Add("You may: $($allow -join ', '). Publishing, sending, deleting and deploying are always Mosharaf's. Put ""target"": ""$Target"" in every draft.")
+  if ("$($targetCfg.type)" -eq 'site') {
+    $tb.Add('Website drafts: kind blog_post (new post: subject = title, body = full HTML content, plus slug, seo_title <=60, seo_description <=160, focus_keyword, excerpt) or blog_revision (change to an existing post: slug from the snapshot, only the fields you change, why = the reason). channel website.')
+  }
+  if ("$($targetCfg.type)" -eq 'research') {
+    $tb.Add("Research target. Topics: $(@($targetCfg.topics) -join '; '). Write a report only, no drafts. Every claim gets its source URL and the date you read it.")
+  }
+  $rf = Join-Path $tDir 'rules.md'
+  if (Test-Path $rf) { $tb.Add("TARGET RULES:`n" + (Get-Short1 (Get-Content $rf -Raw -Encoding UTF8) 3000)) }
+  $nf = Join-Path $tDir 'notes.md'
+  if (Test-Path $nf) { $tb.Add("TARGET NOTES (latest):`n" + ((Get-Content $nf -Encoding UTF8 | Select-Object -Last 15) -join "`n")) }
+  $sf = Join-Path $tDir 'snapshot\posts.json'
+  if (Test-Path $sf) {
+    try {
+      $snap = Get-Content $sf -Raw -Encoding UTF8 | ConvertFrom-Json
+      $lines = @($snap.posts | Select-Object -First 60 | ForEach-Object { "- $($_.slug) | $(if ($_.published) { 'published' } else { 'draft' }) | updated $("$($_.updated)".Substring(0, [Math]::Min(10, "$($_.updated)".Length))) | seo $($_.seo_score) | $($_.title)" })
+      $tb.Add("CONTENT LIST (read $($snap.read_at), $($snap.count) posts; slug | state | updated | seo score | title):`n" + ($lines -join "`n"))
+    } catch { Say "  could not read the target snapshot: $($_.Exception.Message)" }
+  }
+  $Task = "$Task`n`n" + ($tb -join "`n`n")
+  Say "TARGET: $Target ($($targetCfg.name))"
+}
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
 # Private or public task. Private work never goes to a free engine. When unsure: private.
@@ -31,6 +66,7 @@ function Get-TaskPrivacy {
   return 'public'
 }
 $privacy = Get-TaskPrivacy
+if ($targetCfg -and ("$($targetCfg.privacy)" -ne 'public' -or "$($targetCfg.owner)" -eq 'client')) { $privacy = 'private' }
 Say "PRIVACY: $privacy"
 
 # Shared team memory: recent DONE lines, drafts and NOTEs that fit this agent and task (all engines get it).
@@ -321,7 +357,7 @@ function Get-PrivateContext {
 }
 
 function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
-  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','proposal')
+  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','proposal')
   $saved = 0
   foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
     try { $d = $m.Groups[1].Value | ConvertFrom-Json } catch { Write-Log 'runner' 'gemini: skipped a block that is not valid JSON'; continue }

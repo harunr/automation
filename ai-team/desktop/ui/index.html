@@ -85,6 +85,8 @@
             <option value="gemini">Gemini only</option>
             <option value="omniroute">OmniRoute only (public work)</option>
           </select>
+          <label for="target">Target (site, project or research)</label>
+          <select id="target"><option value="">None</option></select>
           <div class="row between taskhead">
             <label for="task">Task</label>
             <div class="voice">
@@ -208,6 +210,18 @@
 
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
+      <div class="card">
+        <h2>Targets</h2>
+        <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
+          <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
+          <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
+          and only when its mode is <b>live</b>. You publish.</p>
+        <div id="targets-list" class="muted small">No targets yet.</div>
+        <div class="row">
+          <button id="targets-refresh" class="tone t-blue">Read post lists</button>
+          <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
+        </div>
+      </div>
       <div class="card">
         <h2>Automation folder</h2>
         <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>

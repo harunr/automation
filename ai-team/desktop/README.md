@@ -141,3 +141,17 @@ The app needs README steps 1 and 2 done first (private files, `config\.env`, Zoh
 ## Not tested yet
 Built and unit-tested on Linux (Rust tests for path checks, `.env` check and the approvals.csv format).
 Not yet run on Windows. If `npm run dev` or a button fails, send the error text.
+
+## Targets: any site, project or research (draft only)
+Copy `ai-team\config\targets.example.json` to `targets.json` (git-ignored, so client names stay on the PC). Each
+target names its type (site, project, research), adapter (`agent-api` for webtricker.com, `wordpress`, `read-only`,
+`none`), what agents may do (`read`, `draft`, `revise` only) and the `.env` variable that holds its key. Rules per
+target go in `state\targets\<id>\rules.md` (from `state\targets\rules.example.md`).
+- **Command > Target** picks one; the runner adds its rules, notes and post list to the task (all engines). A private or
+  client target makes the run private (Claude login / paid Gemini only).
+- **Settings > Targets**: list, key set or missing, **Read post lists** (`target-snapshot`), **Send approved website
+  drafts** (`push-target-drafts`). A target in `mode: dry-run` (the default) only logs what it would send; set
+  `"mode": "live"` after you check a few. Sites get UNPUBLISHED drafts only; you publish on the site.
+- Drafts tab shows website drafts rendered in a sandboxed frame, with the slug and SEO title/description lengths.
+- Schedule: `WebsiteNewPost` (Tue, Thu 10:00) and `WebsiteRefresh` (Wed 10:00) run on the `webtricker` target; run
+  `register-tasks.ps1` again to add them. Agents hand work to each other with `HANDOFF:` lines (see RULES.md).
