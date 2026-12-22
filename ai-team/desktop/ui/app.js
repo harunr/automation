@@ -122,7 +122,7 @@
       if (t.dataset.view === "drafts") loadDrafts();
       if (t.dataset.view === "logs") loadLogs();
       if (t.dataset.view === "team") loadTeam();
-      if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); loadProposals(); }
+      if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); loadProposals(); loadTracker(); }
     });
   }
 
@@ -295,6 +295,7 @@
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
       else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
       else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: null });
+      else if (it.kind === "tracker-undo") id = await invoke("tracker_undo", { batch: it.batch });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -370,6 +371,7 @@
     const p = e.payload;
     if (p.id !== currentRun) return;
     const ok = p.code === 0;
+    if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
     if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
     else clearInterval(statTimer);
@@ -922,6 +924,75 @@
     $("site-url").value = "";
     goTab("command");
   });
+  let trackerApproved = {};
+  // ---------- Settings > Tracker: approve each tab once, then updates run by themselves ----------
+  async function loadTracker() {
+    let m = null;
+    try { m = await invoke("tracker_map"); } catch (e) { $("trk-tabs").textContent = String(e); return; }
+    const rules = (m.rules && m.rules.rules) || [];
+    const events = (m.rules && m.rules.events) || {};
+    const tabsInfo = {};
+    for (const t of ((m.schema && m.schema.tabs) || [])) tabsInfo[t.tab] = t;
+    const approval = (m.approval && m.approval.tabs) || {};
+    trackerApproved = approval;
+    $("trk-read").textContent = m.schema && m.schema.read_at ? "Columns read " + m.schema.read_at : "Columns not read yet";
+    const byTab = {};
+    for (const r of rules) (byTab[r.tab] = byTab[r.tab] || []).push(r);
+    const ready = [];
+    const cards = Object.keys(byTab).map((tab) => {
+      const info2 = tabsInfo[tab];
+      const head = info2 ? (info2.header || []).map((h) => String(h).trim()) : null;
+      let missingAny = false;
+      const lines = byTab[tab].map((r) => {
+        const cols = [...new Set([...Object.keys(r.match || {}), ...Object.keys(r.set || {})])];
+        const miss = head ? cols.filter((c) => !head.includes(c)) : [];
+        if (miss.length) missingAny = true;
+        return el("li", {},
+          el("span", { text: `${events[r.event] || r.event}: ${r.what || ""}. ` }),
+          el("span", { class: "muted", text: `Finds the row by ${Object.keys(r.match || {}).join(" + ")}; ${r.mode === "add" ? "adds to" : "writes"} ${Object.keys(r.set || {}).join(", ")}.` }),
+          miss.length ? el("span", { class: "miss", text: ` Missing in the sheet: ${miss.join(", ")} (skipped).` }) : el("span"));
+      });
+      const ap = approval[tab] && approval[tab].approved;
+      const state = !head ? "Read the sheet's columns first" : (info2.editable === false ? "This tab is not in the script's EDIT_TABS" : missingAny ? "Some columns are missing" : "All columns found");
+      if (head && !ap && !missingAny && info2.editable !== false) ready.push(tab);
+      return el("div", { class: "trk-tab" },
+        el("div", { class: "row between" },
+          el("div", {}, el("b", { text: tab }), el("span", { class: "muted small", text: "  " + state + (ap ? ` · on since ${approval[tab].from}` : "") })),
+          ap ? el("button", { type: "button", class: "tone t-red", text: "Turn off", onclick: () => setTrackerTab(tab, false) })
+            : el("button", { type: "button", class: "tone t-green", text: "Approve", disabled: !head || info2.editable === false,
+              title: "From today on, this tab updates by itself", onclick: () => setTrackerTab(tab, true) })),
+        el("ul", {}, ...lines));
+    });
+    $("trk-tabs").replaceChildren(...(cards.length ? cards : [el("div", { class: "muted", text: "No rules in config\\tracker-rules.json." })]));
+    $("trk-approve-all").disabled = !ready.length;
+    $("trk-approve-all").dataset.tabs = ready.join("|");
+    $("trk-approve-all").textContent = ready.length ? `Approve ${ready.length} tab(s) whose columns were all found` : "Nothing left to approve";
+    const batches = m.batches || [];
+    $("trk-batches").replaceChildren(...(batches.length ? batches.map((b) => {
+      const u = b.undone;
+      const x = el("li", {},
+        el("span", { text: `${b.at}: ${b.cells} cell(s) · ${b.tabs || ""}` }),
+        u ? el("span", { class: "muted", text: `  · undone ${u.undone_at} (${u.restored} put back${u.changed_since ? `, ${u.changed_since} changed since and left` : ""})` })
+          : el("button", { type: "button", class: "tone t-slate", style: "margin-left:8px;font-size:11px;padding:2px 8px", text: "Undo",
+            title: "Puts back the old values of this batch. Cells changed since are left alone; rows it added stay.",
+            onclick: () => { if (confirm(`Undo the tracker changes from ${b.at}? Old values go back where nobody changed the cell since. Added rows stay (rows are never deleted).`)) addItem({ kind: "tracker-undo", batch: b.batch, files: [], links: [], label: `Undo tracker changes from ${b.at}` }); } }));
+      return x;
+    }) : [li("No changes yet.", "muted")]));
+  }
+  async function setTrackerTab(tab, on) {
+    try { await invoke("set_tracker_approval", { tab, approved: on }); } catch (e) { banner(String(e)); return; }
+    loadTracker();
+  }
+  $("trk-approve-all").addEventListener("click", async () => {
+    const tabs = ($("trk-approve-all").dataset.tabs || "").split("|").filter(Boolean);
+    if (!tabs.length) return;
+    if (!confirm(`Approve ${tabs.join(", ")}? From today on these tabs update by themselves after every run. Nothing is deleted, and every change can be undone here.`)) return;
+    for (const t of tabs) { try { await invoke("set_tracker_approval", { tab: t, approved: true }); } catch (e) { banner(String(e)); } }
+    loadTracker();
+  });
+  $("trk-schema").addEventListener("click", () => runScript("tracker-schema", "read the tracker's tabs and columns (reads only)"));
+  $("trk-push").addEventListener("click", () => runScript("push-tracker", "update the tracker now"));
+
   async function loadProposals() {
     let list = [];
     try { list = await invoke("list_proposals"); } catch (_) { list = []; }
@@ -975,14 +1046,44 @@
     const what = i.title.length > 400 ? i.title.slice(0, 400) + "…" : i.title;
     return `From today's plan (${SOURCE_LABEL[i.source] || i.source}, ${i.due}): ${what}. Draft what you can for this, and list anything that needs me.`;
   }
+  // Done marks: key = source|id (Plan_3_6M items by title, as their row number can move).
+  const doneKey = (i) => `${i.source}|${i.source === "plan" ? i.title : i.id || i.title}`;
+  let doneMap = {};
+  async function loadTrackerApproval() {
+    try { const m = await invoke("tracker_map"); trackerApproved = (m && m.approval && m.approval.tabs) || {}; } catch (_) { trackerApproved = {}; }
+  }
+  // Items that count toward today's %: due today or overdue (not "coming up" or scheduled ones).
+  function countsToday(i) {
+    if (i.source === "90d_schedule") return false;
+    if (i.source === "plan") {
+      if (i.overdue) return true;
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(i.due || "");
+      return !!m && m[1] <= info.today;
+    }
+    return true;
+  }
+  async function markDone(i, done) {
+    let queued = false;
+    try { queued = await invoke("mark_done", { key: doneKey(i), title: i.title, source: i.source, done }); }
+    catch (e) { banner(String(e)); return; }
+    if (done && queued) {
+      await loadTrackerApproval();
+      if (trackerApproved.Plan_3_6M && trackerApproved.Plan_3_6M.approved) runScript("push-tracker", "Done? in Plan_3_6M and other tracker updates");
+      else $("plan-note").textContent = "Marked done. The tracker's Plan_3_6M tab updates once you approve it in Settings > Tracker (one time).";
+    }
+    if (done && i.source === "90d_task") $("plan-note").textContent = "Marked done here. Outcomora still lists it until it is ticked there.";
+    loadPlan();
+  }
   async function loadPlan() {
     let p = null;
     try { p = await invoke("today_plan"); } catch (e) { $("plan-status").textContent = String(e); return; }
+    try { doneMap = (await invoke("done_list")) || {}; } catch (_) { doneMap = {}; }
     if (!p) {
       $("plan-day").textContent = "";
       $("plan-synced").textContent = "";
       $("plan-status").textContent = "Not synced yet. Press Refresh plan (it also runs every morning before the agents).";
       $("plan-list").replaceChildren();
+      updateProgress([]);
       return;
     }
     $("plan-day").textContent = p.day_number ? `· Day ${p.day_number}/90` : "";
@@ -992,22 +1093,81 @@
       el("span", { class: /^ok/.test(st.outcomora || "") ? "okc" : "warnc", text: "Outcomora 90D: " + (st.outcomora || "?") }),
       el("span", { text: "  ·  " }),
       el("span", { class: /^ok/.test(st.plan || "") ? "okc" : "warnc", text: "Plan_3_6M: " + (st.plan || "?") }));
-    const items = Array.isArray(p.items) ? p.items : (p.items ? [p.items] : []);
+    const all = Array.isArray(p.items) ? p.items : (p.items ? [p.items] : []);
+    const items = all.filter((i) => !doneMap[doneKey(i)]);
     const used = new Set();
     const groups = [];
+    const row = (i, isDone) => el("div", { class: "plan-item" + (i.overdue && !isDone ? " late" : "") + (isDone ? " done" : "") },
+      el("button", { class: "tone " + toneOf(i.owner || "lead-engineer") + " plan-owner", text: shortOf(i.owner || "lead-engineer"), title: "Give this to " + (i.owner || "lead-engineer"),
+        onclick: () => { giveTask(i.owner || "lead-engineer"); $("task").value = planTaskText(i); } }),
+      el("div", { class: "plan-text" },
+        el("div", { text: i.title }),
+        el("div", { class: "muted small", text: [SOURCE_LABEL[i.source] || i.source, i.due, i.detail].filter(Boolean).join(" · ") })),
+      isDone
+        ? el("button", { class: "plan-done", type: "button", text: "Undo", title: "Not done after all (a tracker change already made stays; undo it in Settings > Tracker)", onclick: () => markDone(i, false) })
+        : el("button", { class: "tone t-green plan-done", type: "button", text: "Done",
+          title: i.source === "plan" ? "Marks it done here and sets Done? in the tracker's Plan_3_6M tab" : "Marks it done for today's progress", onclick: () => markDone(i, true) }));
     for (const [name, test] of PLAN_GROUPS) {
       const list = items.filter((i, k) => !used.has(k) && test(i) && used.add(k));
       if (!list.length) continue;
-      groups.push(el("h3", { class: "plan-group", text: `${name} (${list.length})` }),
-        ...list.map((i) => el("div", { class: "plan-item" + (i.overdue ? " late" : "") },
-          el("button", { class: "tone " + toneOf(i.owner) + " plan-owner", text: shortOf(i.owner), title: "Give this to " + i.owner,
-            onclick: () => { giveTask(i.owner); $("task").value = planTaskText(i); } }),
-          el("div", { class: "plan-text" },
-            el("div", { text: i.title }),
-            el("div", { class: "muted small", text: [SOURCE_LABEL[i.source] || i.source, i.due, i.detail].filter(Boolean).join(" · ") })))));
+      groups.push(el("h3", { class: "plan-group", text: `${name} (${list.length})` }), ...list.map((i) => row(i, false)));
     }
+    const doneToday = Object.entries(doneMap).filter(([, v]) => v.date === info.today)
+      .map(([k, v]) => ({ source: v.source, id: k.slice(k.indexOf("|") + 1), title: v.title, due: "done " + (v.at || ""), detail: "", owner: "" }));
+    if (doneToday.length) groups.push(el("h3", { class: "plan-group", text: `Done today (${doneToday.length})` }), ...doneToday.map((i) => row(i, true)));
     $("plan-list").replaceChildren(...(groups.length ? groups : [el("div", { class: "empty", text: "Nothing in today's plan." })]));
+    updateProgress(items, doneToday.length);
   }
+
+  // ---------- Today's progress: % of today's items done, and a 7/30-day graph ----------
+  let progDays = 7;
+  async function updateProgress(openItems, doneMarks = 0) {
+    let drafts = [];
+    try { drafts = (await invoke("list_drafts", { days: 1 })) || []; } catch (_) { drafts = []; }
+    const today = drafts.filter((d) => d.date === info.today);
+    const decided = today.filter((d) => d.status !== "Pending").length;
+    const due = openItems.filter(countsToday).length;
+    const total = due + doneMarks + today.length;
+    const done = doneMarks + decided;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    $("prog-pct").textContent = total ? pct + "%" : "–";
+    $("prog-count").textContent = total ? `${done} of ${total} done (plan ${doneMarks}/${doneMarks + due}, drafts ${decided}/${today.length})` : "Nothing due today yet";
+    $("prog-fill").style.width = pct + "%";
+    try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided } }); } catch (_) { /* graph keeps older days */ }
+    drawProgress();
+  }
+  async function drawProgress() {
+    let rows = [];
+    try { rows = (await invoke("list_progress", { days: progDays })) || []; } catch (_) { rows = []; }
+    const byDate = Object.fromEntries(rows.map((r) => [r.date, r]));
+    const days = [];
+    for (let k = progDays - 1; k >= 0; k--) { const d = new Date(); d.setDate(d.getDate() - k); days.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`); }
+    const W = 700, H = 130, top = 8, bottom = 22, left = 28, gap = progDays > 10 ? 3 : 10;
+    const bw = (W - left - gap * days.length) / days.length;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
+    const mk = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v); if (text != null) e.textContent = text; return e; };
+    for (const v of [0, 50, 100]) {
+      const y = top + (H - top - bottom) * (1 - v / 100);
+      svg.append(mk("line", { class: "grid", x1: left, x2: W, y1: y, y2: y }), mk("text", { x: 0, y: y + 3 }, v + "%"));
+    }
+    let withData = 0;
+    days.forEach((d, k) => {
+      const r = byDate[d];
+      const pct = r && r.total ? Math.round((r.done / r.total) * 100) : 0;
+      if (r && r.total) withData++;
+      const h = (H - top - bottom) * pct / 100;
+      const x = left + gap / 2 + k * (bw + gap);
+      const bar = mk("rect", { class: "bar" + (d === info.today ? " today" : ""), x, y: H - bottom - h, width: bw, height: Math.max(h, r && r.total ? 1 : 0), rx: 2 });
+      bar.append(mk("title", {}, r && r.total ? `${d}: ${pct}% (${r.done} of ${r.total})` : `${d}: nothing saved`));
+      svg.append(bar);
+      if (progDays <= 10 || k % 5 === 0 || k === days.length - 1) svg.append(mk("text", { x: x + bw / 2 - 12, y: H - 6 }, d.slice(5)));
+    });
+    $("prog-chart").replaceChildren(svg);
+    $("prog-note").textContent = withData ? "" : "(the graph fills in day by day)";
+  }
+  document.querySelectorAll('input[name="prog-days"]').forEach((r) => r.addEventListener("change", () => { progDays = Number(r.value); drawProgress(); }));
   $("plan-refresh").addEventListener("click", () => runScript("sync-90d", "refresh today's plan (reads only)").catch(() => {}));
 
 

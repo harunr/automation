@@ -37,7 +37,8 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),
     ("push-metrics", "Push today's KPIs to Outcomora"),
-    ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
+    ("push-tracker", "Update your Google Sheets tracker: AI tabs, plus the tabs you approved in Settings > Tracker (never deletes rows)"),
+    ("tracker-schema", "Read your tracker's tab names and column headers for Settings > Tracker (reads only)"),
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
@@ -2434,6 +2435,182 @@ fn discard_proposal(app: AppHandle, state: State<AppState>, id: String) -> Resul
     fs::write(&pfile, serde_json::to_vec_pretty(&prop).unwrap_or_default()).map_err(|e| e.to_string())
 }
 
+// ---------- Google Sheets tracker: one-time approval per tab, change log, undo ----------
+
+fn read_json_bom(p: &Path) -> serde_json::Value {
+    fs::read(p)
+        .ok()
+        .and_then(|b| serde_json::from_str(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+fn write_json_atomic(p: &Path, v: &serde_json::Value) -> Result<(), String> {
+    if let Some(d) = p.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    let tmp = p.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, p).map_err(|e| e.to_string())
+}
+
+/// Tabs that config\tracker-rules.json writes to.
+fn tracker_rule_tabs(t: &Path) -> Vec<String> {
+    let rules = read_json_bom(&t.join("config").join("tracker-rules.json"));
+    let mut tabs: Vec<String> = rules
+        .get("rules")
+        .and_then(|r| r.as_array())
+        .map(|a| a.iter().filter_map(|r| r.get("tab").and_then(|x| x.as_str()).map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    tabs.sort();
+    tabs.dedup();
+    tabs
+}
+
+fn batch_id_ok(s: &str) -> bool {
+    (6..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Rules, the sheet's columns (from tracker-schema.ps1), your approvals and the last change batches.
+#[tauri::command]
+fn tracker_map(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let t = team(&app, &state);
+    let s = t.join("state");
+    let mut batches: Vec<serde_json::Value> = vec![];
+    if let Ok(text) = fs::read_to_string(s.join("tracker-batches.jsonl")) {
+        for line in text.lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim_start_matches('\u{feff}')) else { continue };
+            let id = jstr(&v, "batch");
+            if v.get("undone_at").is_some() {
+                if let Some(b) = batches.iter_mut().rev().find(|b| jstr(b, "batch") == id) {
+                    b["undone"] = v.clone();
+                }
+            } else if !id.is_empty() {
+                batches.push(v);
+            }
+        }
+    }
+    let keep = batches.len().saturating_sub(40);
+    let batches: Vec<_> = batches.into_iter().skip(keep).rev().collect();
+    serde_json::json!({
+        "rules": read_json_bom(&t.join("config").join("tracker-rules.json")),
+        "schema": read_json_bom(&s.join("tracker-schema.json")),
+        "approval": read_json_bom(&s.join("tracker-approval.json")),
+        "batches": batches,
+    })
+}
+
+/// Approves (or takes back) one tab for automatic updates. Only events from today on are sent to it.
+#[tauri::command]
+fn set_tracker_approval(app: AppHandle, state: State<AppState>, tab: String, approved: bool) -> Result<(), String> {
+    let t = team(&app, &state);
+    if !tracker_rule_tabs(&t).contains(&tab) {
+        return Err(format!("{tab} is not a tab in config\\tracker-rules.json."));
+    }
+    let p = t.join("state").join("tracker-approval.json");
+    let mut v = read_json_bom(&p);
+    if !v.is_object() {
+        v = serde_json::json!({ "_note": "Tabs you approved in Settings > Tracker. push-tracker.ps1 updates only these, and only with events from 'from' on." });
+    }
+    if !v.get("tabs").map(|x| x.is_object()).unwrap_or(false) {
+        v["tabs"] = serde_json::json!({});
+    }
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+    let keep_from = v["tabs"].get(&tab).filter(|x| x.get("approved").and_then(|a| a.as_bool()).unwrap_or(false)).map(|x| jstr(x, "from"));
+    v["tabs"][&tab] = serde_json::json!({
+        "approved": approved,
+        "from": if approved { keep_from.filter(|f| valid_date(f)).unwrap_or_else(today) } else { String::new() },
+        "at": now,
+    });
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Target", "tracker"), ("Action", if approved { "tracker_tab_approved" } else { "tracker_tab_off" }), ("File", tab.as_str()), ("Note", "by you in the app")]);
+    Ok(())
+}
+
+/// Puts back the old values of one change batch (runs push-tracker.ps1 -Undo).
+#[tauri::command]
+fn tracker_undo(app: AppHandle, state: State<AppState>, batch: String) -> Result<u64, String> {
+    if !batch_id_ok(&batch) {
+        return Err("Bad batch id.".into());
+    }
+    start(app, &state, "push-tracker", vec!["-Undo".into(), batch.clone()], format!("Undo tracker batch {batch}"), None)
+}
+
+// ---------- Done marks on Today's plan, and the daily % done ----------
+
+fn done_key_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 600 && !s.contains('\n') && !s.contains('\r')
+}
+
+/// Every item you marked Done (key -> date, title, source). Kept 60 days.
+#[tauri::command]
+fn done_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&team(&app, &state).join("state").join("done.json"));
+    if v.is_object() { v } else { serde_json::json!({}) }
+}
+
+/// Marks a plan item Done (or not). A Plan_3_6M item also queues a tracker update (Done? column), which
+/// push-tracker.ps1 sends if you approved the Plan_3_6M tab.
+#[tauri::command]
+fn mark_done(app: AppHandle, state: State<AppState>, key: String, title: String, source: String, done: bool) -> Result<bool, String> {
+    if !done_key_ok(&key) || title.len() > 2000 || !["90d_task", "90d_job", "90d_schedule", "plan", "draft"].contains(&source.as_str()) {
+        return Err("Bad item.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("state").join("done.json");
+    let mut v = read_json_bom(&p);
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    let day = today();
+    let obj = v.as_object_mut().unwrap();
+    let cutoff = (chrono::Local::now().date_naive() - chrono::Duration::days(60)).format("%Y-%m-%d").to_string();
+    obj.retain(|_, x| jstr(x, "date") >= cutoff);
+    let mut queued = false;
+    if done {
+        obj.insert(key.clone(), serde_json::json!({ "date": day, "title": title, "source": source, "at": chrono::Local::now().format("%H:%M").to_string() }));
+        if source == "plan" {
+            let line = serde_json::json!({ "event": "plan_done", "key": format!("plan|{title}"), "date": day, "fields": { "title": title, "date": day } });
+            let q = t.join("state").join("tracker-queue.jsonl");
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().create(true).append(true).open(&q).map_err(|e| e.to_string())?;
+            writeln!(f, "{line}").map_err(|e| e.to_string())?;
+            queued = true;
+        }
+    } else {
+        obj.remove(&key);
+    }
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", if done { "plan_done" } else { "plan_not_done" }), ("File", source.as_str()), ("Note", &title.chars().take(150).collect::<String>())]);
+    Ok(queued)
+}
+
+/// Saves today's progress (items due today, how many done) for the graph on Today.
+#[tauri::command]
+fn save_progress(app: AppHandle, state: State<AppState>, date: String, total: u32, done: u32, parts: serde_json::Value) -> Result<(), String> {
+    if !valid_date(&date) || done > total || total > 10000 {
+        return Err("Bad progress.".into());
+    }
+    let p = team(&app, &state).join("state").join("progress").join(format!("{date}.json"));
+    write_json_atomic(&p, &serde_json::json!({ "date": date, "total": total, "done": done, "parts": parts, "saved_at": chrono::Local::now().format("%H:%M").to_string() }))
+}
+
+/// The last `days` days of saved progress, oldest first (days with nothing saved are left out).
+#[tauri::command]
+fn list_progress(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
+    let dir = team(&app, &state).join("state").join("progress");
+    let days = days.unwrap_or(30).clamp(1, 120) as i64;
+    let now = chrono::Local::now().date_naive();
+    let mut out = vec![];
+    for i in (0..days).rev() {
+        let d = (now - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+        let v = read_json_bom(&dir.join(format!("{d}.json")));
+        if v.is_object() {
+            out.push(v);
+        }
+    }
+    out
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -2890,7 +3067,14 @@ pub fn run() {
             inspect_site,
             list_proposals,
             approve_proposal,
-            discard_proposal
+            discard_proposal,
+            tracker_map,
+            set_tracker_approval,
+            tracker_undo,
+            done_list,
+            mark_done,
+            save_progress,
+            list_progress
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -3218,4 +3402,14 @@ mod tests {
         let g = EngineEntry { id: "gemini2".into(), kind: "gemini-key".into(), on: true, private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 };
         assert!(engine_entry_ok(&g).is_err());
     }
+    #[test]
+    fn tracker_helpers() {
+        assert!(batch_id_ok("b20261222141941-583b"));
+        assert!(!batch_id_ok("b2026; rm"));
+        assert!(!batch_id_ok("short"));
+        assert!(done_key_ok("plan|30-day gate review"));
+        assert!(!done_key_ok("a\nb"));
+        assert!(!done_key_ok(""));
+    }
+
 }

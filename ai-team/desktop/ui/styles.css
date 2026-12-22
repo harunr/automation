@@ -188,3 +188,29 @@ table.audit { width: 100%; border-collapse: collapse; font-size: 12px; }
 table.audit th, table.audit td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line, #e5e7eb); vertical-align: top; }
 table.audit td.mono { font-family: var(--mono); }
 .dayoff { margin-right: 10px; }
+/* Long lists keep a fixed height and scroll inside, so a page does not grow long. */
+.scrollbox { max-height: 300px; overflow: auto; padding-right: 4px; }
+.scrollbox.tall { max-height: 420px; }
+.scrollbox.short { max-height: 220px; }
+.glance-grid .glist { max-height: 210px; overflow: auto; padding-right: 4px; }
+.declist, #checks, #selftest { max-height: 200px; overflow: auto; padding-right: 4px; }
+#proposals, #targets-list { max-height: 360px; overflow: auto; }
+.drafts { max-height: calc(100vh - 230px); overflow: auto; padding-right: 4px; }
+#board-notes { max-height: 240px; overflow: auto; }
+/* Today's progress */
+.progress-row { display: flex; align-items: center; gap: 18px; margin: 4px 0 10px; }
+.prog-big { display: flex; flex-direction: column; min-width: 150px; }
+.prog-bar { flex: 1; height: 12px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.prog-bar > div { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
+.prog-chart svg { width: 100%; height: 130px; display: block; }
+.prog-chart .bar { fill: color-mix(in srgb, var(--accent) 70%, var(--card)); }
+.prog-chart .bar.today { fill: var(--ok); }
+.prog-chart .grid { stroke: var(--line); stroke-width: 1; }
+.prog-chart text { fill: var(--muted); font-size: 10px; font-family: inherit; }
+.plan-done { min-width: 64px; font-size: 12px; padding: 4px 8px; }
+.plan-item.done .plan-text > div:first-child { text-decoration: line-through; color: var(--muted); }
+/* Tracker tab approvals */
+.trk-tab { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.trk-tab .row { margin-top: 0; }
+.trk-tab ul { margin: 4px 0 0 18px; padding: 0; font-size: 12px; }
+.trk-tab .miss { color: var(--warn); }

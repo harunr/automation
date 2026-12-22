@@ -29,7 +29,15 @@ which sends that one email from your Zoho account after you confirm (see "Email 
   (rules in `config\plan-owners.json`, edit them freely); its button opens Command with that lead and the item as the
   task. `scripts\sync-90d.ps1` does the reading, every morning before the agents (schedule.json) and when you press
   **Refresh plan**; it saves `state\today-plan.json`. When a lead runs, it also gets its own plan items in its team
-  memory (Claude and private engines only). Nothing is marked done or changed in Outcomora or the tracker.
+  memory (Claude and private engines only). Reading changes nothing. **Done** on an item marks it done in the app
+  (`state\done.json`); on a Plan_3_6M item it also queues the tracker's Done? cell, which `push-tracker` writes if you
+  approved that tab. A 90D task is not ticked in Outcomora by this (tick it there). Long lists on every tab keep a fixed
+  height and scroll inside.
+- **Today's progress (Today tab, top):** % of today's items done (plan items due today or overdue, jobs waiting on you,
+  and today's drafts; done = marked Done or decided) with a 7 or 30 day bar graph. Saved per day in `state\progress\`.
+- **Settings > Tracker:** one card per tracker tab with what each rule writes and whether its columns exist (press
+  **Read the sheet's columns** first). **Approve** once per tab; after that updates run by themselves. The change list
+  shows each batch with **Undo**.
 - **Team tab:** one view per lead (engineer, collections, communication, data-ads, developer, growth, marketing,
   seo): what it does, Public or Private, its model, its workers, its drafts (waiting, approved, in Zoho, rejected,
   last 30 days), its runs and reports from the last 7 days (click one to read it), **Give a task** (opens Command with
