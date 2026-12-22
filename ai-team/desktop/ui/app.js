@@ -283,6 +283,7 @@
     try {
       if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null });
       else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan });
+      else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -738,9 +739,11 @@
     } else {
       card.append(el("div", { class: "body", text: d.body }));
     }
-    const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite";
+    const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
+    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
     const actions = el("div", { class: "row" },
-      el("button", { class: "tone t-green solid", text: "Approve", onclick: () => mark(d, "Approved") }),
+      el("button", { class: "tone t-green solid", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
+      isMail ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
       el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       el("span", { class: "muted small", text: d.file }));
@@ -748,7 +751,7 @@
       for (const b of actions.querySelectorAll("button")) b.disabled = true;
       actions.append(el("span", { class: "muted small", text: info.outcomora_mode
         ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
-        : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
+        : d.status === "Sent" ? "Sent from Zoho on your press." : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
     }
     card.append(actions);
     return card;
@@ -772,6 +775,14 @@
       parts.push(frame);
     }
     return parts;
+  }
+
+  // Sends one email from Zoho, only on his own press and confirm. Runs in the queue like any other command.
+  function sendNow(d) {
+    const ok = confirm(`Send this email now from your Zoho account?\n\nTo: ${d.to}\nSubject: ${d.subject || "(no subject)"}\n\nIt goes out right away and can't be taken back.`);
+    if (!ok) return;
+    goTab("command");
+    addItem({ kind: "send", date: d.date, file: d.file, files: [], links: [], label: `Send via Zoho to ${d.to}: ${d.subject || ""}` });
   }
 
   async function mark(d, status) {
