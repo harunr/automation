@@ -159,3 +159,13 @@ textarea.dropping { outline: 2px dashed var(--violet); outline-offset: 2px; }
 .thread .status.done { color: #1d7a3a; } .thread .status.failed, .thread .status.stopped { color: #b42318; } .thread .status.running { color: #3b3bb3; }
 .thread .loose { font-size: 12px; margin: 4px 0; }
 @media (max-width: 900px) { .session-layout { grid-template-columns: 1fr; } .history { border-right: 0; } }
+/* Today at a glance */
+.glance-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.glance h3 { font-size: 13px; margin: 6px 0; }
+.glist { list-style: none; padding: 0; margin: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+.glist li { padding: 4px 6px; border-radius: 6px; background: var(--bg); word-break: break-word; }
+.glist li.link { cursor: pointer; } .glist li.link:hover { outline: 1px solid var(--accent, #5b5bd6); }
+.glist li.warn { color: #8a5a00; } .glist li.bad { color: #b42318; } .glist li.ok { color: #1d7a3a; } .glist li.muted { opacity: .7; }
+.glance-strip { font-size: 12.5px; padding: 6px 10px; margin: 0 0 10px; border-radius: 8px; background: var(--bg); cursor: pointer; }
+.glance-strip.bad { color: #b42318; }
+@media (max-width: 1100px) { .glance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

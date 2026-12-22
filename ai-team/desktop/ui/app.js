@@ -868,8 +868,71 @@
   }
   $("plan-refresh").addEventListener("click", () => runScript("sync-90d", "refresh today's plan (reads only)").catch(() => {}));
 
+
+  // ---------- Today at a glance: waiting on you, done, failed, next runs ----------
+  // Next runs mirror register-tasks.ps1 (Friday off for the daily runs). [days (0=Sun), "HH:MM", label]
+  const SCHEDULE = [
+    [[0, 1, 2, 3, 4, 6], "07:30", "Morning run"], [[0, 1, 2, 3, 4, 6], "13:00", "Midday run"],
+    [[0, 1, 2, 3, 4, 6], "19:30", "Evening run (job applications)"], [[0, 1, 2, 3, 4, 6], "23:00", "Night run (KPIs, summary)"],
+    [[0], "09:30", "Weekly SEO, content and growth"], [[6], "18:00", "Weekly scorecard"],
+    [[2, 4], "10:00", "Website: new post"], [[3], "10:00", "Website: refresh an older post"],
+  ];
+  function nextRuns(n) {
+    const now = new Date(), out = [];
+    for (let add = 0; add < 8 && out.length < n * 3; add++) {
+      const d = new Date(now); d.setDate(now.getDate() + add);
+      for (const [days, hm, label] of SCHEDULE) {
+        if (!days.includes(d.getDay())) continue;
+        const [h, m] = hm.split(":").map(Number);
+        const at = new Date(d); at.setHours(h, m, 0, 0);
+        if (at > now) out.push([at, label]);
+      }
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.slice(0, n);
+  }
+  const dayWord = (d) => { const t = new Date(); const tm = new Date(t); tm.setDate(t.getDate() + 1);
+    return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === tm.toDateString() ? "Tomorrow" : d.toLocaleString("en", { weekday: "short" }); };
+  function li(text, cls, onclick) { const x = el("li", { class: cls || "", text }); if (onclick) { x.classList.add("link"); x.addEventListener("click", onclick); } return x; }
+  const goTab = (v) => document.querySelector(`.tab[data-view="${v}"]`).click();
+  async function loadGlance() {
+    let g = { done: [], failed: [], date: "" }, o = null, drafts = [], plan = null;
+    try { g = (await invoke("day_glance", {})) || g; } catch (_) { /* keep empty */ }
+    try { o = await invoke("overview"); } catch (_) { /* keep empty */ }
+    try { drafts = (await invoke("list_drafts", { days: 14 })) || []; } catch (_) { drafts = []; }
+    try { plan = await invoke("today_plan"); } catch (_) { plan = null; }
+    g.done = g.done || []; g.failed = g.failed || [];
+    const pending = drafts.filter((d) => d.status === "Pending");
+    const byAgent = {};
+    for (const d of pending) byAgent[d.agent] = (byAgent[d.agent] || 0) + 1;
+    const web = drafts.filter((d) => d.status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")).length;
+    const jobs = plan && Array.isArray(plan.items) ? plan.items.filter((i) => i.source === "90d_job").length : 0;
+    const badChecks = o && o.checks ? o.checks.filter((c) => !c.ok) : [];
+    const waiting = [];
+    if (pending.length) waiting.push(li(`${pending.length} draft(s) to approve: ` + Object.entries(byAgent).map(([a, n]) => `${a.replace("lead-", "")} ${n}`).join(", "), "warn", () => goTab("drafts")));
+    if (o && o.approved_not_in_zoho) waiting.push(li(`${o.approved_not_in_zoho} approved email(s) not in Zoho yet`, "", () => goTab("drafts")));
+    if (web) waiting.push(li(`${web} approved website draft(s) not sent to the site yet (Settings > Targets)`, "", () => goTab("settings")));
+    if (jobs) waiting.push(li(`${jobs} job application(s) waiting on you in Outcomora 90D`, "", null));
+    for (const c of badChecks) waiting.push(li(`Setup: ${c.name}: ${c.note}`, "bad", null));
+    if (!waiting.length) waiting.push(li("Nothing. You're clear.", "ok"));
+    $("g-waiting").replaceChildren(...waiting);
+    $("g-done").replaceChildren(...(g.done.length ? g.done.slice(-12).reverse().map((d) =>
+      li(`${d.time} ${d.agent.replace("lead-", "")} (${d.engine}): ${d.text}${d.drafts ? " | " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
+    $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => li(`${f.time} ${f.text}`, "bad", () => goTab("logs"))) : [li("Nothing failed.", "ok")]));
+    $("g-next").replaceChildren(...nextRuns(5).map(([at, label]) => li(`${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} ${label}`)));
+    $("glance-date").textContent = g.date || "";
+    const strip = [`${pending.length} to approve`, `${g.done.length} done today`, g.failed.length ? `${g.failed.length} failed` : "0 failed"];
+    const nx = nextRuns(1)[0]; if (nx) strip.push(`next: ${dayWord(nx[0])} ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} ${nx[1]}`);
+    $("glance-strip").textContent = "Today: " + strip.join(" · ");
+    $("glance-strip").classList.toggle("bad", g.failed.length > 0);
+  }
+  $("glance-strip").addEventListener("click", () => goTab("today"));
+  loadGlance();
+  setInterval(loadGlance, 60000);
+
   async function loadToday() {
     loadPlan();
+    loadGlance();
     let o;
     try { o = await invoke("overview"); } catch (e) { banner(String(e)); return; }
     $("st-pending").textContent = String(o.pending);
