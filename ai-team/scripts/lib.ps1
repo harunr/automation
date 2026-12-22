@@ -109,8 +109,8 @@ function Write-Audit([string]$Action, [string]$Agent = '', [string]$Engine = '',
     $f = Join-Path $Team 'logs\audit.csv'
     New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
     $clean = { param($v) $x = ("$v" -replace '[\r\n\t]+', ' ').Trim(); if ($x.Length -gt 200) { $x = $x.Substring(0, 200) + '...' }; '"' + ($x -replace '"', '""') + '"' }
-    # Anything in the note that looks like a key or token (32+ letters and digits without spaces) is masked.
-    $Note = "$Note" -replace '[A-Za-z0-9_\-]{32,}', '***'
+    # Anything in the note that looks like a key or token (32+ letters and digits in a row, with a digit) is masked.
+    $Note = [regex]::Replace("$Note", '[A-Za-z0-9_]{32,}', { param($m) if ($m.Value -match '\d') { '***' } else { $m.Value } })
     $row = @((Get-Date -Format 's'), "$env:WT_JOB_ID", $Agent, $Engine, $TargetId, $Action, $File, $Note) | ForEach-Object { & $clean $_ }
     if (-not (Test-Path $f)) { Add-Content -Path $f -Value '"Time","Job","Agent","Engine","Target","Action","File","Note"' -Encoding UTF8 }
     Add-Content -Path $f -Value ($row -join ',') -Encoding UTF8
@@ -422,4 +422,44 @@ function Get-TargetDir([string]$Id) {
 function Test-TargetAllows($T, [string]$Action) {
   if (@('read','draft','revise') -notcontains $Action) { return $false }
   return (@($T.allow) -contains $Action)
+}
+
+# ---------- board (one per target, state\targets\<id>\board.md; without a target state\board.md) ----------
+# One line per handed-over job: - <date time> | #<id> | <from> -> <to> | <task> | open/done/failed/skipped | <files>
+function Get-BoardPath([string]$TargetId) {
+  if ($TargetId) { return (Join-Path (Get-TargetDir $TargetId) 'board.md') }
+  $d = Join-Path $Team 'state'; New-Item -ItemType Directory -Force $d | Out-Null
+  return (Join-Path $d 'board.md')
+}
+function ConvertTo-BoardText([string]$Text, [int]$Max = 300) { return (Get-Short1 (($Text -replace '\|', '/') -replace '[\r\n]+', ' ') $Max) }
+function Add-BoardLine([string]$TargetId, [string]$From, [string]$To, [string]$Task, [string]$Status = 'open') {
+  $f = Get-BoardPath $TargetId
+  if (-not (Test-Path $f)) { Set-Content -Path $f -Value "# Board$(if ($TargetId) { ": $TargetId" }) (run-agent.ps1 writes this file; newest at the bottom)" -Encoding UTF8 }
+  $id = [guid]::NewGuid().ToString('N').Substring(0, 6)
+  Add-Content -Path $f -Value "- $(Get-Date -Format 'yyyy-MM-dd HH:mm') | #$id | $From -> $To | $(ConvertTo-BoardText $Task) | $Status | " -Encoding UTF8
+  return $id
+}
+function Set-BoardLine([string]$TargetId, [string]$Id, [string]$Status, [string]$Files = '') {
+  $f = Get-BoardPath $TargetId
+  if (-not (Test-Path $f) -or $Id -notmatch '^[0-9a-f]{6}$') { return }
+  $lines = @(Get-Content $f -Encoding UTF8)
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match "^- (.+?) \| #$Id \| (.+?) \| (.*) \| (open|done|failed|skipped) \| (.*)$") {
+      $lines[$i] = "- $($Matches[1]) | #$Id | $($Matches[2]) | $($Matches[3]) | $Status | $(ConvertTo-BoardText $Files 200)"
+    }
+  }
+  Set-Content -Path $f -Value $lines -Encoding UTF8
+}
+# Hand-off runs started today on this board (the daily limit counts these).
+function Get-BoardRunsToday([string]$TargetId) {
+  $f = Get-BoardPath $TargetId
+  if (-not (Test-Path $f)) { return 0 }
+  return @(Get-Content $f -Encoding UTF8 | Where-Object { $_ -match "^- $Today " -and $_ -notmatch '\| skipped \|' }).Count
+}
+function Get-BoardDigest([string]$TargetId, [int]$Last = 15) {
+  $f = Get-BoardPath $TargetId
+  if (-not (Test-Path $f)) { return '' }
+  $l = @(Get-Content $f -Encoding UTF8 | Where-Object { $_ -match '^- ' } | Select-Object -Last $Last)
+  if (-not $l.Count) { return '' }
+  return "BOARD (latest jobs handed between leads; date | id | from -> to | task | state | files):`n" + ($l -join "`n")
 }

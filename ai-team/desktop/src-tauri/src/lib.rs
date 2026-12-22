@@ -1985,6 +1985,78 @@ async fn transcribe_voice(
 }
 
 
+
+// ---------- board: jobs handed between leads (state\targets\<id>\board.md, or state\board.md) ----------
+
+#[derive(Serialize, Debug, PartialEq)]
+struct BoardLine {
+    when: String,
+    id: String,
+    from: String,
+    to: String,
+    task: String,
+    status: String,
+    files: String,
+}
+
+#[derive(Serialize)]
+struct BoardView {
+    target: String,
+    lines: Vec<BoardLine>,
+    notes: Vec<String>,
+}
+
+/// - <date time> | #<id> | <from> -> <to> | <task> | <status> | <files>   (the format run-agent.ps1 writes)
+fn parse_board_line(line: &str) -> Option<BoardLine> {
+    let rest = line.strip_prefix("- ")?;
+    let parts: Vec<&str> = rest.split(" | ").collect();
+    if parts.len() < 6 {
+        return None;
+    }
+    let id = parts[1].trim().strip_prefix('#')?.to_string();
+    let (from, to) = parts[2].split_once(" -> ")?;
+    let n = parts.len();
+    // The task may hold " | " only if a script changed; the last two fields are status and files.
+    let status = parts[n - 2].trim().to_string();
+    if !["open", "done", "failed", "skipped"].contains(&status.as_str()) {
+        return None;
+    }
+    Some(BoardLine {
+        when: parts[0].trim().to_string(),
+        id,
+        from: from.trim().to_string(),
+        to: to.trim().to_string(),
+        task: parts[3..n - 2].join(" / ").trim().to_string(),
+        status,
+        files: parts[n - 1].trim().to_string(),
+    })
+}
+
+fn read_board_in(t: &Path, target: &str) -> BoardView {
+    let dir = if target.is_empty() { t.join("state") } else { t.join("state").join("targets").join(target) };
+    let text = fs::read_to_string(dir.join("board.md")).unwrap_or_default();
+    let mut lines: Vec<BoardLine> = text.lines().filter_map(parse_board_line).collect();
+    let n = lines.len();
+    if n > 200 {
+        lines.drain(0..n - 200);
+    }
+    lines.reverse(); // newest first
+    let notes_text = if target.is_empty() { String::new() } else { fs::read_to_string(dir.join("notes.md")).unwrap_or_default() };
+    let all: Vec<String> = notes_text.lines().filter(|l| l.starts_with("- ")).map(|l| l.to_string()).collect();
+    let notes = all[all.len().saturating_sub(20)..].iter().rev().cloned().collect();
+    BoardView { target: target.to_string(), lines, notes }
+}
+
+#[tauri::command]
+fn read_board(app: AppHandle, state: State<AppState>, target: Option<String>) -> Result<BoardView, String> {
+    let t = team(&app, &state);
+    let target = target.unwrap_or_default();
+    if !target.is_empty() && !target_id_ok(&target) {
+        return Err("Bad target name.".into());
+    }
+    Ok(read_board_in(&t, &target))
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -2431,7 +2503,8 @@ pub fn run() {
             get_reliability,
             set_hours,
             set_autostart,
-            self_test
+            self_test,
+            read_board
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -2619,6 +2692,29 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn board_lines() {
+        let l = parse_board_line("- 2026-12-22 11:34 | #41bf43 | lead-marketing -> lead-collections | note linking the post | done | a.json, b.md").unwrap();
+        assert_eq!((l.id.as_str(), l.from.as_str(), l.to.as_str(), l.status.as_str()), ("41bf43", "lead-marketing", "lead-collections", "done"));
+        assert_eq!(l.files, "a.json, b.md");
+        let e = parse_board_line("- 2026-12-22 11:34 | #9153a6 | lead-developer -> lead-data-ads | count traffic | skipped | ").unwrap();
+        assert_eq!(e.files, "");
+        assert!(parse_board_line("# Board: webtricker").is_none());
+        assert!(parse_board_line("- 2026-12-22 | #x | a -> b | t | weird | f").is_none());
+        let dir = std::env::temp_dir().join(format!("wt-board-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let td = dir.join("state").join("targets").join("webtricker");
+        fs::create_dir_all(&td).unwrap();
+        fs::write(td.join("board.md"), "# Board\n- 2026-12-22 10:00 | #aaaaaa | lead-seo -> lead-marketing | post | done | p.json\n- 2026-12-22 10:05 | #bbbbbb | lead-marketing -> lead-collections | email | open | \n").unwrap();
+        fs::write(td.join("notes.md"), "- 2026-12-22 10:00 lead-seo [claude]: brief\n").unwrap();
+        let b = read_board_in(&dir, "webtricker");
+        assert_eq!(b.lines.len(), 2);
+        assert_eq!(b.lines[0].id, "bbbbbb");
+        assert_eq!(b.notes.len(), 1);
+        assert_eq!(read_board_in(&dir, "").lines.len(), 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

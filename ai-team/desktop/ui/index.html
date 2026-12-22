@@ -303,6 +303,16 @@
         <div class="row">
           <button id="targets-refresh" class="tone t-blue">Read post lists</button>
           <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
+          <button id="board-general" class="tone t-violet" type="button" title="Hand-offs from runs without a target">Board (no target)</button>
+        </div>
+        <div id="board-view" hidden>
+          <div class="row between"><h3 id="board-title">Board</h3><button id="board-close" type="button">Close</button></div>
+          <p class="muted small">Leads hand work to each other with HANDOFF lines; the runner runs them next on the same target
+            (at most 3 hops, 6 hand-off runs a day per target, never back to the lead that handed over), then lead-engineer
+            reviews the drafts once. Everything stays a draft.</p>
+          <div class="audit-wrap"><table class="audit"><thead><tr><th>When</th><th>From</th><th>To</th><th>Job</th><th>State</th><th>Files</th></tr></thead><tbody id="board-rows"></tbody></table></div>
+          <h3>Target notes (newest first)</h3>
+          <ul class="glist" id="board-notes"></ul>
         </div>
       </div>
       <div class="card">

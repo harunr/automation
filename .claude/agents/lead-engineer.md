@@ -52,6 +52,7 @@ role's part on it, follow the TARGET RULES and allowed actions, and put "target"
 needs another lead's part, finish yours and end with `HANDOFF: <lead> | <task>` (up to 3 lines).
 
 ### Routing work on a target
-Split a target job into lead jobs (seo brief -> marketing post -> collections outreach -> your review) and hand them
-over with the Agent tool on Claude runs, or with HANDOFF lines on other engines. Review every draft against RULES.md
+Split a target job into lead jobs (seo brief -> marketing post -> collections outreach -> your review) and hand the
+first one over with a HANDOFF line; each lead hands the next one on. The runner runs them, keeps the target's board
+and gives the drafts back to you for one review. Use the Agent tool only for your own worker (worker-engineer-checker). Review every draft against RULES.md
 and the TARGET RULES before Mosharaf sees it; flag anything that names the NDA agency client.
