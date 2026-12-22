@@ -10,12 +10,23 @@ function New-ZohoDraft($to, $subject, $body) {
   Invoke-RestMethod -Method Post -Uri "$base/accounts/$($env:ZOHO_ACCOUNT_ID)/messages" -Headers $h `
     -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b)) | Out-Null
 }
-$made = 0
+$made = 0; $skipped = 0
+# One email per address: a second approved email to an address that already got a Zoho draft or a send in the
+# last 3 days (or earlier in this batch) is not turned into a Zoho draft. On 22 Dec two follow-ups each reached
+# BlueSwitch and Techmac because both versions of a re-drafted follow-up were approved.
+$recent = @{}
+$cut = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
 if (Use-OutcomoraApprovals) {
   $items = (Invoke-Outcomora 'Get' '/api/agent/drafts?status=approved').drafts
   foreach ($i in $items) {
     if ($emailKinds -notcontains $i.kind -or -not $i.recipient) { continue }
     if (Test-Suppressed $i.recipient) { Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'rejected'; reason = 'on suppression list' } | Out-Null; continue }
+    $key = "$($i.recipient)".Trim().ToLower()
+    if ($recent.ContainsKey($key)) {
+      Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'rejected'; reason = 'second email to this address in this batch' } | Out-Null
+      $skipped++; continue
+    }
+    $recent[$key] = $true
     $body = if ($i.edited_body) { $i.edited_body } else { $i.prepared_pitch }
     New-ZohoDraft $i.recipient $i.subject $body
     Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'in_zoho' } | Out-Null
@@ -26,13 +37,24 @@ if (Use-OutcomoraApprovals) {
   if (-not (Test-Path $csv)) { return }
   $rows = Import-Csv $csv
   foreach ($r in $rows) {
+    if (@('InZoho', 'Sent') -contains "$($r.Status)" -and "$($r.Date)" -ge $cut -and $r.To) { $recent["$($r.To)".Trim().ToLower()] = "$($r.File)" }
+  }
+  foreach ($r in $rows) {
     if ($r.Status -ne 'Approved' -or $emailKinds -notcontains $r.Kind -or -not $r.To) { continue }
     if (Test-Suppressed $r.To) { $r.Status = 'Rejected'; continue }
+    $key = "$($r.To)".Trim().ToLower()
+    if ($recent.ContainsKey($key)) {
+      $r.Status = 'Rejected'; $skipped++
+      Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File "second email to $key (first: $($recent[$key]))"
+      continue
+    }
     New-ZohoDraft $r.To $r.Subject $r.Body
+    $recent[$key] = "$($r.File)"
     $r.Status = 'InZoho'; $made++
     Write-Audit 'zoho_draft' $r.Agent 'zoho' '' $r.File "to $($r.To)"
   }
   $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8
 }
-Write-Log 'zoho' "Made $made Zoho drafts"
+Write-Log 'zoho' "Made $made Zoho drafts; skipped $skipped second email(s) to the same address"
+if ($skipped -gt 0) { [Console]::Out.WriteLine("Skipped $skipped approved email(s): another email to the same address was already made a Zoho draft or sent in the last 3 days. They are marked Rejected; approve one again in Drafts if you really want two.") }
 if ($made -gt 0) { Send-Alert "Webtricker AI: $made approved emails are in Zoho Drafts. Check the date and press Send in Zoho." 'summary' }

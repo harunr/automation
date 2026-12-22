@@ -209,8 +209,9 @@ function Fill-Map($Obj, $E) {
 
 $changes = New-Object System.Collections.Generic.List[object]
 $changeKeys = New-Object System.Collections.Generic.List[string]
-$waiting = @{}
+$waiting = @{}; $future = 0
 foreach ($ev in $events) {
+  if ($ev.date -and $ev.date -gt $Today) { $future++; continue }   # dated ahead of today: wait (a sent mail is never in the future)
   foreach ($rule in $rules) {
     if ($rule.event -ne $ev.event) { continue }
     $sk = "$($rule.id)|$($ev.key)"
@@ -271,6 +272,7 @@ for ($i = 0; $i -lt $changes.Count; $i += 150) {
 $msg = "Your tabs: $($tot.updated) row(s) updated, $($tot.appended) added, $($tot.unchanged) already right, $($tot.skipped) with no matching row"
 if ($tot.errors) { $msg += ", $($tot.errors) error(s)" }
 Say "$msg."
+if ($future) { Say "Held back $future event(s) dated after today (for example an outreach.md row with a planned date); they go once that date comes." }
 if ($waiting.Count) { Say ("Waiting for your one-time approval (Settings > Tracker): " + (($waiting.Keys | Sort-Object | ForEach-Object { "$_ ($($waiting[$_]))" }) -join ', ')) }
 Write-Log 'push' "Tracker: AI tabs $a/$b/$c2; own tabs updated=$($tot.updated) added=$($tot.appended) unchanged=$($tot.unchanged) skipped=$($tot.skipped) errors=$($tot.errors) batches=$batches waiting=$($waiting.Count)"
 if ($notReady) { exit 2 }
