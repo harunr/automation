@@ -1,6 +1,6 @@
 ---
 title: "Webtricker AI Team: Operating Guide"
-subtitle: "প্রতিদিন app চালানোর নিয়ম · Version 1 · 22 Dec 2026"
+subtitle: "প্রতিদিন app চালানোর নিয়ম · Version 2 · 22 Dec 2026 (PR #14 থেকে #21)"
 ---
 
 # ১. এক নজরে
@@ -9,10 +9,11 @@ Webtricker AI Team একটা Windows desktop app (Tauri)। এটা `D:\aut
 
 **চারটা নিয়ম, কখনো বদলায় না:**
 
-1. **Agent শুধু draft করে।** Email send, post, comment, connect, job apply, pay, push বা deploy, কোনোটাই app করে না। App-এ এমন কোনো button নেই।
+1. **Agent শুধু draft করে।** Agent বা schedule কখনো email send, post, comment, connect, job apply, pay, push বা deploy করে না। একটাই ব্যতিক্রম, যেটা তুমি চেয়েছিলে: Drafts-এ প্রতিটা email-এর পাশে **Approve & send via Zoho**। তুমি নিজে চাপলে আর confirm করলে শুধু ওই একটা mail যায় (দিনে সর্বোচ্চ ৬টা)।
 2. **তুমি approve করো।** Drafts tab-এ (বা Outcomora-র Automation 90D tab-এ) Approve / Reject।
 3. **তুমি নিজে send করো।** Approved email Zoho-তে **draft** হয়ে যায়; Zoho খুলে date দেখে তুমি Send চাপো।
-4. **Secret কখনো chat বা screenshot-এ না।** Key, token, password শুধু `ai-team\config\.env`-এ থাকে। App `.env` থেকে শুধু দেখে value আছে কিনা, value পড়ে না।
+4. **Secret কখনো chat বা screenshot-এ না।** Key, token, password থাকে `ai-team\config\.env`-এ, অথবা Windows Credential Manager-এ (Settings > Keys)। App `.env` থেকে শুধু দেখে value আছে কিনা, value পড়ে না।
+5. **Website-এ শুধু unpublished draft যায়।** Approve করা blog post বা revision site-এ draft হয়ে বসে (target `live` mode-এ থাকলে)। Publish তুমি নিজে করো।
 
 **Business rules (RULES.md, সব agent মানে):** India বা Pakistan-এর job-এ bid না · Canada-য় cold email না · দিনে সর্বোচ্চ ৬টা Zoho email · শুক্রবার off (শুক্রবারের তারিখে draft হয় না) · NDA agency client-এর নাম বা project কোথাও না (`state\memory\nda-deny-list.md`) · বানানো number, testimonial, review না।
 
@@ -41,17 +42,19 @@ Task Scheduler নিজে চালায় (শনি থেকে বৃহ
 
 # ৩. প্রতিটা tab
 
-**Command (app এখানেই খোলে):** Agent বাছো (Leads বা Workers group), Engine (Auto / Claude only / Gemini only / OmniRoute only), Task লেখো, **Run agent** (Ctrl+Enter)। Output panel-এ live দেখায়: agent কী করছে, কোন file পড়ছে, timer, কোন engine। Worker-কে কাজ দিলে লেখা আসে "handed a job to worker-…"। **Stop** পুরো run থামায়। নিচে Runs and scripts: daily/weekly run এখনই চালানো, আর allowlisted scripts।
+**উপরে ডানে লাল Pause all:** এখন যা চলছে থামায়, queue খালি করে, পরের সব scheduled run skip করে। আবার চালাতে **Resume all**। Pause থাকলে উপরে হলুদ লেখা দেখায়।
 
-**Today:** Today's plan card · Waiting for you (pending drafts, ২৪ ঘণ্টার বেশি পুরনোগুলোতে হলুদ note, approved কিন্তু Zoho-তে যায়নি এমনগুলো) · Today's runs · **Record a decision** · Setup checks (.env, Zoho key, Gemini, Telegram, private files)। Number প্রতি মিনিটে নিজে refresh হয়।
+**Command (app এখানেই খোলে):** চ্যাটের মতো। বাঁয়ে **History**: প্রতিটা session (প্রথম command আর তারিখ), নতুনটা উপরে, কখনো নিজে মোছে না। Agent বাছো, Engine (Auto রাখো), দরকার হলে **Target** (কোন site বা project), Task লেখো বা Speak, **Run agent** (Ctrl+Enter)। Run চাপলেই Task box খালি হয়। চলার মধ্যে আরও command দিলে button হয় **Add to queue**, একটার পর একটা নিজে চলে, প্রতিটার result session-এ থাকে। **Stop** চলমান run থামায় আর queue বাতিল করে। উপরের এক লাইনের strip: কয়টা approve বাকি, আজ কয়টা হলো, কয়টা fail, পরের run কখন।
 
-**Drafts:** `ai-team\outbox\drafts\<date>\`-এর সব JSON draft। Filter: lead, status (Pending / Approved / Rejected / In Zoho / All), সময় (Today / 7 / 30 days)। Approve / Reject / Back to pending লেখে `outbox\approvals.csv`-এ। **Make Zoho drafts from approved** button-ও এখানে।
+**Today:** **Today at a glance**: Waiting on you · Done today · Failed today · Next scheduled runs (ছুটির দিন বাদ)। তারপর Today's plan card · drafts-এর সংখ্যা · **Record a decision** · Setup checks · **Self-test (this PC)**: sleep setting, wake timers, Windows Update active hours, scheduled tasks, disk, git branch, GitHub-এ update আছে কিনা, শেষ backup কবে। App খুললেই self-test চলে, কিছু বদলায় না।
 
-**Logs:** `ai-team\logs\<date>\`-এর সব log। কোনো run fail করলে প্রথমে এখানে দেখো।
+**Drafts:** `ai-team\outbox\drafts\<date>\`-এর সব JSON draft। Filter: lead, status (Pending / Approved / Rejected / In Zoho / Sent / On site / All), সময়। Email-এ দুটো button: **Approve (to Zoho Drafts)** = Zoho-তে draft হয়, তুমি Zoho থেকে send করো; **Approve & send via Zoho** = confirm-এর পর শুধু ওই mail এখনই যায়। Website draft-এর preview দেখায় (title, SEO title, description)। Flag থাকলে (risk, `injected?`, `stale` = ৭ দিনের পুরনো, `send date passed`) **Approve all without risk flags** সেটা বাদ দেয়, নিজে পড়ে approve করো।
+
+**Logs:** `ai-team\logs\<date>\`-এর সব log। কোনো run fail করলে প্রথমে এখানে দেখো। **Audit log**: team যা করেছে প্রতিটা ধাপ এক লাইনে (run, draft, flag, approve, Zoho draft, send, site push, hand-off, Pause all, backup), filter করা যায়। Key বা mail-এর লেখা এখানে থাকে না।
 
 **Team:** প্রতিটা lead-এর জন্য আলাদা view: কাজ, Public না Private, model, workers, তার drafts (৩০ দিন), ৭ দিনের runs আর reports (click করে পড়া যায়)। Button: **Give a task**, **Open drafts**, **Pause / Resume**।
 
-**Settings:** Automation folder (`D:\automation`) · AI engine (Claude Code first / Gemini CLI first, fail হলে অন্যটা) · Stuck after N seconds, Stop after N minutes · Automation (approve-এর পর auto Zoho drafts) · Gemini (API key বা Antigravity Pro login) · Approvals (এই app-এ, নাকি Outcomora-য়)।
+**Settings:** **Reliability** (ছুটির দিন, quiet hours, কোন alert phone-এ যাবে, Start with Windows) · **Backups** (folder, Back up now, Restore) · **Keys** (Credential Manager) · **Engines / Models** (order, on/off, Private OK, daily cap, Test, নতুন engine যোগ) · **Targets** (site আর project, Board) · Automation folder (`D:\automation`) · Stuck/Stop সময় · auto Zoho drafts · Gemini mode · Approvals (এই app-এ, নাকি Outcomora-য়)।
 
 # ৪. Leads আর workers: কাকে কী বলবে
 
@@ -93,7 +96,7 @@ Task Scheduler নিজে চালায় (শনি থেকে বৃহ
 | **FreeLLMAPI** (তোমার local free router) | শুধু public কাজ (marketing, SEO) আগে এখানে যায় | FreeLLMAPI চালু থাকতে হবে; `.env`-এ `OMNIROUTE_BASE_URL=http://127.0.0.1:31415`, `OMNIROUTE_TOKEN`, `OMNIROUTE_API=openai` |
 | **Gemini** | Claude fail করলে (usage limit বা error) | `GEMINI_API_KEY`; free key-তে `GEMINI_SEND_PRIVATE_FILES=false` রাখো |
 
-**Engine = Auto রাখো।** Public কাজ: FreeLLMAPI → Claude → Gemini। Private কাজ: Claude → Gemini। Public agent-এর task-এ leads, inbox, client, invoice বা email address থাকলে সেটা private হয়ে যায়। Status bar-এ Public/Private আর engine দেখায়।
+**Engine = Auto রাখো।** Order ঠিক করো Settings > **Engines / Models**-এ: উপরেরটা আগে চলে, fail করলে, daily cap ছুঁলে বা usage limit হলে পরেরটা। কোনো engine পরপর ৩ বার fail করলে ১ ঘণ্টা বিশ্রাম নেয়, phone-এ একবার alert যায়। নতুন free model (OpenRouter, Groq, NVIDIA, Ollama…) যোগ করো Add form দিয়ে: নাম, base URL, `.env`-এর variable-এর নাম, model। Key নিজে কখনো এখানে লিখবে না। Private আর client কাজ যায় শুধু **Private OK** দেওয়া engine-এ আর Claude login-এ। একসাথে একটাই Claude run চলে। Default order: Public কাজ: FreeLLMAPI → Claude → Gemini। Private কাজ: Claude → Gemini। Public agent-এর task-এ leads, inbox, client, invoice বা email address থাকলে সেটা private হয়ে যায়। Status bar-এ Public/Private আর engine দেখায়।
 
 AI team-এর Claude run চলে নিজের folder থেকে (`%LOCALAPPDATA%\WebtrickerAI\claude`)। তাই তোমার personal `~\.claude\settings.json`-এর OmniRoute gateway AI team-এ লাগে না। ওই file যেমন আছে তেমন থাকুক।
 
@@ -155,7 +158,35 @@ Example: `No follow-ups to Retention Control until January. Why: they asked to w
 
 Mic blocked হলে: Windows Settings > Privacy & security > Microphone → **Microphone access** আর **Let desktop apps access your microphone** on করো।
 
-# ১০. App update করা
+# ১০. Targets: যেকোনো site, project বা research
+
+`ai-team\config\targets.json` (copy করো `targets.example.json` থেকে; git-ignored, client-এর নাম PC-তেই থাকে)। প্রতিটা target-এ: type (site / project / research), adapter (agent-api = webtricker.com, wordpress, read-only), privacy, `allow` (শুধু read, draft, revise হতে পারে; publish/send/delete/deploy কখনো না), mode (`dry-run` দিয়ে শুরু; কয়েকটা দেখে নিয়ে `live`)।
+
+- Command-এ **Target** বাছলে agent ওই site-এর rules, notes, board আর post list পায়।
+- Approve করা website draft পাঠাতে: Settings > Targets > **Send approved website drafts** (dry-run-এ শুধু দেখায় কী যেত)।
+- Post list নতুন করে পড়তে: **Read post lists**।
+- webtricker.com-এর জন্য VPS-এ `/etc/webtricker.env` আর PC-র `config\.env`-এ একই `WEBTRICKER_AGENT_TOKEN` (৩২ অক্ষরের বেশি) লাগবে, আর webtricker-v2 PR #118 deploy।
+- Research target: শুধু report, প্রতিটা তথ্যের সাথে source link আর তারিখ। Source ছাড়া কয়টা আছে runner output-এ বলে দেয়।
+
+# ১১. Leads একসাথে কাজ করে (hand-off আর board)
+
+একটা lead-কে target সহ কাজ দাও (যেমন lead-engineer: "white-label Next.js নিয়ে একটা post আর সেই post-এর link দিয়ে outreach email")। প্রতিটা lead তার অংশ করে, শেষে `HANDOFF: <lead> | <task>` লিখে পরের lead-কে দেয়। Runner সেগুলো একটার পর একটা চালায়, শেষে lead-engineer সব draft একবার review করে। যেকোনো engine-এ কাজ করে।
+
+- সীমা: একটা chain-এ ৩ hop, একটা target-এ দিনে ৬টা hand-off run, যে দিয়েছে তাকে ফেরত দেওয়া যায় না, Pause all-এ বা ছুটির দিনের scheduled run-এ কিছু চলে না।
+- **Board** (Settings > Targets > Board): কে কাকে দিল, কী কাজ, done/failed/skipped, কোন file। নিচে target-এর notes: প্রতিটা run কী করল।
+- পুরো chain একটা run, তাই Stop বা Pause all চাপলে পুরো chain থামে।
+
+# ১২. চালু রেখে চলে যাও (reliability)
+
+- **Pause all / Resume all:** উপরে ডানে।
+- **ছুটির দিন আর quiet hours** (Settings > Reliability): ছুটির দিনে কোনো scheduled run শুরু হয় না (default শুক্রবার)। Quiet hours-এ (default রাত ১১:৩০ থেকে সকাল ৭টা) alert জমে, শেষে এক মেসেজে আসে।
+- **Phone alert (Telegram):** শুধু যখন তোমাকে কিছু করতে হবে: login বা key সমস্যা, সব engine-এ fail, restart-এ কাজ কেটে যাওয়া, run-এ approve করার draft হয়েছে। একই alert ৬ ঘণ্টায় একবারের বেশি না।
+- **Start with Windows** (Settings > Reliability): sign-in-এর পর app নিজে খোলে (minimized), restart-এ কেটে যাওয়া কাজ খোঁজে। Draft না বানিয়ে কেটে যাওয়া কাজ একবার আবার চলে; draft বানিয়ে ফেলা বা site-এ push করা কাজ কখনো আবার চলে না। Update restart-এর পর Windows sign-in screen-এ অপেক্ষা করে; sign in করলেই আবার চলে।
+- **Backup:** প্রতি রাত ১১:৩০-এ `D:\automation-backups\<date>.zip` (state, `.env` ছাড়া config, approvals, ৩০ দিনের drafts ও reports), ৩০টা রাখে। ৬০ দিনের পুরনো logs মাসিক zip-এ যায়। **Restore** আগে এখনকার সব কিছুর একটা "before-restore" backup নেয়, কোনো file মোছে না, `.env` ছোঁয় না।
+- **Keys in Credential Manager** (Settings > Keys): key paste করে Save; app কোনো copy রাখে না। তারপর `.env` থেকে ওই লাইনটা নিজে মুছে দাও। Log-এ কোনো key-র value কখনো লেখা হয় না।
+- **Injection guard:** কোনো draft-এ task-এ ছিল না এমন link, email address বা phone number থাকলে, বা AI-কে নির্দেশ দেওয়ার মতো লেখা থাকলে, `injected?` flag বসে। নিজে পড়ে সিদ্ধান্ত নাও।
+
+# ১৩. App update করা
 
 **শুধু script বা config বদলালে (বেশিরভাগ সময়):**
 
@@ -182,7 +213,23 @@ Build-এর আগে অবশ্যই `git switch main`, নাহলে প
 
 কোন change-এ rebuild লাগবে, আমি প্রতিটা PR-এর পরে বলে দেব।
 
-# ১১. সমস্যা হলে (আজ পর্যন্ত যা দেখা গেছে)
+**Version 2 চালু করার ধাপ (PR #14 থেকে #21 merge হওয়ার পর, একবার):**
+
+```powershell
+cd D:\automation
+git switch main
+git pull
+cd ai-team\desktop
+npm install
+npx tauri build
+cd D:\automation
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1
+copy ai-team\config\targets.example.json ai-team\config\targets.json
+```
+
+তারপর: নতুন installer চালাও → app খুলে Today-তে Self-test দেখো → Settings > Reliability-তে Start with Windows চালু করো → Settings > Backups > Back up now → `targets.json`-এ যে target লাগবে না সেগুলো `"paused": true` রাখো। webtricker.com-এ site draft চাইলে: webtricker-v2 PR #118 merge, VPS-এ `/etc/webtricker.env` আর PC-র `config\.env` দুই জায়গায় একই `WEBTRICKER_AGENT_TOKEN`, তারপর `bash deploy/deploy.sh origin/main`। Target প্রথমে `dry-run`-এ থাকে; কয়েকটা দেখে `live` করো।
+
+# ১৪. সমস্যা হলে (আজ পর্যন্ত যা দেখা গেছে)
 
 | যা দেখবে | কারণ | কী করবে |
 |---|---|---|
@@ -196,6 +243,12 @@ Build-এর আগে অবশ্যই `git switch main`, নাহলে প
 | Zoho error | Refresh token বা scope | `zoho-test` চালাও; নতুন Self Client code লাগলে ৪টা scope দিয়ে বানাও |
 | App-এ হলুদ note: config\.env নেই | `.env` নেই | `.env.example` copy করে `.env` বানাও |
 | Run "stuck" | ১২০ সেকেন্ড কোনো output নেই | Auto-তে অন্য engine-এ যায়; বারবার হলে Logs দেখো |
+| "Pause all is on, so nothing runs" | Pause all চাপা আছে | উপরে ডানে **Resume all** |
+| Run-এ লেখা "WAIT: another job is using target-…" | একই site-এ আরেকটা job চলছে | কিছু করতে হবে না; ৩০ মিনিট পর্যন্ত অপেক্ষা করে |
+| Draft-এ `injected?` flag | অচেনা link, address বা phone | Draft পড়ো; ঠিক থাকলে নিজে Approve, না হলে Reject |
+| Self-test: "Update ready" | GitHub-এ নতুন main | লেখা commandগুলো চালাও (rebuild লাগলে সেটাও লেখা থাকে) |
+| Self-test: Scheduled runs নেই | `register-tasks.ps1` চালানো হয়নি | নিচের Quick card-এর register-tasks command |
+| Key সমস্যা Credential Manager-এ সরানোর পর | নাম ভুল, বা `.env`-এ খালি লাইন রয়ে গেছে | Settings > Keys-এ নাম দেখো ("in Credential Manager" লেখা থাকতে হবে) |
 
 Script হাতে চালানোর নিয়ম:
 
@@ -206,7 +259,7 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\<script>.ps1
 
 Error হলে পুরো error text বা screenshot পাঠাও। Screenshot-এ `.env` বা কোনো token যেন না থাকে।
 
-# ১২. Safety
+# ১৫. Safety
 
 - Key, token, password, client secret কখনো chat-এ paste করো না, screenshot-এও না। ভুলে চলে গেলে সাথে সাথে rotate বা revoke করো, তারপর `.env` update করো।
 - `.env` কখনো commit হয় না (git-ignored)। Leads, inbox, invoices, client names GitHub-এ যায় না।
@@ -236,6 +289,17 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\claude-login.ps1
 cd D:\automation\ai-team\desktop
 npm install
 npx tauri build
+
+# Schedule (once, and again after an update that adds a task: Backup, website runs)
+cd D:\automation
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\register-tasks.ps1
+
+# Backup now / restore one day
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\backup.ps1
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\restore-backup.ps1 -Date 2026-12-21
+
+# Self-test (read only)
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\self-test.ps1
 ```
 
-**প্রতিদিন:** সকালে Today → plan → Drafts approve → Zoho-তে নিজে Send · সন্ধ্যায় job drafts দেখে নিজে apply · রাতে summary পড়ো · শুক্রবার off।
+**প্রতিদিন:** সকালে Today → at a glance → Drafts approve (Zoho draft, বা নিজে চাপলে Approve & send) → website draft থাকলে site-এ গিয়ে নিজে publish · সন্ধ্যায় job drafts দেখে নিজে apply · রাতে summary পড়ো · শুক্রবার off · বাইরে গেলে কিছু চাপতে হবে না; থামাতে চাইলে Pause all।

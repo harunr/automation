@@ -4,19 +4,90 @@ $Team = Split-Path $PSScriptRoot -Parent
 $Root = Split-Path $Team -Parent
 $Today = Get-Date -Format 'yyyy-MM-dd'
 
+# Keys come from config\.env first. A key that is not in .env is read from Windows Credential Manager (saved there
+# with Settings > Keys in the app, or scripts\key-store.ps1), under the name WebtrickerAI:<NAME>.
+$SecretNames = New-Object System.Collections.Generic.List[string]
 function Import-Env {
   $f = Join-Path $Team 'config\.env'
-  if (-not (Test-Path $f)) { throw "Missing $f. Copy config\.env.example to config\.env and fill it in." }
-  foreach ($line in Get-Content $f) {
-    if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
-    $k, $v = $line -split '=', 2
-    Set-Item -Path "env:$($k.Trim())" -Value $v.Trim()
+  $names = @()
+  if (Test-Path $f) {
+    foreach ($line in Get-Content $f) {
+      if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
+      $k, $v = $line -split '=', 2
+      $k = $k.Trim(); $v = $v.Trim()
+      if (-not $v) { $names += $k; continue }
+      Set-Item -Path "env:$k" -Value $v
+      if ($k -match 'KEY|TOKEN|SECRET|PASSWORD') { [void]$SecretNames.Add($k) }
+    }
   }
+  $stored = Get-StoredSecretNames
+  foreach ($k in $stored) {
+    if ([Environment]::GetEnvironmentVariable($k)) { continue }
+    $v = Get-StoredSecret $k
+    if ($v) { Set-Item -Path "env:$k" -Value $v; [void]$SecretNames.Add($k) }
+  }
+  if (-not (Test-Path $f) -and -not $stored.Count) { throw "Missing $f. Copy config\.env.example to config\.env and fill it in." }
+}
+
+# Windows Credential Manager (generic credentials), through the Windows API. Values are never written to logs.
+$script:CredReady = $false
+function Initialize-CredApi {
+  if ($script:CredReady) { return $true }
+  if ($env:OS -ne 'Windows_NT') { return $false }
+  try {
+    if (-not ('WtCred' -as [type])) {
+      Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class WtCred {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct CREDENTIAL { public int Flags; public int Type; public string TargetName; public string Comment;
+    public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten; public int CredentialBlobSize; public IntPtr CredentialBlob;
+    public int Persist; public int AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName; }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredReadW(string target, int type, int flags, out IntPtr cred);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredWriteW(ref CREDENTIAL cred, int flags);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredDeleteW(string target, int type, int flags);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredEnumerateW(string filter, int flags, out int count, out IntPtr creds);
+  [DllImport("advapi32.dll")] static extern void CredFree(IntPtr p);
+  public static string Read(string target) {
+    IntPtr p; if (!CredReadW(target, 1, 0, out p)) return null;
+    try { var c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL)); if (c.CredentialBlobSize == 0) return "";
+      return Marshal.PtrToStringUni(c.CredentialBlob, c.CredentialBlobSize / 2); } finally { CredFree(p); } }
+  public static bool Write(string target, string secret) {
+    var b = Encoding.Unicode.GetBytes(secret); var c = new CREDENTIAL(); c.Type = 1; c.TargetName = target; c.Persist = 2;
+    c.UserName = "WebtrickerAI"; c.CredentialBlobSize = b.Length; c.CredentialBlob = Marshal.AllocHGlobal(b.Length);
+    try { Marshal.Copy(b, 0, c.CredentialBlob, b.Length); return CredWriteW(ref c, 0); } finally { Marshal.FreeHGlobal(c.CredentialBlob); } }
+  public static bool Delete(string target) { return CredDeleteW(target, 1, 0); }
+  public static string[] List(string filter) {
+    int n; IntPtr p; if (!CredEnumerateW(filter, 0, out n, out p)) return new string[0];
+    try { var r = new string[n]; for (int i = 0; i < n; i++) { var cp = Marshal.ReadIntPtr(p, i * IntPtr.Size);
+      var c = (CREDENTIAL)Marshal.PtrToStructure(cp, typeof(CREDENTIAL)); r[i] = c.TargetName; } return r; } finally { CredFree(p); } }
+}
+"@
+    }
+    $script:CredReady = $true
+  } catch { Write-Log 'runner' "Credential Manager not available: $($_.Exception.Message)"; return $false }
+  return $true
+}
+# config\keys-stored.txt lists the NAMES saved in Credential Manager (never values); without it nothing is loaded
+# from there, so runs on a PC that never used the key store start as fast as before.
+function Get-StoredSecretNames {
+  $f = Join-Path $Team 'config\keys-stored.txt'
+  if (-not (Test-Path $f)) { return @() }
+  $want = @(Get-Content $f | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[A-Z][A-Z0-9_]{1,60}$' })
+  if (-not $want.Count -or -not (Initialize-CredApi)) { return @() }
+  $have = @([WtCred]::List('WebtrickerAI:*') | ForEach-Object { $_ -replace '^WebtrickerAI:', '' })
+  return @($want | Where-Object { $have -contains $_ })
+}
+function Get-StoredSecret([string]$Name) {
+  if ($Name -notmatch '^[A-Z][A-Z0-9_]{1,60}$' -or -not (Initialize-CredApi)) { return $null }
+  return [WtCred]::Read("WebtrickerAI:$Name")
 }
 
 function Write-Log([string]$Name, [string]$Text) {
   $dir = Join-Path $Team "logs\$Today"
   New-Item -ItemType Directory -Force $dir | Out-Null
+  # A key or token value never reaches a log, even inside an error message.
+  foreach ($k in $SecretNames) { $v = [Environment]::GetEnvironmentVariable($k); if ($v -and $v.Length -ge 8) { $Text = $Text.Replace($v, "***$k***") } }
   Add-Content -Path (Join-Path $dir "$Name.log") -Value "$(Get-Date -Format 'HH:mm:ss') $Text" -Encoding UTF8
 }
 

@@ -47,16 +47,43 @@ try {
   else { Out-Check 'Disk space' 'bad' ("only {0:N1} GB free on {1}: logs and drafts may fail to save" -f $free, $drive) }
 } catch { Out-Check 'Disk space' 'warn' 'could not read it' }
 
-# Git: which branch the app runs from.
+# Git: which branch the app runs from, and whether GitHub has a newer main (fetch only; nothing is changed).
 try {
   Push-Location $Root
+  $env:GIT_TERMINAL_PROMPT = '0'
   $b = (git rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
-  $dirty = @(git status --porcelain 2>$null).Count
+  $dirty = @(git status --porcelain --untracked-files=no 2>$null).Count
+  $fetched = $false
+  $job = Start-Job -ScriptBlock { param($r) Set-Location $r; $env:GIT_TERMINAL_PROMPT = '0'; git fetch --quiet origin main 2>$null; $LASTEXITCODE } -ArgumentList $Root
+  if (Wait-Job $job -Timeout 25) { $fetched = ((Receive-Job $job) -eq 0) } else { Stop-Job $job }
+  Remove-Job $job -Force -ErrorAction SilentlyContinue
+  $behind = 0; $appChanged = $false
+  if ($fetched) {
+    $behind = [int]((git rev-list --count HEAD..origin/main 2>$null | Out-String).Trim())
+    if ($behind -gt 0) { $appChanged = [bool]((git diff --name-only HEAD origin/main -- ai-team/desktop 2>$null | Out-String).Trim()) }
+  }
   Pop-Location
   if (-not $b) { Out-Check 'Code version' 'warn' 'git not found or not a git folder' }
   elseif ($b -ne 'main') { Out-Check 'Code version' 'warn' "on branch $b, not main: git switch main; git pull" }
-  else { Out-Check 'Code version' 'ok' "main$(if ($dirty) { ", $dirty changed file(s)" })" }
+  elseif ($behind -gt 0) {
+    $steps = 'cd D:\automation; git switch main; git pull'
+    if ($appChanged) { $steps += '; then rebuild the app: cd ai-team\desktop; npx tauri build' }
+    Out-Check 'Update ready' 'warn' "GitHub has $behind newer commit(s) on main. In PowerShell: $steps"
+  }
+  elseif (-not $fetched) { Out-Check 'Code version' 'ok' "main$(if ($dirty) { ", $dirty changed file(s)" }) (could not reach GitHub to check for updates)" }
+  else { Out-Check 'Code version' 'ok' "main, up to date with GitHub$(if ($dirty) { ", $dirty changed file(s)" })" }
 } catch { Out-Check 'Code version' 'warn' 'git not found' }
+
+# Last backup.
+try {
+  $bd = Join-Path (Split-Path $Root -Parent) 'automation-backups'
+  $bf = Join-Path $Team 'config\backup.json'
+  if (Test-Path $bf) { $j = Get-Content $bf -Raw -Encoding UTF8 | ConvertFrom-Json; if ("$($j.dir)".Trim()) { $bd = "$($j.dir)".Trim() } }
+  $last = Get-ChildItem $bd -Filter '*.zip' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}\.zip$' } | Sort-Object Name -Descending | Select-Object -First 1
+  if (-not $last) { Out-Check 'Backups' 'warn' "none yet in ${bd}: Settings > Backups > Back up now (and register-tasks.ps1 adds the nightly one)" }
+  elseif ($last.LastWriteTime -lt (Get-Date).AddDays(-2)) { Out-Check 'Backups' 'warn' "last one $($last.BaseName), more than 2 days old" }
+  else { Out-Check 'Backups' 'ok' "last one $($last.BaseName) in $bd" }
+} catch { Out-Check 'Backups' 'warn' 'could not read the backup folder' }
 
 # Pause all, days off and quiet hours.
 $h = Get-HoursConfig

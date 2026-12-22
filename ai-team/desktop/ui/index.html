@@ -264,6 +264,33 @@
         </div>
       </div>
       <div class="card">
+        <h2>Backups</h2>
+        <p class="muted">Every night at 23:30 (after <code>register-tasks.ps1</code>) the team's own files are zipped: state (memory,
+          boards, notes, targets, sessions), config without <code>.env</code> or any key, approvals and the last 30 days of drafts and
+          reports. The newest 30 are kept; logs older than 60 days move into a monthly zip there. Restore writes a backup's files
+          back after saving what is there now; it never deletes a file and never touches <code>.env</code>.</p>
+        <div class="row">
+          <input type="text" id="backup-dir" class="grow" spellcheck="false" placeholder="D:\automation-backups">
+          <button id="backup-dir-save" class="tone t-teal" type="button">Save folder</button>
+          <button id="backup-now" class="tone t-blue" type="button">Back up now</button>
+        </div>
+        <div class="row"><select id="backup-list" class="grow"></select><button id="backup-restore" class="tone t-amber" type="button">Restore this backup</button></div>
+        <p class="muted small" id="backup-status"></p>
+      </div>
+      <div class="card">
+        <h2>Keys</h2>
+        <p class="muted">Keys can live in Windows Credential Manager instead of plain text in <code>config\.env</code>. Paste a key here and
+          press Save: it goes straight into Credential Manager (this app keeps no copy and never shows it). Runs use it whenever
+          <code>.env</code> has no value for that name, so after saving, delete that line from <code>.env</code> yourself.</p>
+        <div id="key-list" class="engine-list"></div>
+        <div class="row">
+          <input type="text" id="key-name" placeholder="NAME, e.g. GEMINI_API_KEY" spellcheck="false">
+          <input type="password" id="key-value" class="grow" placeholder="paste the key" autocomplete="off" spellcheck="false">
+          <button id="key-save" class="tone t-teal" type="button">Save in Credential Manager</button>
+        </div>
+        <p class="muted small" id="key-status"></p>
+      </div>
+      <div class="card">
         <h2>Engines / Models</h2>
         <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
           over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
