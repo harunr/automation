@@ -24,6 +24,21 @@ Rules that do not change:
 - Secrets live only in `/etc/webtricker.env` (VPS) and `ai-team\config\.env` (PC). Never in chat, screenshots,
   code or commits.
 
+## 0b. Build phases (order agreed 22 Dec 2026; each phase is its own draft PR, merged only on his yes)
+
+His feedback on 22 Dec comes first, because it makes the app usable every day:
+
+| Phase | What | Status |
+|---|---|---|
+| 1 | Targets: any site, project, research; website drafts pushed unpublished after approval (Part B core) | draft PR #14 (+ webtricker-v2 #118) |
+| 2 | Command as chat history: the Task box clears when a run starts; left sidebar of sessions (first command + date, newest first, kept after restart); each session keeps every command, its live progress and final result as a scrollable thread; several commands in one session run one after another by themselves | next |
+| 3 | Home at a glance: what each lead and worker did today, what waits on him (approvals, logins, keys), what failed, next scheduled runs; one place to start the day | |
+| 4 | Email approvals: agents draft the day's mails in the app; Approve = Zoho draft (unsent, as today); a separate per-mail **Approve & send via Zoho** button that sends only that mail, only when he presses it, after a confirm that shows recipient and subject. Agents never send on their own. | |
+| 5 | Engines / Models screen and fallback chain (Part C, C1-C9) | |
+| 6 | Reliability and safety P1 (Part E: Pause all, phone alerts, usage caps, job queue and target locks, audit log, self-test, restart recovery, injection guard, days off) | |
+| 7 | Team coordination (1c): HANDOFF runner, per-target board, research mode | |
+| 8 | Part E P2 (keys in Credential Manager, backup, update notice, stale drafts, log housekeeping) and the operating guide update | |
+
 ## 1. What exists today (checked in code)
 
 webtricker.com (webtricker-v2):
