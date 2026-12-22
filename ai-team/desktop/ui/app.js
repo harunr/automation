@@ -81,11 +81,14 @@
     }, 1000);
   }
   function stopStatus(text, kind) { clearInterval(statTimer); phase(text, kind); $("run-quiet").textContent = ""; }
-  const PHASES = { "claude running": "Claude is working", "gemini running": "Gemini is working", "omniroute running": "OmniRoute is working (free LLM)", "saving drafts": "Saving drafts" };
+  const PHASES = { "chain done": "Chain done", "claude running": "Claude is working", "gemini running": "Gemini is working", "omniroute running": "OmniRoute is working (free LLM)", "saving drafts": "Saving drafts" };
   function onPhase(p) {
     if (p.startsWith("falling back to")) phase("Did not finish there. Falling back to " + p.slice(16), "warn");
     else if (p.startsWith("done on")) phase("Done on " + p.slice(8), "ok");
     else if (p === "failed") phase("Failed on every engine", "bad");
+    else if (p.startsWith("handing over to")) phase("Handing over to " + p.slice(16));
+    else if (p.startsWith("chain done")) phase("Chain done " + p.slice(11), "ok");
+    else if (p === "paused") phase("Pause all is on", "bad");
     else phase(PHASES[p] || p);
   }
 
@@ -884,8 +887,22 @@
       el("span", { class: "flag", text: t.paused ? "paused" : t.mode }),
       el("span", { text: "may: " + (t.allow.join(", ") || "nothing") }),
       t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: t.key_set ? "" : "bad", text: t.key_set ? "key set" : "key missing in .env" }) : null,
-      t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null)));
+      t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null,
+      el("button", { class: "tone t-violet", type: "button", text: "Board", title: "Jobs the leads handed each other on this target", onclick: () => showBoard(t.id, t.name || t.id) }))));
   }
+  async function showBoard(id, name) {
+    let b;
+    try { b = await invoke("read_board", { target: id || null }); } catch (e) { banner(String(e)); return; }
+    $("board-title").textContent = id ? `Board: ${name}` : "Board: runs without a target";
+    $("board-rows").replaceChildren(...(b.lines.length ? b.lines.map((l) => el("tr", {},
+      el("td", { class: "mono", text: l.when }), el("td", { text: l.from }), el("td", { text: l.to }), el("td", { text: l.task }),
+      el("td", {}, el("span", { class: "flag " + (l.status === "done" ? "ok" : l.status === "failed" ? "bad" : ""), text: l.status })),
+      el("td", { class: "mono", text: l.files }))) : [el("tr", {}, el("td", { colspan: "6", class: "muted", text: "No hand-offs yet." }))]));
+    $("board-notes").replaceChildren(...(b.notes.length ? b.notes.map((n) => el("li", { text: n })) : [el("li", { class: "muted", text: id ? "No notes on this target yet." : "Notes are kept per target." })]));
+    $("board-view").hidden = false;
+  }
+  $("board-general").addEventListener("click", () => showBoard("", ""));
+  $("board-close").addEventListener("click", () => { $("board-view").hidden = true; });
   $("targets-refresh").addEventListener("click", () => runScript("target-snapshot", "read each target's post list").then(() => setTimeout(loadTargets, 4000)).catch(() => {}));
   $("targets-push").addEventListener("click", () => runScript("push-target-drafts", "send approved website drafts as unpublished drafts").catch(() => {}));
   loadTargets();

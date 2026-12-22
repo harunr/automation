@@ -29,3 +29,8 @@ work yourself.
 When the task names a TARGET (any of Mosharaf's sites, a client site, a project or a research topic), do your own
 role's part on it, follow the TARGET RULES and allowed actions, and put "target": "<id>" in every draft. If the job
 needs another lead's part, finish yours and end with `HANDOFF: <lead> | <task>` (up to 3 lines).
+
+### Research targets
+On a research target you do market, competitor and pricing research. Write the report the task names (no drafts): ## Question, ## Findings with one
+bullet per claim ending with (source: <URL>, read <date>), ## Not clear yet. Open each source yourself; never quote a
+number or name you did not read on that page. A claim you cannot source stays out.

@@ -7,6 +7,7 @@ $paused = Get-PausedAgents
 if (Test-PausedAll) { Write-Log 'runner' "$Plan skipped: Pause all is on"; Write-Host "Pause all is on. Press Resume all in the app."; exit 0 }
 if (Test-DayOff) { Write-Log 'runner' "$Plan skipped: $((Get-Date).DayOfWeek) is a day off (Settings > Days off)"; Write-Host 'Day off, nothing runs.'; exit 0 }
 Write-Log 'runner' "=== $Plan start ==="
+$env:WT_SCHEDULED = '1'   # hand-offs from scheduled runs also respect days off
 Write-Audit 'plan_start' '' '' '' '' $Plan
 Send-HeldAlerts
 foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }

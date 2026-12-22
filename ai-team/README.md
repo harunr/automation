@@ -154,6 +154,17 @@ tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop
 - **Self-test** (Today tab, runs when the app opens): power plan sleep and wake timers, Windows Update active
   hours, scheduled tasks, disk space, git branch, Pause all. Read only: it changes no Windows setting.
 
+## 5c. Leads work together (hand-offs and boards)
+Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
+builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines
+`HANDOFF: <lead> | <task>`; the runner runs them next on the same target, one after another, on whatever engine is
+up, then lead-engineer reviews the chain's drafts once. Limits: 3 hops, 6 hand-off runs a day per target, never back
+to the lead that handed over or started the chain, nothing while Pause all is on, no scheduled chain on a day off.
+Every hand-off is a line on the target's board (`state\targets\<id>\board.md`; runs without a target:
+`state\board.md`), and every run adds its DONE and NOTE lines to the target's `notes.md`, so the next lead builds on
+it. App: Settings > Targets > Board. Research targets get a sourced report only; the runner counts claims without
+a source URL and shows it in the output.
+
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
 and one manual `run-agent.ps1` first and fix any error before registering the schedule.

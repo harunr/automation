@@ -36,6 +36,9 @@ Save-JobState $JobId @{ id = $JobId; agent = $Agent; task = $Task; target = $Tar
   started = (Get-Date).ToString('s'); status = 'running'; drafts = 0; attempt = $attempt }
 Write-Audit 'run_start' $Agent '' $Target '' (Get-Short1 $Task 120)
 
+# Privacy is judged on the task as given, before the runner adds target rules, notes and the board.
+$TaskAsGiven = $Task
+
 # ---------- target (config\targets.json) ----------
 $targetCfg = $null
 if ($Target) {
@@ -50,12 +53,14 @@ if ($Target) {
     $tb.Add('Website drafts: kind blog_post (new post: subject = title, body = full HTML content, plus slug, seo_title <=60, seo_description <=160, focus_keyword, excerpt) or blog_revision (change to an existing post: slug from the snapshot, only the fields you change, why = the reason). channel website.')
   }
   if ("$($targetCfg.type)" -eq 'research') {
-    $tb.Add("Research target. Topics: $(@($targetCfg.topics) -join '; '). Write a report only, no drafts. Every claim gets its source URL and the date you read it.")
+    $tb.Add("Research target. Topics: $(@($targetCfg.topics) -join '; '). Write a report only, no drafts, to ai-team\outbox\reports\$Today-$Target-research.md (on engines that cannot write files, put the report in your answer; the runner saves it). Format: ## Question, ## Findings with one bullet per claim, each ending with (source: <URL>, read $Today), ## Not clear yet. A claim without a source does not go in. Never invent numbers or names.")
   }
   $rf = Join-Path $tDir 'rules.md'
   if (Test-Path $rf) { $tb.Add("TARGET RULES:`n" + (Get-Short1 (Get-Content $rf -Raw -Encoding UTF8) 3000)) }
   $nf = Join-Path $tDir 'notes.md'
-  if (Test-Path $nf) { $tb.Add("TARGET NOTES (latest):`n" + ((Get-Content $nf -Encoding UTF8 | Select-Object -Last 15) -join "`n")) }
+  if (Test-Path $nf) { $tb.Add("TARGET NOTES (latest; what the other leads did and found here):`n" + ((Get-Content $nf -Encoding UTF8 | Select-Object -Last 15) -join "`n")) }
+  $bd = Get-BoardDigest $Target
+  if ($bd) { $tb.Add($bd) }
   $sf = Join-Path $tDir 'snapshot\posts.json'
   if (Test-Path $sf) {
     try {
@@ -80,6 +85,16 @@ if ($Target) {
     exit 1
   }
 }
+# Hand-off chain (the runner runs HANDOFF lines; see the end of this file).
+$Hop = 0; if ([int]"$env:WT_HOP" -gt 0) { $Hop = [int]$env:WT_HOP }
+$ChainId = "$env:WT_CHAIN_ID"; if ($ChainId -notmatch '^[0-9a-f]{8}$') { $ChainId = [guid]::NewGuid().ToString('N').Substring(0, 8) }
+$ChainFrom = "$env:WT_CHAIN_FROM"; $BoardId = "$env:WT_BOARD_ID"; $NoHandoff = ("$env:WT_NO_HANDOFF" -eq '1')
+if ($Hop -gt 0 -and $ChainFrom -and -not $NoHandoff) {
+  $Task = "$Task`n`nHANDED OVER by $ChainFrom (hop $Hop of 3). Build on what it did (team memory and the board). Do your own role's part only."
+  if (-not $Target) { $bd = Get-BoardDigest ''; if ($bd) { $Task = "$Task`n`n$bd" } }
+}
+if ($NoHandoff) { $Task = "$Task`n`nDo not write HANDOFF lines in this run." }
+$runStart = Get-Date
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
 # Private or public task. Private work never goes to a free engine. When unsure: private.
@@ -89,7 +104,7 @@ function Get-TaskPrivacy {
   if (Test-Path $f) { try { $pub = @((Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json).public) } catch {} }
   if ($pub -notcontains $Agent) { return 'private' }
   # A public agent asked about leads, inbox, clients, invoices or a person's address becomes private.
-  if ($Task -match '(?i)\blead|inbox|outreach|client|invoice|zoho|reply to|email to|follow.?up|case.?stud|nda|@[a-z0-9.-]+\.[a-z]{2,}') { return 'private' }
+  if ($TaskAsGiven -match '(?i)\blead|inbox|outreach|client|invoice|zoho|reply to|email to|follow.?up|case.?stud|nda|@[a-z0-9.-]+\.[a-z]{2,}') { return 'private' }
   return 'public'
 }
 $privacy = Get-TaskPrivacy
@@ -819,6 +834,7 @@ if (-not $result) {
   Say 'PHASE: failed'
   Write-Log 'runner' $msg
   Save-JobState $JobId @{ status = 'failed'; drafts = $newDrafts.Count; why = (Get-Short1 $msg 300); ended = (Get-Date).ToString('s') }
+  if ($BoardId) { Set-BoardLine $Target $BoardId 'failed' 'failed on every engine' }
   Write-Audit 'run_failed' $Agent '' $Target '' (Get-Short1 ($tried -join '; ') 180)
   Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed'
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
@@ -831,3 +847,101 @@ Write-Log 'runner' "$Agent ok on $used"
 Save-JobState $JobId @{ status = 'done'; engine = $used; drafts = $newDrafts.Count; ended = (Get-Date).ToString('s') }
 Write-Audit 'run_done' $Agent $used $Target '' "$($newDrafts.Count) draft(s)"
 if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $true; summary = "[$used] $Task" } | Out-Null } catch { Write-Log 'runner' "Run log to Outcomora failed: $_" } }
+
+# Reports written in this run (Claude writes them itself; the other engines' answers are saved by the runner).
+$newReports = @(Get-ChildItem (Join-Path $Team 'outbox\reports') -Filter *.md -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.LastWriteTime -ge $runStart } | ForEach-Object { $_.Name })
+
+# Research mode: every claim needs a source URL.
+if ($targetCfg -and "$($targetCfg.type)" -eq 'research') {
+  if (-not $newReports.Count) { Say 'CHECK: no research report was written in this run.' }
+  foreach ($rn in $newReports) {
+    $rt = Get-Content (Join-Path $Team "outbox\reports\$rn") -Encoding UTF8
+    $claims = @($rt | Where-Object { $_ -match '^\s*[-*]\s+\S' })
+    $nosrc = @($claims | Where-Object { $_ -notmatch 'https?://' })
+    if ($nosrc.Count) { Say "CHECK: $rn has $($nosrc.Count) of $($claims.Count) claim(s) without a source URL. Treat those as unchecked." }
+    else { Say "CHECK: ${rn}: all $($claims.Count) claim(s) have a source URL." }
+    Write-Audit 'research_check' $Agent $used $Target $rn "$($claims.Count) claims, $($nosrc.Count) without source"
+  }
+}
+
+# Per-target notes: what this lead did here, read by every lead that works on the target next.
+$doneLine = ''
+$dm = [regex]::Matches("$($result.text)", '(?m)^\W*DONE:\s*(.+)$')
+if ($dm.Count) { $doneLine = Get-Short1 $dm[$dm.Count - 1].Groups[1].Value 200 }
+$fileNames = @(@($newDrafts | ForEach-Object { Split-Path $_ -Leaf }) + $newReports)
+if ($Target) {
+  try {
+    $nf = Join-Path (Get-TargetDir $Target) 'notes.md'
+    $nl = @("- $(Get-Date -Format 'yyyy-MM-dd HH:mm') $Agent [$used]: $(if ($doneLine) { $doneLine } else { '(no DONE line)' })$(if ($fileNames.Count) { ' | files: ' + (($fileNames | Select-Object -First 6) -join ', ') })")
+    foreach ($nm in @([regex]::Matches("$($result.text)", '(?m)^\W*NOTE:\s*(.+)$') | Select-Object -First 3)) { $nl += "- $(Get-Date -Format 'yyyy-MM-dd HH:mm') $Agent NOTE: $(Get-Short1 $nm.Groups[1].Value 220)" }
+    Add-Content -Path $nf -Value $nl -Encoding UTF8
+  } catch { Write-Log 'runner' "target notes not updated: $_" }
+}
+if ($BoardId) { Set-BoardLine $Target $BoardId 'done' (($fileNames | Select-Object -First 4) -join ', ') }
+
+# ---------- hand-offs ----------
+# A lead may end its answer with up to 3 lines "HANDOFF: <lead> | <task>". The runner (not the model) runs them
+# next, on the same target, one after another, so every engine can hand off. Limits: 3 hops in a chain, 6 hand-off
+# runs a day per target (or on the general board), never back to the lead that handed over or started the chain,
+# never while Pause all is on or on a day off. After a chain made drafts, lead-engineer reviews them once.
+$handoffs = @()
+if (-not $NoHandoff) {
+  foreach ($hm in [regex]::Matches("$($result.text)", '(?m)^\W*HANDOFF:\s*([a-z][a-z-]+)\s*\|\s*(.+?)\s*$')) {
+    if ($handoffs.Count -ge 3) { break }
+    $handoffs += [pscustomobject]@{ to = $hm.Groups[1].Value.ToLower(); task = ($hm.Groups[2].Value -replace '"', "'") }
+  }
+}
+$chainRoot = if ("$env:WT_CHAIN_ROOT") { "$env:WT_CHAIN_ROOT" } else { $Agent }
+$chainDrafts = @($newDrafts | ForEach-Object { Split-Path $_ -Leaf })
+$chainRan = 0
+$leads = @(Get-ChildItem (Join-Path $Root '.claude\agents') -Filter 'lead-*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName })
+$saved = @{}; foreach ($n in 'WT_JOB_ID','WT_JOB_ATTEMPT','WT_HOP','WT_CHAIN_ID','WT_CHAIN_FROM','WT_CHAIN_ROOT','WT_BOARD_ID','WT_NO_HANDOFF') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+foreach ($h in $handoffs) {
+  $why = ''
+  if ($leads -notcontains $h.to) { $why = "$($h.to) is not a lead" }
+  elseif ($h.to -eq $Agent -or $h.to -eq $ChainFrom -or $h.to -eq $chainRoot) { $why = "not handed back to $($h.to)" }
+  elseif ($Hop + 1 -gt 3) { $why = 'chain already at 3 hops' }
+  elseif ((Get-BoardRunsToday $Target) -ge 6) { $why = "6 hand-off runs today on $(if ($Target) { $Target } else { 'the general board' })" }
+  elseif (Test-PausedAll) { $why = 'Pause all is on' }
+  elseif ($env:WT_SCHEDULED -eq '1' -and (Test-DayOff)) { $why = 'day off' }
+  $bid = Add-BoardLine $Target $Agent $h.to $h.task $(if ($why) { 'skipped' } else { 'open' })
+  if ($why) {
+    Say "HANDOFF skipped: $Agent -> $($h.to) ($why)"
+    Set-BoardLine $Target $bid 'skipped' $why
+    Write-Audit 'handoff_skipped' $Agent '' $Target '' "to $($h.to): $why"
+    continue
+  }
+  Say "HANDOFF: $Agent -> $($h.to) (hop $($Hop + 1) of 3): $(Get-Short1 $h.task 140)"
+  Say "PHASE: handing over to $($h.to)"
+  Write-Audit 'handoff' $Agent '' $Target '' "to $($h.to), hop $($Hop + 1)"
+  $env:WT_JOB_ID = ''; $env:WT_JOB_ATTEMPT = '1'; $env:WT_HOP = "$($Hop + 1)"; $env:WT_CHAIN_ID = $ChainId
+  $env:WT_CHAIN_FROM = $Agent; $env:WT_CHAIN_ROOT = $chainRoot; $env:WT_BOARD_ID = $bid; $env:WT_NO_HANDOFF = ''
+  $before = @{}; foreach ($f in Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue) { $before[$f.FullName] = 1 }
+  try {
+    if ($Target) { & "$PSScriptRoot\run-agent.ps1" -Agent $h.to -Task $h.task -Engine $Engine -Target $Target }
+    else { & "$PSScriptRoot\run-agent.ps1" -Agent $h.to -Task $h.task -Engine $Engine }
+  } catch { Say "HANDOFF to $($h.to) stopped: $($_.Exception.Message)"; Set-BoardLine $Target $bid 'failed' 'stopped with an error' }
+  foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+  $chainRan++
+  $chainDrafts += @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
+    Where-Object { -not $before.ContainsKey($_.FullName) } | ForEach-Object { $_.Name })
+}
+
+# One review by lead-engineer after a chain that made drafts (only at the start of the chain).
+if ($Hop -eq 0 -and $chainRan -gt 0 -and $chainDrafts.Count -and -not (Test-PausedAll)) {
+  # The review always runs once a chain made drafts, even past the daily limit, so nothing reaches you unchecked.
+  $list = (($chainDrafts | Select-Object -Unique -First 12) -join ', ')
+  $rt = "Review the drafts this chain made$(if ($Target) { " on target $Target" }): $list. Check each against ai-team\RULES.md$(if ($Target) { ' and the TARGET RULES' }): facts, tone, no NDA client, no invented numbers, links and recipients. Write one NOTE: line per draft (OK, or what to fix). Make a corrected draft only when one breaks a rule. Never send."
+  $bid = Add-BoardLine $Target $Agent 'lead-engineer' 'review the chain drafts' 'open'
+  Say "PHASE: lead-engineer reviews the chain's drafts"
+  Write-Audit 'chain_review' $Agent '' $Target '' "$($chainDrafts.Count) draft(s)"
+  $env:WT_JOB_ID = ''; $env:WT_JOB_ATTEMPT = '1'; $env:WT_HOP = '4'; $env:WT_CHAIN_ID = $ChainId
+  $env:WT_CHAIN_FROM = $Agent; $env:WT_CHAIN_ROOT = $chainRoot; $env:WT_BOARD_ID = $bid; $env:WT_NO_HANDOFF = '1'
+  try {
+    if ($Target) { & "$PSScriptRoot\run-agent.ps1" -Agent 'lead-engineer' -Task $rt -Engine $Engine -Target $Target }
+    else { & "$PSScriptRoot\run-agent.ps1" -Agent 'lead-engineer' -Task $rt -Engine $Engine }
+  } catch { Say "Review stopped: $($_.Exception.Message)"; Set-BoardLine $Target $bid 'failed' 'stopped with an error' }
+  foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+}
+if ($Hop -eq 0 -and $chainRan -gt 0) { Say "PHASE: chain done ($($chainDrafts.Count) draft(s) in the chain; board: $(if ($Target) { "state\\targets\\$Target\\board.md" } else { "state\\board.md" }))" }

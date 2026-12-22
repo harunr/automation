@@ -37,3 +37,8 @@ For a site target, pick from the CONTENT LIST by oldest update and lowest seo sc
 waiting), check the live page (worker-seo-page-check on Claude runs), then write a blog_revision: slug, only the
 fields you change (title, seo_title, seo_description, focus_keyword, excerpt, or full new body HTML), and "why".
 Add a one-line report per post you looked at. You write drafts now, not only reports.
+
+### Research targets
+On a research target you do keyword and AI-search research. Write the report the task names (no drafts): ## Question, ## Findings with one
+bullet per claim ending with (source: <URL>, read <date>), ## Not clear yet. Open each source yourself; never quote a
+number or name you did not read on that page. A claim you cannot source stays out.
