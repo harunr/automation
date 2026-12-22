@@ -122,7 +122,7 @@
       if (t.dataset.view === "drafts") loadDrafts();
       if (t.dataset.view === "logs") loadLogs();
       if (t.dataset.view === "team") loadTeam();
-      if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); }
+      if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); loadProposals(); }
     });
   }
 
@@ -294,6 +294,7 @@
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
       else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
+      else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: null });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -369,6 +370,7 @@
     const p = e.payload;
     if (p.id !== currentRun) return;
     const ok = p.code === 0;
+    if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
     else clearInterval(statTimer);
     if (p.agent_log && !ok) {
@@ -904,6 +906,56 @@
     $("board-view").hidden = false;
   }
   $("board-general").addEventListener("click", () => showBoard("", ""));
+
+  // ---------- add a site: check it, then approve the proposed setup ----------
+  $("site-check").addEventListener("click", () => {
+    let url = $("site-url").value.trim();
+    if (!url) { $("site-url").focus(); return; }
+    if (!/^https?:\/\//.test(url)) url = "https://" + url;
+    const owner = $("site-owner").value;
+    addItem({ kind: "inspect", url, owner, files: [], links: [], label: `Check site ${url}` });
+    if ($("site-review").checked) {
+      addItem({ kind: "agent", agent: "lead-engineer", engine: "auto", files: [], links: [url], target: "",
+        task: `A new ${owner === "client" ? "client" : "own"} site was just checked: ${url}. Read its setup proposal in ai-team\\state\\targets\\_proposals\\ (the newest file) and the site's public pages. In 6 lines or fewer: does the proposed stack, access, leads, schedules and privacy fit this site, what should change before Mosharaf approves it, and what should go in its rules.md (voice, call to action, topics to avoid). Change no files. Never send or publish.`,
+        label: `lead-engineer: review the setup for ${url}` });
+    }
+    $("site-url").value = "";
+    goTab("command");
+  });
+  async function loadProposals() {
+    let list = [];
+    try { list = await invoke("list_proposals"); } catch (_) { list = []; }
+    const box = $("proposals");
+    if (!list.length) { box.replaceChildren(); return; }
+    box.replaceChildren(el("h3", { text: "Waiting for your approval" }), ...list.map((p) => {
+      const e = p.entry || {}, f = p.facts || {};
+      const canWrite = e.adapter === "agent-api" || e.adapter === "wordpress";
+      const plans = [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh an old post Wed"]];
+      const checks = plans.map(([k, label]) => el("label", { class: "inline dayoff" },
+        el("input", { type: "checkbox", "data-plan": k, checked: (e.schedule || []).includes(k), disabled: !canWrite }), " " + label));
+      const card = el("div", { class: "card proposal" },
+        el("div", { class: "row between" }, el("b", { text: `${e.name || p.id} (${p.id})` }), el("span", { class: "flag", text: `${f.stack || "unknown"} · ${e.adapter} · ${e.privacy} · dry run` })),
+        el("div", { class: "small", text: `${p.url}${f.title ? " · " + f.title : ""}` }),
+        el("div", { class: "small", text: "May: " + (e.allow || []).join(", ") + " (never publish, send, delete or deploy). Leads: " + Object.entries(e.leads || {}).map(([k, v]) => `${k} ${v}`).join(", ") }),
+        el("ul", { class: "glist" }, ...(f.signals || []).map((x) => el("li", { class: "muted", text: x })), ...(p.notes || []).map((x) => el("li", { text: x }))),
+        el("div", { class: "small" }, el("b", { text: "Your part: " }), (p.setup_steps || []).join(" ")),
+        el("div", { class: "row wrap" }, ...checks),
+        el("div", { class: "row" },
+          el("button", { class: "tone t-teal solid", type: "button", text: "Approve setup", onclick: async () => {
+            const schedule = [...card.querySelectorAll("input[data-plan]")].filter((x) => x.checked).map((x) => x.dataset.plan);
+            try { banner(await invoke("approve_proposal", { id: p.id, schedule, replace: false })); }
+            catch (err) {
+              if (String(err).includes("already in targets.json") && confirm(`${p.id} is already in targets.json. Replace it with this setup (dry run)?`)) {
+                banner(await call("approve_proposal", { id: p.id, schedule, replace: true }));
+              } else { banner(String(err)); return; }
+            }
+            loadProposals(); loadTargets();
+          } }),
+          el("button", { class: "tone t-red", type: "button", text: "Discard", onclick: async () => { await call("discard_proposal", { id: p.id }); loadProposals(); } })));
+      return card;
+    }));
+  }
+  loadProposals();
   $("board-close").addEventListener("click", () => { $("board-view").hidden = true; });
   $("targets-refresh").addEventListener("click", () => runScript("target-snapshot", "read each target's post list").then(() => setTimeout(loadTargets, 4000)).catch(() => {}));
   $("targets-push").addEventListener("click", () => runScript("push-target-drafts", "send approved website drafts as unpublished drafts").catch(() => {}));

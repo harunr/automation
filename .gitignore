@@ -36,6 +36,7 @@ ai-team/config/engine-chain.json
 ai-team/config/hours.json
 ai-team/config/backup.json
 ai-team/config/keys-stored.txt
+ai-team/config/targets.json.bak
 ai-team/inbox/**
 ai-team/outbox/**
 ai-team/logs/**

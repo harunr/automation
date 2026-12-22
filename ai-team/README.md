@@ -154,6 +154,20 @@ tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop
 - **Self-test** (Today tab, runs when the app opens): power plan sleep and wake timers, Windows Update active
   hours, scheduled tasks, disk space, git branch, Pause all. Read only: it changes no Windows setting.
 
+## 5b2. Add any site (onboarding)
+Settings > Targets > Add a site: type the address (a live site, a client site, or a local XAMPP site like
+`http://localhost/works/...`), pick own or client, press **Check site**. `scripts\target-inspect.ps1` reads public
+pages only (no login, nothing changed) and works out the stack (WordPress, WooCommerce, Next.js, Nuxt, Shopify,
+Webflow, Framer, Wix, Squarespace, Laravel), whether the WordPress REST API and application passwords or the Webtricker
+agent draft API are there, the sitemap and robots.txt. It saves a proposal in `state\targets\_proposals\<id>.json`:
+the adapter (agent-api, wordpress, or read-only for audits and ready-to-paste drafts), what it may do (read, draft,
+revise only), privacy (client sites are always private), leads and website schedules, and the steps that are yours
+(for example making a WordPress application password). lead-engineer then reads the proposal and the site and says
+what to change. Nothing is switched on until you press **Approve setup**: that adds the entry to
+`config\targets.json` in dry-run (old file kept as `targets.json.bak`) and starts `state\targets\<id>\rules.md`.
+Live mode stays your own edit. Website plans run for every site whose `schedule` lists them, each with the lead its
+`leads` names (`schedule.json` uses `"target": "*"`).
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

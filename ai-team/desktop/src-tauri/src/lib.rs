@@ -2253,6 +2253,187 @@ async fn save_key(app: AppHandle, state: State<'_, AppState>, name: String, valu
     .map_err(|e| e.to_string())?
 }
 
+
+// ---------- site onboarding: check a site (target-inspect.ps1), then approve its proposed setup ----------
+
+fn web_url_ok(u: &str) -> bool {
+    (u.starts_with("https://") || u.starts_with("http://")) && u.len() <= 300 && !u.chars().any(|c| c.is_whitespace() || c == '"' || c.is_control())
+}
+
+/// Checks a site's public pages and writes a setup proposal (state\targets\_proposals\<id>.json). Changes nothing on the site.
+#[tauri::command]
+fn inspect_site(app: AppHandle, state: State<AppState>, url: String, owner: String, id: Option<String>) -> Result<u64, String> {
+    let url = url.trim().to_string();
+    let url = if url.contains("://") { url } else { format!("https://{url}") };
+    if !web_url_ok(&url) {
+        return Err("Give the site's address, like https://markupmarvel.com".into());
+    }
+    if !["own", "client"].contains(&owner.as_str()) {
+        return Err("Pick own site or client site.".into());
+    }
+    let mut args = vec!["-Url".to_string(), url.clone(), "-Owner".into(), owner];
+    if let Some(id) = id.map(|i| i.trim().to_string()).filter(|i| !i.is_empty()) {
+        if !target_id_ok(&id) {
+            return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
+        }
+        args.push("-Id".into());
+        args.push(id);
+    }
+    start(app, &state, "target-inspect", args, format!("Check site {url}"), None)
+}
+
+fn proposals_dir(t: &Path) -> PathBuf {
+    t.join("state").join("targets").join("_proposals")
+}
+
+#[tauri::command]
+fn list_proposals(app: AppHandle, state: State<AppState>) -> Vec<serde_json::Value> {
+    let dir = proposals_dir(&team(&app, &state));
+    let mut out: Vec<serde_json::Value> = fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+                .map(|e| json_file(&e.path()))
+                .filter(|v| v.get("status").and_then(|s| s.as_str()) == Some("proposed") && target_id_ok(&jstr(v, "id")))
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by(|a, b| jstr(b, "inspected_at").cmp(&jstr(a, "inspected_at")));
+    out
+}
+
+const SITE_PLANS: &[&str] = &["website_new_post", "website_refresh"];
+
+/// Checks a proposed targets.json entry and returns the cleaned one: only read/draft/revise, dry-run, known adapters.
+fn clean_target_entry(e: &serde_json::Value, schedule: &[String]) -> Result<serde_json::Value, String> {
+    let s = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let adapter = s("adapter");
+    if !["agent-api", "wordpress", "read-only"].contains(&adapter.as_str()) {
+        return Err(format!("Unknown adapter: {adapter}"));
+    }
+    let site_url = s("site_url");
+    if !web_url_ok(&site_url) {
+        return Err("The proposal has no valid site address.".into());
+    }
+    let privacy = if s("privacy") == "public" && s("owner") == "own" { "public" } else { "private" };
+    let owner = if s("owner") == "client" { "client" } else { "own" };
+    let allowed = if adapter == "agent-api" { vec!["read", "draft", "revise"] } else { vec!["read", "draft"] };
+    let allow: Vec<String> = e
+        .get("allow")
+        .and_then(|a| a.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| allowed.contains(x)).map(|x| x.to_string()).collect())
+        .unwrap_or_default();
+    if allow.is_empty() {
+        return Err("The proposal allows nothing.".into());
+    }
+    let mut out = serde_json::json!({
+        "name": s("name").chars().take(80).collect::<String>(),
+        "type": "site",
+        "adapter": adapter,
+        "site_url": site_url,
+        "privacy": privacy,
+        "owner": owner,
+        "mode": "dry-run",
+        "allow": allow,
+    });
+    for k in ["key_env", "user_env"] {
+        let v = s(k);
+        if !v.is_empty() {
+            if !env_name_ok(&v) {
+                return Err(format!("Bad variable name: {v}"));
+            }
+            out[k] = serde_json::Value::String(v);
+        }
+    }
+    let api = s("api_url");
+    if !api.is_empty() {
+        if !web_url_ok(&api) || !api.starts_with(site_url.as_str()) {
+            return Err("The API address has to be on the same site.".into());
+        }
+        out["api_url"] = serde_json::Value::String(api);
+    }
+    let mut leads = serde_json::Map::new();
+    if let Some(m) = e.get("leads").and_then(|l| l.as_object()) {
+        for (k, v) in m {
+            let v = v.as_str().unwrap_or("");
+            let key_ok = !k.is_empty() && k.len() <= 20 && k.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+            let lead_ok = v.starts_with("lead-") && v.len() <= 30 && v.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+            if key_ok && lead_ok {
+                leads.insert(k.clone(), serde_json::Value::String(v.to_string()));
+            }
+        }
+    }
+    out["leads"] = serde_json::Value::Object(leads);
+    let can_write = adapter != "read-only";
+    let sched: Vec<String> = schedule.iter().filter(|p| SITE_PLANS.contains(&p.as_str()) && can_write).cloned().collect();
+    out["schedule"] = serde_json::json!(sched);
+    Ok(out)
+}
+
+/// Approve setup: adds the proposed entry to config\targets.json (dry-run; a copy of the old file is kept as
+/// targets.json.bak) and starts state\targets\<id>\rules.md from rules.example.md. Live mode stays your own edit.
+#[tauri::command]
+fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule: Vec<String>, replace: Option<bool>) -> Result<String, String> {
+    if !target_id_ok(&id) {
+        return Err("Bad target name.".into());
+    }
+    let t = team(&app, &state);
+    let pfile = proposals_dir(&t).join(format!("{id}.json"));
+    let mut prop = json_file(&pfile);
+    if prop.get("status").and_then(|s| s.as_str()) != Some("proposed") {
+        return Err("This proposal is gone or already handled. Check the site again.".into());
+    }
+    let entry = clean_target_entry(prop.get("entry").unwrap_or(&serde_json::Value::Null), &schedule)?;
+    let tfile = t.join("config").join("targets.json");
+    let mut all = if tfile.exists() {
+        let bytes = fs::read(&tfile).map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&bytes);
+        let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("config\\targets.json is not valid JSON ({e}); fix it first."))?;
+        let _ = fs::write(t.join("config").join("targets.json.bak"), &bytes);
+        v
+    } else {
+        serde_json::json!({ "_note": "Sites, projects and research topics. Keys never go here: name the .env variable. Add sites with Settings > Targets > Add a site." })
+    };
+    let Some(obj) = all.as_object_mut() else { return Err("config\\targets.json has to be a JSON object.".into()) };
+    if obj.contains_key(&id) && !replace.unwrap_or(false) {
+        return Err(format!("{id} is already in targets.json. Approve again with Replace to overwrite it."));
+    }
+    obj.insert(id.clone(), entry.clone());
+    let tmp = tfile.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &tfile).map_err(|e| e.to_string())?;
+    let tdir = t.join("state").join("targets").join(&id);
+    let _ = fs::create_dir_all(&tdir);
+    let rules = tdir.join("rules.md");
+    if !rules.exists() {
+        let mut text = fs::read_to_string(t.join("state").join("targets").join("rules.example.md")).unwrap_or_else(|_| "# Target rules\n".into());
+        text = text.replace("# Target rules (copy to state\\targets\\<id>\\rules.md and edit; that copy stays on this PC)", &format!("# Rules for {} ({id})", jstr(&entry, "name")));
+        if jstr(&entry, "owner") == "client" {
+            text.push_str("- Client site: never name this client in Webtricker posts; keep its data private. Client's own NDA list: <fill in>.\n");
+        }
+        let _ = fs::write(&rules, text);
+    }
+    prop["status"] = serde_json::Value::String("approved".into());
+    let _ = fs::write(&pfile, serde_json::to_vec_pretty(&prop).unwrap_or_default());
+    write_audit(&t, &[("Target", id.as_str()), ("Action", "target_approved"), ("Note", &format!("{} dry-run, by you in the app", jstr(&entry, "adapter")))]);
+    Ok(format!("{id} added in dry-run. Rules file: state\\targets\\{id}\\rules.md"))
+}
+
+#[tauri::command]
+fn discard_proposal(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    if !target_id_ok(&id) {
+        return Err("Bad target name.".into());
+    }
+    let t = team(&app, &state);
+    let pfile = proposals_dir(&t).join(format!("{id}.json"));
+    let mut prop = json_file(&pfile);
+    if !prop.is_object() {
+        return Ok(());
+    }
+    prop["status"] = serde_json::Value::String("discarded".into());
+    fs::write(&pfile, serde_json::to_vec_pretty(&prop).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -2705,7 +2886,11 @@ pub fn run() {
             set_backup_dir,
             restore_backup,
             list_keys,
-            save_key
+            save_key,
+            inspect_site,
+            list_proposals,
+            approve_proposal,
+            discard_proposal
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -2893,6 +3078,36 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn onboarding_entries() {
+        let e = serde_json::json!({ "name": "markupmarvel.com", "type": "site", "adapter": "wordpress", "site_url": "https://markupmarvel.com",
+            "privacy": "public", "owner": "own", "mode": "live", "allow": ["read", "draft", "revise", "publish", "delete"],
+            "user_env": "MARKUPMARVEL_WP_USER", "key_env": "MARKUPMARVEL_WP_APP_PASSWORD",
+            "leads": { "new_post": "lead-marketing", "x": "rm -rf", "bad": "lead-seo; x" } });
+        let c = clean_target_entry(&e, &["website_new_post".into(), "deploy".into()]).unwrap();
+        assert_eq!(c["mode"], "dry-run");
+        assert_eq!(c["allow"], serde_json::json!(["read", "draft"])); // no revise on WordPress, never publish/delete
+        assert_eq!(c["schedule"], serde_json::json!(["website_new_post"]));
+        assert_eq!(c["leads"], serde_json::json!({ "new_post": "lead-marketing" }));
+        assert_eq!(c["privacy"], "public");
+        let mut client = e.clone();
+        client["owner"] = "client".into();
+        assert_eq!(clean_target_entry(&client, &[]).unwrap()["privacy"], "private");
+        let mut ro = e.clone();
+        ro["adapter"] = "read-only".into();
+        assert_eq!(clean_target_entry(&ro, &["website_refresh".into()]).unwrap()["schedule"], serde_json::json!([]));
+        let mut bad = e.clone();
+        bad["adapter"] = "ftp".into();
+        assert!(clean_target_entry(&bad, &[]).is_err());
+        let mut api = e.clone();
+        api["adapter"] = "agent-api".into();
+        api["api_url"] = "https://evil.example/api".into();
+        assert!(clean_target_entry(&api, &[]).is_err());
+        api["api_url"] = "https://markupmarvel.com/api/agent/blogs".into();
+        assert_eq!(clean_target_entry(&api, &[]).unwrap()["allow"], serde_json::json!(["read", "draft", "revise"]));
+        assert!(web_url_ok("http://localhost/works/site") && !web_url_ok("javascript:alert(1)") && !web_url_ok("https://a b"));
     }
 
     #[test]

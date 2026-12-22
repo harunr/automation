@@ -1,5 +1,5 @@
 {
-  "_note": "Copy to targets.json (git-ignored: client names stay on this PC). One entry per site, project or research topic. Keys never go here: name the .env variable in key_env / user_env and put the value in config\\.env. allow may hold read, draft, revise only; publish, send, delete, deploy and merge are always Mosharaf's. mode dry-run = the push script only shows what it would send.",
+  "_note": "Copy to targets.json (git-ignored: client names stay on this PC). One entry per site, project or research topic. Keys never go here: name the .env variable in key_env / user_env and put the value in config\\.env. allow may hold read, draft, revise only; publish, send, delete, deploy and merge are always Mosharaf's. mode dry-run = the push script only shows what it would send. schedule lists the website plans that run for this site (website_new_post Tue/Thu, website_refresh Wed). Add a site with Settings > Targets > Add a site: an agent checks it and proposes this entry for your approval.",
   "webtricker": {
     "name": "webtricker.com",
     "type": "site",
@@ -11,7 +11,8 @@
     "owner": "own",
     "mode": "dry-run",
     "allow": ["read", "draft", "revise"],
-    "leads": { "new_post": "lead-marketing", "refresh": "lead-seo", "audit": "lead-seo", "fix": "lead-developer" }
+    "leads": { "new_post": "lead-marketing", "refresh": "lead-seo", "audit": "lead-seo", "fix": "lead-developer" },
+    "schedule": ["website_new_post", "website_refresh"]
   },
   "client-wp-example": {
     "name": "Client WordPress site (example)",

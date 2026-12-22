@@ -119,12 +119,13 @@
     "agents": [
       {
         "agent": "lead-marketing",
-        "target": "webtricker",
+        "target": "*",
+        "role": "new_post",
         "task": "Draft one new blog post for this target from this week's content calendar."
       },
       {
         "agent": "lead-engineer",
-        "target": "webtricker",
+        "target": "*",
         "task": "Review today's website drafts for this target."
       }
     ],
@@ -139,12 +140,13 @@
     "agents": [
       {
         "agent": "lead-seo",
-        "target": "webtricker",
+        "target": "*",
+        "role": "refresh",
         "task": "Refresh one older blog post on this target."
       },
       {
         "agent": "lead-engineer",
-        "target": "webtricker",
+        "target": "*",
         "task": "Review today's website drafts for this target."
       }
     ],

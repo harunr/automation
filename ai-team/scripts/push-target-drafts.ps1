@@ -38,6 +38,7 @@ foreach ($r in $rows) {
   $action = if ($r.Kind -eq 'blog_revision') { 'revise' } else { 'draft' }
   if (-not (Test-TargetAllows $t $action)) { Write-Host "$($r.File): target $id does not allow '$action', skipped"; Write-Log 'targets' "refused $action on $id ($($r.File))"; continue }
   if (@($d.risk_flags) -contains 'invalid') { Write-Host "$($r.File): marked invalid by the checker, skipped"; continue }
+  if (@('agent-api', 'wordpress') -notcontains "$($t.adapter)") { Write-Host "$($r.File): $id has no write access (adapter $($t.adapter)); copy the approved draft from the Drafts tab and paste it into the site yourself"; continue }
   $payload = Get-Payload $d
   if ($r.Kind -eq 'blog_revision' -and -not $d.slug) { Write-Host "$($r.File): revision has no slug, skipped"; continue }
 

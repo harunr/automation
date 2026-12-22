@@ -162,6 +162,7 @@ Mic blocked হলে: Windows Settings > Privacy & security > Microphone → **
 
 `ai-team\config\targets.json` (copy করো `targets.example.json` থেকে; git-ignored, client-এর নাম PC-তেই থাকে)। প্রতিটা target-এ: type (site / project / research), adapter (agent-api = webtricker.com, wordpress, read-only), privacy, `allow` (শুধু read, draft, revise হতে পারে; publish/send/delete/deploy কখনো না), mode (`dry-run` দিয়ে শুরু; কয়েকটা দেখে নিয়ে `live`)।
 
+- **নতুন site যোগ করা (যেকোনো site):** Settings > Targets > Add a site-এ address দাও (live site, client site, বা XAMPP-এর `http://localhost/...`), own বা client বাছো, **Check site** চাপো। Agent শুধু public page পড়ে stack বের করে (WordPress, WooCommerce, Next.js, Shopify, Webflow, Framer, Wix ইত্যাদি), কোন access আছে দেখে, আর একটা setup প্রস্তাব করে: adapter, কী করতে পারবে, privacy, কোন lead, কোন schedule, আর তোমার কী করতে হবে। lead-engineer প্রস্তাবটা দেখে মত দেয়। **Approve setup** না চাপা পর্যন্ত কিছু চালু হয় না; approve করলেও dry-run-এ শুরু হয়।
 - Command-এ **Target** বাছলে agent ওই site-এর rules, notes, board আর post list পায়।
 - Approve করা website draft পাঠাতে: Settings > Targets > **Send approved website drafts** (dry-run-এ শুধু দেখায় কী যেত)।
 - Post list নতুন করে পড়তে: **Read post lists**।
