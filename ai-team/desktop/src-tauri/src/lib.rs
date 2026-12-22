@@ -1052,6 +1052,12 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
         ok: true,
         note: if gauth == "google_login" { "your Google AI Pro login, through Antigravity CLI (agy)".into() } else { "API key (Gemini CLI)".into() },
     });
+    let cli = claude_cli_found();
+    checks.push(Check {
+        name: "Claude Code CLI".into(),
+        ok: cli,
+        note: if cli { "installed (your Claude Pro/Max login runs through it; you never need to open it)".into() } else { "not found: run npm install -g @anthropic-ai/claude-code, then Log in Claude below".into() },
+    });
     let logged = team_claude_logged_in();
     checks.push(Check {
         name: "Claude login for the AI team".into(),
@@ -1451,6 +1457,156 @@ fn send_draft_now(app: AppHandle, state: State<AppState>, date: String, file: St
     start(app, &state, "zoho-send-one", vec!["-Date".into(), date, "-File".into(), file], label, None)
 }
 
+// ---------- Engines / Models list (config\engine-chain.json, git-ignored; keys stay in .env) ----------
+
+const ENGINE_TYPES: &[&str] = &["claude-login", "antigravity-login", "gemini-key", "openai-compatible"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct EngineEntry {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default = "yes")]
+    on: bool,
+    /// Private and client work may use this engine. Off for every free or unknown engine.
+    #[serde(default)]
+    private_ok: bool,
+    #[serde(default)]
+    base_url: String,
+    #[serde(default)]
+    key_env: String,
+    #[serde(default)]
+    model: String,
+    /// Runs a day on this engine (0 = no cap).
+    #[serde(default)]
+    daily_cap: u32,
+}
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize)]
+struct EngineView {
+    #[serde(flatten)]
+    e: EngineEntry,
+    key_set: bool,
+    tools: bool,
+    runs_today: u32,
+    resting_until: String,
+}
+
+fn engine_entry_ok(e: &EngineEntry) -> Result<(), String> {
+    if !(1..=32).contains(&e.id.len()) || !e.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err(format!("Engine name '{}': use 1-32 lowercase letters, digits or -.", e.id));
+    }
+    if !ENGINE_TYPES.contains(&e.kind.as_str()) {
+        return Err(format!("Unknown engine type: {}", e.kind));
+    }
+    if !e.key_env.is_empty()
+        && !(e.key_env.len() <= 40
+            && e.key_env.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            && e.key_env.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+    {
+        return Err(format!("Key variable '{}': use the .env name, like OPENROUTER_API_KEY.", e.key_env));
+    }
+    if e.kind == "openai-compatible" {
+        if !(e.base_url.starts_with("https://") || e.base_url.starts_with("http://127.0.0.1") || e.base_url.starts_with("http://localhost")) {
+            return Err("Base URL must start with https:// (or http://127.0.0.1 / http://localhost for a local router).".into());
+        }
+        if e.model.is_empty() || e.model.len() > 120 || e.model.chars().any(|c| c.is_control() || c == '"') {
+            return Err("Give the model name the service uses.".into());
+        }
+    }
+    if e.kind == "gemini-key" && e.key_env.is_empty() {
+        return Err("A Gemini key engine needs the .env variable that holds the key.".into());
+    }
+    Ok(())
+}
+
+fn default_chain(t: &Path) -> Vec<EngineEntry> {
+    let mut v = vec![EngineEntry { id: "claude".into(), kind: "claude-login".into(), on: true, private_ok: true, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 }];
+    if env_has_value(t, "OMNIROUTE_BASE_URL").1 {
+        v.push(EngineEntry { id: "freellmapi".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "http://127.0.0.1:31415/v1".into(), key_env: "OMNIROUTE_TOKEN".into(), model: "auto".into(), daily_cap: 0 });
+    }
+    v.push(EngineEntry { id: "antigravity".into(), kind: "antigravity-login".into(), on: read_engines(t).gemini_auth == "google_login", private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 });
+    v.push(EngineEntry { id: "gemini1".into(), kind: "gemini-key".into(), on: env_has_value(t, "GEMINI_API_KEY").1, private_ok: false, base_url: String::new(), key_env: "GEMINI_API_KEY".into(), model: String::new(), daily_cap: 0 });
+    v
+}
+
+fn read_chain(t: &Path) -> (Vec<EngineEntry>, bool) {
+    match fs::read_to_string(t.join("config").join("engine-chain.json")) {
+        Ok(s) => match serde_json::from_str::<Vec<EngineEntry>>(s.trim_start_matches('\u{feff}')) {
+            Ok(v) => (v.into_iter().filter(|e| engine_entry_ok(e).is_ok()).collect(), true),
+            Err(_) => (default_chain(t), false),
+        },
+        Err(_) => (default_chain(t), false),
+    }
+}
+
+fn json_file(p: &Path) -> serde_json::Value {
+    fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::Value::Null)
+}
+
+/// The engine list as the runner will use it, with key set / missing, today's runs and any rest after failures.
+#[tauri::command]
+fn get_engine_chain(app: AppHandle, state: State<AppState>) -> Result<serde_json::Value, String> {
+    let t = team(&app, &state);
+    let (chain, saved) = read_chain(&t);
+    let usage = json_file(&t.join("state").join(format!("engine-usage-{}.json", today())));
+    let health = json_file(&t.join("state").join("engine-health.json"));
+    let views: Vec<EngineView> = chain
+        .into_iter()
+        .map(|e| EngineView {
+            key_set: e.key_env.is_empty() || env_has_value(&t, &e.key_env).1,
+            tools: e.kind == "claude-login",
+            runs_today: usage.get(&e.id).and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+            resting_until: health.get(&e.id).map(|h| jstr(h, "until")).unwrap_or_default(),
+            e,
+        })
+        .collect();
+    Ok(serde_json::json!({ "saved": saved, "engines": views, "claude_cli": claude_cli_found() }))
+}
+
+#[tauri::command]
+fn set_engine_chain(app: AppHandle, state: State<AppState>, engines: Vec<EngineEntry>) -> Result<(), String> {
+    if engines.is_empty() || engines.len() > 20 {
+        return Err("Keep 1 to 20 engines.".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for e in &engines {
+        engine_entry_ok(e)?;
+        if !seen.insert(e.id.clone()) {
+            return Err(format!("Two engines are named {}.", e.id));
+        }
+    }
+    let t = team(&app, &state);
+    let text = serde_json::to_string_pretty(&engines).map_err(|e| e.to_string())?;
+    fs::write(t.join("config").join("engine-chain.json"), text).map_err(|e| e.to_string())
+}
+
+/// One tiny call to check an engine is up (engine-test.ps1). Never sends private data.
+#[tauri::command]
+fn test_engine(app: AppHandle, state: State<AppState>, id: String) -> Result<u64, String> {
+    let t = team(&app, &state);
+    if !read_chain(&t).0.iter().any(|e| e.id == id) {
+        return Err(format!("Unknown engine: {id}. Save the list first."));
+    }
+    start(app, &state, "engine-test", vec!["-Id".into(), id.clone()], format!("Test engine {id}"), None)
+}
+
+/// Claude Code CLI on PATH (the claude.ai Pro/Max login works only through it).
+fn claude_cli_found() -> bool {
+    let Some(path) = std::env::var_os("PATH") else { return false };
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(PathBuf::from(appdata).join("npm"));
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        dirs.push(PathBuf::from(&home).join(".local").join("bin"));
+    }
+    dirs.iter().any(|d| ["claude", "claude.cmd", "claude.exe"].iter().any(|n| d.join(n).is_file()))
+}
+
 /// A target from config\targets.json, without any secret (the file holds only env variable names).
 #[derive(Serialize, Clone)]
 struct TargetInfo {
@@ -1840,7 +1996,10 @@ pub fn run() {
             save_session,
             delete_session,
             day_glance,
-            send_draft_now
+            send_draft_now,
+            get_engine_chain,
+            set_engine_chain,
+            test_engine
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -2028,5 +2187,22 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn engine_entries() {
+        let mut e = EngineEntry { id: "openrouter".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "https://openrouter.ai/api/v1".into(), key_env: "OPENROUTER_API_KEY".into(), model: "x/y:free".into(), daily_cap: 0 };
+        assert!(engine_entry_ok(&e).is_ok());
+        e.base_url = "http://evil.example/v1".into();
+        assert!(engine_entry_ok(&e).is_err());
+        e.base_url = "http://127.0.0.1:31415/v1".into();
+        assert!(engine_entry_ok(&e).is_ok());
+        e.key_env = "lower".into();
+        assert!(engine_entry_ok(&e).is_err());
+        e.key_env = "OK_KEY".into();
+        e.kind = "shell".into();
+        assert!(engine_entry_ok(&e).is_err());
+        let g = EngineEntry { id: "gemini2".into(), kind: "gemini-key".into(), on: true, private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 };
+        assert!(engine_entry_ok(&g).is_err());
     }
 }

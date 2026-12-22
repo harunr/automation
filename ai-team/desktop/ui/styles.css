@@ -169,3 +169,11 @@ textarea.dropping { outline: 2px dashed var(--violet); outline-offset: 2px; }
 .glance-strip { font-size: 12.5px; padding: 6px 10px; margin: 0 0 10px; border-radius: 8px; background: var(--bg); cursor: pointer; }
 .glance-strip.bad { color: #b42318; }
 @media (max-width: 1100px) { .glance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Engines / Models */
+.engine-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.engine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line, #e3e3e3); border-radius: 8px; font-size: 13px; }
+.engine-row.off { opacity: .55; }
+.engine-row input.cap { width: 64px; }
+.engine-row label.inline { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.engine-add .row.wrap { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ok { color: #1d7a3a; } .bad { color: #b42318; }

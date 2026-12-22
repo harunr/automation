@@ -30,6 +30,7 @@
       if (k === "class") e.className = v;
       else if (k === "text") e.textContent = v;
       else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (typeof v === "boolean") { if (v) e.setAttribute(k, ""); }
       else e.setAttribute(k, v);
     }
     for (const k of kids) if (k != null) e.append(k);
@@ -284,6 +285,7 @@
       if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null });
       else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan });
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
+      else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -806,6 +808,61 @@
       runScript("zoho-make-drafts", "approved emails become Zoho drafts (automatic)").catch(() => {});
     }, 60000);
   }
+
+
+  // ---------- Engines / Models (config\engine-chain.json) ----------
+  let engines = [];
+  const ENG_TYPE = { "claude-login": "Claude login", "antigravity-login": "Gemini Pro login", "gemini-key": "Gemini key", "openai-compatible": "OpenAI-compatible" };
+  async function loadEngines() {
+    let r = null;
+    try { r = await invoke("get_engine_chain"); } catch (e) { $("eng-status").textContent = String(e); return; }
+    if (!r) return;
+    engines = r.engines.map((v) => ({ ...v }));
+    $("engine-cli").className = "small " + (r.claude_cli ? "ok" : "bad");
+    $("engine-cli").textContent = r.claude_cli ? "Claude Code CLI: installed." : "Claude Code CLI: not found. Run npm install -g @anthropic-ai/claude-code, then Log in Claude on the Today screen.";
+    $("eng-status").textContent = r.saved ? "" : "Not saved yet: this is the order built from your .env. Press Save to keep it.";
+    renderEngines();
+  }
+  function renderEngines() {
+    const box = $("engine-list");
+    box.replaceChildren(...engines.map((e, i) => {
+      const detail = e.type === "openai-compatible" ? `${e.base_url} · ${e.model}` : e.key_env ? e.key_env : "";
+      const resting = e.resting_until && new Date(e.resting_until) > new Date();
+      return el("div", { class: "engine-row" + (e.on ? "" : " off") },
+        el("span", { class: "muted small", text: String(i + 1) + "." }),
+        el("button", { text: "↑", title: "Move up", disabled: i === 0, onclick: () => { [engines[i - 1], engines[i]] = [engines[i], engines[i - 1]]; renderEngines(); } }),
+        el("button", { text: "↓", title: "Move down", disabled: i === engines.length - 1, onclick: () => { [engines[i + 1], engines[i]] = [engines[i], engines[i + 1]]; renderEngines(); } }),
+        el("label", { class: "inline" }, el("input", { type: "checkbox", checked: e.on, onchange: (ev) => { e.on = ev.target.checked; } }), el("b", { text: " " + e.id })),
+        el("span", { text: ENG_TYPE[e.type] || e.type }),
+        el("span", { class: "muted small", text: detail }),
+        el("span", { class: "badge " + (e.tools ? "pub" : ""), text: e.tools ? "uses tools and workers" : "text only" }),
+        el("label", { class: "inline small", title: "Private and client work may use this engine" },
+          el("input", { type: "checkbox", checked: e.private_ok || e.type === "claude-login", disabled: e.type === "claude-login" || e.type === "openai-compatible",
+            onchange: (ev) => { e.private_ok = ev.target.checked; } }), " Private OK"),
+        el("input", { type: "number", min: "0", value: String(e.daily_cap || 0), title: "Runs a day (0 = no cap)", class: "cap", onchange: (ev) => { e.daily_cap = Math.max(0, parseInt(ev.target.value || "0", 10)); } }),
+        el("span", { class: "small " + (e.key_set ? "" : "bad"), text: e.key_set ? "" : "key missing in .env" }),
+        el("span", { class: "muted small", text: `${e.runs_today || 0} runs today` + (resting ? ` · resting until ${e.resting_until.slice(11, 16)}` : "") }),
+        el("button", { class: "tone t-blue", text: "Test", onclick: () => { goTab("command"); addItem({ kind: "engine-test", engine_id: e.id, files: [], links: [], label: `Test engine ${e.id}` }); } }),
+        el("button", { class: "tone t-red", text: "Remove", onclick: () => { engines.splice(i, 1); renderEngines(); } }));
+    }));
+  }
+  $("eng-add").addEventListener("click", () => {
+    const e = { id: $("eng-id").value.trim().toLowerCase(), type: $("eng-type").value, on: true, private_ok: false,
+      base_url: $("eng-url").value.trim(), key_env: $("eng-key").value.trim().toUpperCase(), model: $("eng-model").value.trim(),
+      daily_cap: Math.max(0, parseInt($("eng-cap").value || "0", 10)), key_set: true, tools: $("eng-type").value === "claude-login", runs_today: 0, resting_until: "" };
+    if (!e.id) { $("eng-id").focus(); return; }
+    if (engines.some((x) => x.id === e.id)) { $("eng-status").textContent = "That name is taken."; return; }
+    engines.push(e); renderEngines();
+    for (const id of ["eng-id", "eng-url", "eng-key", "eng-model", "eng-cap"]) $(id).value = "";
+    $("eng-status").textContent = "Added. Press Save engine list to keep it.";
+  });
+  $("eng-save").addEventListener("click", async () => {
+    const list = engines.map((e) => ({ id: e.id, type: e.type, on: !!e.on, private_ok: e.type === "claude-login" ? true : !!e.private_ok,
+      base_url: e.base_url || "", key_env: e.key_env || "", model: e.model || "", daily_cap: e.daily_cap || 0 }));
+    try { await invoke("set_engine_chain", { engines: list }); $("eng-status").textContent = "Saved. Auto runs use this order now."; loadEngines(); }
+    catch (err) { $("eng-status").textContent = String(err); }
+  });
+  loadEngines();
 
   // ---------- targets (config\targets.json, read only here) ----------
   async function loadTargets() {

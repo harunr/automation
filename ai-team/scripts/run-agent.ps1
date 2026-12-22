@@ -106,17 +106,86 @@ function Get-MemoryBlock([bool]$Private) {
 # Private (main, secure) work: only Claude (claude.ai login) and Gemini; never OmniRoute.
 # Public work (light research, posts, SEO): OmniRoute first to save Claude quota, then Claude, then Gemini.
 $cfg = Get-EngineConfig
+# Engines / Models list (config\engine-chain.json, from the app's Settings). Without it: the old order below.
+$chain = @()
+$chainFile = Join-Path $Team 'config\engine-chain.json'
+if (Test-Path $chainFile) { try { $chain = @(Get-Content $chainFile -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Write-Log 'runner' "engine-chain.json unreadable, using the default order: $_" } }
+$healthFile = Join-Path $Team 'state\engine-health.json'
+$usageFile = Join-Path $Team "state\engine-usage-$Today.json"
+function Read-JsonHash([string]$f) {
+  $h = @{}
+  if (Test-Path $f) { try { $o = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value } } catch {} }
+  return $h
+}
+function Save-JsonHash([string]$f, $h) {
+  New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+  [IO.File]::WriteAllText($f, ($h | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+}
+$health = Read-JsonHash $healthFile
+$usage = Read-JsonHash $usageFile
+$chainById = @{}
+foreach ($c in $chain) { $chainById["$($c.id)"] = $c }
+
 $order = @(switch ($Engine) {
   'claude' { @('claude') }
   'gemini' { @('gemini') }
   'omniroute' { @('omniroute') }
   default {
-    $first = if ($cfg.primary -eq 'gemini') { 'gemini' } else { 'claude' }
-    $second = if ($first -eq 'claude') { 'gemini' } else { 'claude' }
-    $main = if ($cfg.fallback) { @($first, $second) } else { @($first) }
-    if ($privacy -eq 'public' -and $env:OMNIROUTE_BASE_URL) { @('omniroute') + $main } else { $main }
+    if ($chain.Count) {
+      foreach ($c in $chain) {
+        $cid = "$($c.id)"
+        if (-not $c.on) { continue }
+        # Private and client work only on engines marked private_ok (Claude login always counts as private-ok).
+        if ($privacy -ne 'public' -and -not $c.private_ok -and "$($c.type)" -ne 'claude-login') { continue }
+        $rest = $health[$cid]
+        if ($rest -and $rest.until -and ([datetime]$rest.until) -gt (Get-Date)) { Say "  $cid rests after failures until $($rest.until)"; continue }
+        if ([int]$c.daily_cap -gt 0 -and [int]$usage[$cid] -ge [int]$c.daily_cap) { Say "  $cid reached its daily cap ($($c.daily_cap))"; continue }
+        "chain:$cid"
+      }
+    } else {
+      $first = if ($cfg.primary -eq 'gemini') { 'gemini' } else { 'claude' }
+      $second = if ($first -eq 'claude') { 'gemini' } else { 'claude' }
+      $main = if ($cfg.fallback) { @($first, $second) } else { @($first) }
+      if ($privacy -eq 'public' -and $env:OMNIROUTE_BASE_URL) { @('omniroute') + $main } else { $main }
+    }
   }
 })
+if (-not $order.Count) { $order = @('claude') }
+
+# Runs one engine from the list, with its own key and settings set only for this call.
+function Invoke-ChainEngine([string]$Id) {
+  $c = $chainById[$Id]
+  $saved = @{}
+  foreach ($n in 'GEMINI_API_KEY', 'GEMINI_SEND_PRIVATE_FILES', 'AGY_SEND_PRIVATE_FILES', 'OMNIROUTE_BASE_URL', 'OMNIROUTE_TOKEN', 'OMNIROUTE_MODEL', 'OMNIROUTE_API') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+  $savedAuth = $cfg.gemini_auth
+  try {
+    switch ("$($c.type)") {
+      'claude-login' { return Invoke-Claude }
+      'antigravity-login' {
+        $cfg.gemini_auth = 'google_login'
+        if ($c.private_ok) { $env:AGY_SEND_PRIVATE_FILES = 'true' } else { $env:AGY_SEND_PRIVATE_FILES = '' }
+        return Invoke-Gemini
+      }
+      'gemini-key' {
+        $cfg.gemini_auth = 'api_key'
+        $env:GEMINI_API_KEY = [Environment]::GetEnvironmentVariable("$($c.key_env)")
+        if ($c.private_ok) { $env:GEMINI_SEND_PRIVATE_FILES = 'true' } else { $env:GEMINI_SEND_PRIVATE_FILES = '' }
+        return Invoke-Gemini
+      }
+      'openai-compatible' {
+        $env:OMNIROUTE_BASE_URL = ("$($c.base_url)" -replace '/v1/?$', '')
+        $env:OMNIROUTE_TOKEN = [Environment]::GetEnvironmentVariable("$($c.key_env)")
+        $env:OMNIROUTE_MODEL = "$($c.model)"
+        $env:OMNIROUTE_API = 'openai'
+        return Invoke-OmniRoute
+      }
+      default { return @{ ok = $false; why = "unknown engine type $($c.type)" } }
+    }
+  } finally {
+    foreach ($n in $saved.Keys) { Set-Item -Path "env:$n" -Value "$($saved[$n])" }
+    $cfg.gemini_auth = $savedAuth
+  }
+}
 
 # ---- Running a CLI with live output, an idle limit and a total time limit ----
 
@@ -631,12 +700,28 @@ $snapshot = Get-DraftSnapshot
 
 $result = $null; $used = $null; $tried = @()
 foreach ($e in $order) {
-  Say "ENGINE: $e ($Agent)"
-  $r = switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } }
+  $eid = $e -replace '^chain:', ''
+  Say "ENGINE: $eid ($Agent)"
+  $r = if ($e -like 'chain:*') { Invoke-ChainEngine $eid } else { switch ($e) { 'claude' { Invoke-Claude } 'gemini' { Invoke-Gemini } default { Invoke-OmniRoute } } }
+  if ($e -like 'chain:*') {
+    # Health and usage per engine: 3 failures in a row = rest for 1 hour; runs counted per day.
+    try {
+      $usage[$eid] = [int]$usage[$eid] + 1; Save-JsonHash $usageFile $usage
+      if ($r.ok) { $health.Remove($eid) } else {
+        $f = 1; if ($health[$eid]) { $f = [int]$health[$eid].fails + 1 }
+        $entry = @{ fails = $f; until = '' }
+        if ($f -ge 3) { $entry.until = (Get-Date).AddHours(1).ToString('s'); Send-Alert "Webtricker AI: engine $eid failed 3 times in a row; resting it for 1 hour. Last: $($r.why)" }
+        $health[$eid] = $entry
+      }
+      Save-JsonHash $healthFile $health
+    } catch { Write-Log 'runner' "engine health not saved: $_" }
+  }
+  $e = $eid
   if ($r.ok) { $result = $r; $used = $e; break }
   $tried += "$e ($($r.why))"
   Say "$e failed: $($r.why)"
-  if ($e -ne $order[-1]) { Say "PHASE: falling back to $($order[$order.IndexOf($e) + 1])" }
+  $pos = [Array]::IndexOf($order, $(if ($chainById.ContainsKey($e)) { "chain:$e" } else { $e }))
+  if ($pos -ge 0 -and $pos -lt $order.Count - 1) { Say "PHASE: falling back to $($order[$pos + 1] -replace '^chain:', '')" }
   Write-Log 'runner' "$Agent on $e failed: $($r.why)"
 }
 

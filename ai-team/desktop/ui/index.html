@@ -237,6 +237,36 @@
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
       <div class="card">
+        <h2>Engines / Models</h2>
+        <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
+          over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
+          goes to engines with <b>Private OK</b>. Keys stay in <code>config\.env</code>: give the variable name here, never the key.
+          Your Claude Pro or Max login runs through the Claude Code CLI on this PC; after an upgrade, log in again once.</p>
+        <div id="engine-cli" class="small"></div>
+        <div id="engine-list" class="engine-list"></div>
+        <details class="engine-add">
+          <summary>Add an engine (free model, second key, local model)</summary>
+          <div class="row wrap">
+            <select id="eng-type">
+              <option value="openai-compatible">OpenAI-compatible (OpenRouter, Groq, NVIDIA, FreeLLMAPI, Ollama...)</option>
+              <option value="gemini-key">Gemini API key</option>
+              <option value="antigravity-login">Gemini Pro login (Antigravity)</option>
+              <option value="claude-login">Claude login (Pro/Max)</option>
+            </select>
+            <input id="eng-id" placeholder="name, e.g. openrouter" spellcheck="false">
+            <input id="eng-url" class="grow" placeholder="base URL, e.g. https://openrouter.ai/api/v1" spellcheck="false">
+            <input id="eng-key" placeholder=".env variable, e.g. OPENROUTER_API_KEY" spellcheck="false">
+            <input id="eng-model" placeholder="model name" spellcheck="false">
+            <input id="eng-cap" type="number" min="0" placeholder="daily cap (0 = none)">
+            <button id="eng-add" class="tone t-teal">Add</button>
+          </div>
+        </details>
+        <div class="row">
+          <button id="eng-save" class="tone t-teal solid">Save engine list</button>
+          <span class="muted small" id="eng-status"></span>
+        </div>
+      </div>
+      <div class="card">
         <h2>Targets</h2>
         <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
           <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in

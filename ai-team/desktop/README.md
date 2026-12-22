@@ -185,3 +185,18 @@ Agents draft the day's emails in the app (Drafts tab). For each email you choose
   **Sent**. Agents and scheduled runs can't reach this; only your press on that draft does.
 Zoho drafts can't carry a send time, so "scheduled" sends stay in your hands: send from Zoho Drafts at the time you
 want, or press Approve & send then.
+
+## Engines / Models (Settings)
+One list decides which engine runs first for **Auto** runs (scheduled runs too), saved in `config\engine-chain.json`
+(git-ignored). Types: **Claude login** (your Pro or Max login through the Claude Code CLI; uses tools and workers),
+**Gemini Pro login** (Antigravity), **Gemini API key** (add a second key as another engine, e.g. `GEMINI_API_KEY_2`),
+and **OpenAI-compatible** (FreeLLMAPI, OpenRouter, Groq, NVIDIA NIM, a local Ollama or LM Studio: base URL, the `.env`
+variable that holds its key, and the model name). Only Claude can open files, browse and use workers; the others write
+text and the runner turns it into drafts.
+- Order with the arrows, switch an engine off, set a daily cap, press **Test** (one tiny call, shows UP or DOWN).
+- When one fails, hits its cap or a usage limit, the next one takes over; 3 failures in a row rest it for an hour (and
+  you get a Telegram alert). Counts are in `state\engine-usage-<date>.json` and `state\engine-health.json`.
+- Private and client work only goes to engines with **Private OK** (Claude login always; OpenAI-compatible never).
+- Moving from Claude Pro to Max needs no change here: log in again once (Today > Log in Claude for the AI team).
+  The Claude Code CLI must stay installed (`npm install -g @anthropic-ai/claude-code`); you never need to open it.
+Without a saved list the app keeps the old order (FreeLLMAPI for public work, then Claude, then Gemini).
