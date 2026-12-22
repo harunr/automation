@@ -68,13 +68,15 @@ foreach ($r in $rows) {
     $r.Status = 'InSite'; $sent++
     Write-Host "SENT $id ${action}: '$($payload.title)' -> $where (unpublished)"
     Write-Log 'targets' "sent $action $id $($r.File)"
+    Write-Audit 'site_push' $r.Agent $t.adapter $id $r.File "$action, unpublished"
   } catch {
     $failed++
     $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
     Write-Host "FAILED $id ${action} $($r.File) ($code): $($_.Exception.Message)"
     Write-Log 'targets' "failed $action $id $($r.File) ($code)"
+    Write-Audit 'site_push_failed' $r.Agent "$($t.adapter)" $id $r.File "$action, HTTP $code"
   }
 }
 if ($sent) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
 Write-Host "Done: $sent sent as unpublished drafts, $dry dry run, $failed failed."
-if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." }
+if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." 'failed' }

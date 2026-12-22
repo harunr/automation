@@ -42,4 +42,5 @@ else {
 }
 $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8
 Write-Log 'zoho' "Sent on your press: $File to $to"
+Write-Audit 'email_sent' "$($d.agent)" 'zoho' '' $File "to $to, on your press"
 Write-Host "Sent from Zoho to $to : $($d.subject) ($($sentToday + 1) of $cap today)"

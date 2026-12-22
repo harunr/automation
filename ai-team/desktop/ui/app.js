@@ -9,6 +9,8 @@
 
   let info = null;
   let currentRun = null;
+  let rel = null;        // get_reliability: Pause all, days off, quiet hours, alerts, start with Windows
+  let selfBad = [];      // self-test checks in red
   // Chat-style sessions: session = { id, title, created, updated, items: [] }; item = one command and its run.
   const MAX_LINES = 600;
   let session = null, runItem = null, runSession = null;
@@ -136,6 +138,7 @@
     if (!info.root_ok) banner("Pick your automation folder in Settings first.");
     else if (!info.env_found) banner("ai-team\\config\\.env is missing. Copy config\\.env.example to config\\.env (README step 1).");
     else banner("");
+    if (rel && rel.paused_all) showPauseAll();
 
     const agentSel = $("agent");
     const prev = agentSel.value;
@@ -945,12 +948,15 @@
     [[0], "09:30", "Weekly SEO, content and growth"], [[6], "18:00", "Weekly scorecard"],
     [[2, 4], "10:00", "Website: new post"], [[3], "10:00", "Website: refresh an older post"],
   ];
+  const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   function nextRuns(n) {
+    if (rel && rel.paused_all) return [];
     const now = new Date(), out = [];
     for (let add = 0; add < 8 && out.length < n * 3; add++) {
       const d = new Date(now); d.setDate(now.getDate() + add);
       for (const [days, hm, label] of SCHEDULE) {
         if (!days.includes(d.getDay())) continue;
+        if (rel && rel.hours && rel.hours.days_off.includes(DAY_NAMES[d.getDay()])) continue;   // day off: skipped
         const [h, m] = hm.split(":").map(Number);
         const at = new Date(d); at.setHours(h, m, 0, 0);
         if (at > now) out.push([at, label]);
@@ -981,13 +987,17 @@
     if (o && o.approved_not_in_zoho) waiting.push(li(`${o.approved_not_in_zoho} approved email(s) not in Zoho yet`, "", () => goTab("drafts")));
     if (web) waiting.push(li(`${web} approved website draft(s) not sent to the site yet (Settings > Targets)`, "", () => goTab("settings")));
     if (jobs) waiting.push(li(`${jobs} job application(s) waiting on you in Outcomora 90D`, "", null));
+    if (rel && rel.paused_all) waiting.unshift(li("Pause all is on: nothing runs until you press Resume all (top right).", "bad", null));
     for (const c of badChecks) waiting.push(li(`Setup: ${c.name}: ${c.note}`, "bad", null));
+    for (const c of selfBad) waiting.push(li(`This PC: ${c.name}: ${c.note}`, "bad", null));
     if (!waiting.length) waiting.push(li("Nothing. You're clear.", "ok"));
     $("g-waiting").replaceChildren(...waiting);
     $("g-done").replaceChildren(...(g.done.length ? g.done.slice(-12).reverse().map((d) =>
       li(`${d.time} ${d.agent.replace("lead-", "")} (${d.engine}): ${d.text}${d.drafts ? " | " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
     $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => li(`${f.time} ${f.text}`, "bad", () => goTab("logs"))) : [li("Nothing failed.", "ok")]));
-    $("g-next").replaceChildren(...nextRuns(5).map(([at, label]) => li(`${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} ${label}`)));
+    const nexts = nextRuns(5);
+    $("g-next").replaceChildren(...(nexts.length ? nexts.map(([at, label]) => li(`${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} ${label}`))
+      : [li(rel && rel.paused_all ? "None: Pause all is on." : "None in the next week.", "muted")]));
     $("glance-date").textContent = g.date || "";
     const strip = [`${pending.length} to approve`, `${g.done.length} done today`, g.failed.length ? `${g.failed.length} failed` : "0 failed"];
     const nx = nextRuns(1)[0]; if (nx) strip.push(`next: ${dayWord(nx[0])} ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} ${nx[1]}`);
@@ -1075,12 +1085,105 @@
       onclick: async (ev) => {
         for (const b of ul.querySelectorAll("button")) b.classList.toggle("active", b === ev.currentTarget);
         $("log-name").textContent = f.name;
+        $("log-text").hidden = false; $("audit-view").hidden = true;
         const text = await call("read_log", { date, name: f.name });
         $("log-text").textContent = f.name.endsWith(".json") ? prettyAgentLog(text) : text;
       } }))));
   }
   $("refresh-logs").addEventListener("click", loadLogs);
   $("log-date").addEventListener("change", loadLogs);
+
+
+  // ---------- reliability: Pause all, days off, quiet hours, alerts, start with Windows ----------
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const ALERTS = [["blocker", "Needs you (login expired, key missing, engine resting)"], ["failed", "A job failed on every engine"],
+    ["restart", "PC restarted and cut a job off"], ["summary", "A run made drafts to approve"], ["progress", "Routine notes (fallbacks)"]];
+  function showPauseAll() {
+    const on = !!(rel && rel.paused_all);
+    const b = $("pause-all");
+    b.textContent = on ? "Resume all" : "Pause all";
+    b.classList.toggle("resume", on);
+    b.title = on ? "Nothing runs now. Press to let runs and schedules start again" : "Stops the run going now and every scheduled run until you press Resume all";
+    document.body.classList.toggle("paused-all", on);
+    if (on) banner("Pause all is on: nothing runs, scheduled runs are skipped. Press Resume all (top right) to start again.");
+  }
+  async function loadReliability() {
+    try { rel = await invoke("get_reliability"); } catch (_) { return; }
+    showPauseAll();
+    const h = rel.hours;
+    $("days-off").replaceChildren(el("span", { class: "muted small", text: "Days off:" }),
+      ...DAYS.map((d) => el("label", { class: "inline dayoff" }, el("input", { type: "checkbox", "data-day": d, checked: h.days_off.includes(d) }), " " + d.slice(0, 3))));
+    $("quiet-start").value = h.quiet_start || "";
+    $("quiet-end").value = h.quiet_end || "";
+    $("alert-kinds").replaceChildren(el("span", { class: "muted small", text: rel.telegram ? "Phone alerts:" : "Phone alerts (add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to config\\.env to turn them on):" }),
+      ...ALERTS.map(([k, label]) => el("label", { class: "inline dayoff" }, el("input", { type: "checkbox", "data-alert": k, checked: !!h.alerts[k] }), " " + label)));
+    $("autostart").checked = rel.autostart;
+    $("autostart").disabled = !rel.autostart_supported;
+  }
+  $("pause-all").addEventListener("click", async () => {
+    if (!rel) await loadReliability();
+    if (rel && rel.paused_all) {
+      if (!confirm("Resume all? Scheduled runs start again at their next time, and you can run agents here.")) return;
+      await call("set_pause_all", { on: false });
+      banner("");
+    } else {
+      if (!confirm("Pause all? The run going now stops, the queue is cleared, and every scheduled run is skipped until you press Resume all. Drafts already made stay.")) return;
+      const waiting = runQueue.splice(0);
+      for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); }
+      const r = await call("set_pause_all", { on: true });
+      if (runItem) { runItem.status = "stopped"; runItem.ended = nowIso(); saveSoon(runSession); if (session === runSession) rerenderItem(runItem); stopStatus("Paused", "bad"); }
+      runItem = null; runSession = null; currentRun = null;
+      setRunning(null);
+      out(r.stopped.length ? "Pause all: stopped " + r.stopped.join(", ") + "." : "Pause all: nothing was running.", "err");
+    }
+    await loadReliability();
+    if (!$("view-today").hidden) loadToday();
+  });
+  $("save-hours").addEventListener("click", async () => {
+    const hours = {
+      days_off: [...document.querySelectorAll("#days-off input[data-day]")].filter((x) => x.checked).map((x) => x.dataset.day),
+      quiet_start: $("quiet-start").value || "", quiet_end: $("quiet-end").value || "",
+      alerts: Object.fromEntries([...document.querySelectorAll("#alert-kinds input[data-alert]")].map((x) => [x.dataset.alert, x.checked])),
+    };
+    try { await invoke("set_hours", { hours }); } catch (e) { $("hours-status").textContent = String(e); return; }
+    let note = "Saved.";
+    if (rel && rel.autostart_supported && $("autostart").checked !== rel.autostart) {
+      try { const on = await invoke("set_autostart", { on: $("autostart").checked }); note += on ? " Starts with Windows." : " Does not start with Windows."; }
+      catch (e) { note += " Start with Windows: " + e; }
+    }
+    $("hours-status").textContent = note;
+    loadReliability();
+  });
+
+  // ---------- self-test (read only) ----------
+  async function runSelfTest() {
+    $("selftest").replaceChildren(el("li", { class: "muted", text: "Checking this PC..." }));
+    let list;
+    try { list = await invoke("self_test"); } catch (e) { $("selftest").replaceChildren(el("li", { class: "no", text: String(e) })); return; }
+    if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 60 seconds)." })); return; }
+    $("selftest").replaceChildren(...list.map((c) => el("li", { class: c.level === "ok" ? "ok" : c.level === "warn" ? "warn" : "no", text: c.name + ": " + c.note })));
+    selfBad = list.filter((c) => c.level === "bad");
+    loadGlance();
+  }
+  $("run-selftest").addEventListener("click", runSelfTest);
+
+  // ---------- audit log ----------
+  let auditTimer = null;
+  async function loadAudit() {
+    let rows;
+    try { rows = await invoke("read_audit", { limit: 500, filter: $("audit-filter").value }); } catch (e) { banner(String(e)); return; }
+    $("audit-count").textContent = rows.length + " row(s), newest first";
+    $("audit-rows").replaceChildren(...rows.map((r) => el("tr", {},
+      el("td", { class: "mono", text: r.time.replace("T", " ") }), el("td", { text: r.action }), el("td", { text: r.agent }),
+      el("td", { text: r.engine }), el("td", { text: r.target }), el("td", { class: "mono", text: r.file }), el("td", { text: r.note }))));
+  }
+  $("show-audit").addEventListener("click", () => {
+    for (const b of $("loglist").querySelectorAll("button")) b.classList.remove("active");
+    $("log-name").textContent = "Audit log (logs\\audit.csv)";
+    $("log-text").hidden = true; $("audit-view").hidden = false;
+    loadAudit();
+  });
+  $("audit-filter").addEventListener("input", () => { clearTimeout(auditTimer); auditTimer = setTimeout(loadAudit, 250); });
 
   // ---------- settings ----------
   $("save-gemini-auth").addEventListener("click", async () => {
@@ -1103,5 +1206,5 @@
     await loadInfo();
   });
 
-  loadInfo().then(loadToday).then(() => $("task").focus()).catch(() => {});
+  loadInfo().then(loadReliability).then(loadToday).then(() => $("task").focus()).then(runSelfTest).catch(() => {});
 })();

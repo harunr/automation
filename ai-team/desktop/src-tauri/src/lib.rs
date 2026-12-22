@@ -4,7 +4,9 @@
 //! - run one of the existing ai-team PowerShell scripts (fixed allowlist) or one agent with a task,
 //! - list agent drafts in ai-team\outbox\drafts and mark them Approved / Rejected / Pending in
 //!   ai-team\outbox\approvals.csv (the same file push-drafts.ps1 and zoho-make-drafts.ps1 use),
-//! - show run logs, pause or resume an agent (ai-team\config\paused.txt),
+//! - show run logs, pause or resume an agent (ai-team\config\paused.txt), Pause all (a * line there),
+//! - days off, quiet hours and alert kinds (config\hours.json), the audit log (logs\audit.csv), a read-only
+//!   self-test of this PC, and Start with Windows (one HKCU Run value),
 //! - choose the first AI engine and the fallback (ai-team\config\engines.json: Claude or Gemini CLI),
 //! - turn a voice recording into task text (scripts\transcribe.ps1 reads the keys, not this app),
 //! - show each lead with its workers, runs, reports and draft counts (Team tab),
@@ -58,6 +60,8 @@ struct AppState {
 struct RunningJob {
     id: u64,
     child: Child,
+    /// state\\jobs\\<job_id>.json for run-agent runs (WT_JOB_ID), so Stop can mark it stopped.
+    job_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -481,19 +485,24 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
     if !looks_like_repo(&r) {
         return Err("The automation folder is not set. Open Settings and pick it.".into());
     }
+    if paused_all(&r.join("ai-team")) {
+        return Err("Pause all is on, so nothing runs. Press Resume all (top right) first.".into());
+    }
     let mut slot = state.running.lock().unwrap();
     if slot.is_some() {
         return Err("Another run is still going. Wait for it or press Stop.".into());
     }
     let id = next_id();
-    let mut child = powershell(&r, script, &args)
-        .spawn()
-        .map_err(|e| format!("Could not start PowerShell: {e}"))?;
+    let mut cmd = powershell(&r, script, &args);
+    // run-agent writes state\jobs\<WT_JOB_ID>.json; the app keeps the id so Stop and Pause all can mark it.
+    let job_id = if script == "run-agent" { Some(new_job_id()) } else { None };
+    cmd.env("WT_JOB_ID", job_id.clone().unwrap_or_default()).env("WT_JOB_ATTEMPT", "1");
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let h1 = pump(app.clone(), id, "out", out);
     let h2 = pump(app.clone(), id, "err", err);
-    *slot = Some(RunningJob { id, child });
+    *slot = Some(RunningJob { id, child, job_id });
     drop(slot);
 
     let running = state.running.clone();
@@ -616,9 +625,20 @@ fn run_script(app: AppHandle, state: State<AppState>, name: String) -> Result<u6
 }
 
 #[tauri::command]
-fn stop_run(state: State<AppState>) -> Result<(), String> {
+fn stop_run(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let t = team(&app, &state);
+    stop_current(&state, &t, "stopped");
+    Ok(())
+}
+
+/// Stops the app's own run (if any) and marks its job file, so a restart check never runs it again.
+fn stop_current(state: &State<AppState>, t: &Path, status: &str) {
     let mut g = state.running.lock().unwrap();
     if let Some(mut job) = g.take() {
+        if let Some(jid) = &job.job_id {
+            mark_job(t, jid, status);
+            write_audit(t, &[("Job", jid.as_str()), ("Action", &format!("run_{status}")), ("Note", "by you in the app")]);
+        }
         // Kill the whole tree: PowerShell, and the claude / gemini / node processes it started.
         #[cfg(windows)]
         {
@@ -633,7 +653,6 @@ fn stop_run(state: State<AppState>) -> Result<(), String> {
         let _ = job.child.kill();
         let _ = job.child.wait();
     }
-    Ok(())
 }
 
 // ---------- drafts and approvals.csv ----------
@@ -863,6 +882,7 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
         rows.push(m);
     }
     write_approvals(&csv_path, &rows)?;
+    write_audit(&t, &[("Agent", &jstr(&v, "agent")), ("Action", &format!("draft_{}", status.to_lowercase())), ("File", &file), ("Note", "by you in the app")]);
     // Mark as queued so push-drafts.ps1 does not add a second row for the same draft.
     let marker = dir.join(format!("{file}.pushed"));
     if !marker.exists() {
@@ -1964,9 +1984,415 @@ async fn transcribe_voice(
     .map_err(|e| format!("Speech to text stopped: {e}"))?
 }
 
+
+// ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
+
+fn new_job_id() -> String {
+    let now = chrono::Local::now();
+    format!("{}-{:06x}", now.format("%Y%m%d-%H%M%S"), (now.timestamp_subsec_nanos() ^ std::process::id()) & 0xff_ffff)
+}
+
+fn job_id_ok(id: &str) -> bool {
+    (6..=40).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Sets "status" in state\jobs\<id>.json (written by run-agent.ps1), keeping every other field.
+fn mark_job(t: &Path, id: &str, status: &str) {
+    if !job_id_ok(id) {
+        return;
+    }
+    let p = t.join("state").join("jobs").join(format!("{id}.json"));
+    let mut v = json_file(&p);
+    if !v.is_object() {
+        v = serde_json::json!({ "id": id });
+    }
+    v["status"] = serde_json::Value::String(status.into());
+    v["ended"] = serde_json::Value::String(chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string());
+    if let Some(dir) = p.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let tmp = p.with_extension("json.tmp");
+    if fs::write(&tmp, serde_json::to_vec_pretty(&v).unwrap_or_default()).is_ok() {
+        let _ = fs::rename(&tmp, &p);
+    }
+}
+
+const AUDIT_COLS: &[&str] = &["Time", "Job", "Agent", "Engine", "Target", "Action", "File", "Note"];
+
+/// One row in logs\audit.csv (same file the scripts write). Never keys or message bodies.
+fn write_audit(t: &Path, fields: &[(&str, &str)]) {
+    let p = t.join("logs").join("audit.csv");
+    let _ = fs::create_dir_all(t.join("logs"));
+    let new = !p.exists();
+    let Ok(f) = fs::OpenOptions::new().create(true).append(true).open(&p) else { return };
+    let mut w = csv::WriterBuilder::new().quote_style(csv::QuoteStyle::Always).from_writer(f);
+    if new {
+        let _ = w.write_record(AUDIT_COLS);
+    }
+    let now = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
+    let row: Vec<String> = AUDIT_COLS
+        .iter()
+        .map(|c| {
+            if *c == "Time" {
+                return now.clone();
+            }
+            let v = fields.iter().find(|(k, _)| k == c).map(|(_, v)| *v).unwrap_or("");
+            clean_line(v).chars().take(200).collect()
+        })
+        .collect();
+    let _ = w.write_record(&row);
+    let _ = w.flush();
+}
+
+#[derive(Serialize)]
+struct AuditRow {
+    time: String,
+    job: String,
+    agent: String,
+    engine: String,
+    target: String,
+    action: String,
+    file: String,
+    note: String,
+}
+
+fn read_audit_in(t: &Path, limit: usize, filter: &str) -> Vec<AuditRow> {
+    let Ok(bytes) = fs::read(t.join("logs").join("audit.csv")) else { return vec![] };
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim_start_matches('\u{feff}');
+    let mut rd = csv::ReaderBuilder::new().has_headers(true).flexible(true).from_reader(text.as_bytes());
+    let f = filter.trim().to_lowercase();
+    let mut out: Vec<AuditRow> = rd
+        .records()
+        .filter_map(|r| r.ok())
+        .map(|r| {
+            let g = |i: usize| r.get(i).unwrap_or("").to_string();
+            AuditRow { time: g(0), job: g(1), agent: g(2), engine: g(3), target: g(4), action: g(5), file: g(6), note: g(7) }
+        })
+        .filter(|a| {
+            f.is_empty()
+                || [&a.agent, &a.engine, &a.target, &a.action, &a.file, &a.note, &a.time]
+                    .iter()
+                    .any(|x| x.to_lowercase().contains(&f))
+        })
+        .collect();
+    let n = out.len();
+    if n > limit {
+        out.drain(0..n - limit);
+    }
+    out.reverse(); // newest first
+    out
+}
+
+#[tauri::command]
+fn read_audit(app: AppHandle, state: State<AppState>, limit: Option<usize>, filter: Option<String>) -> Result<Vec<AuditRow>, String> {
+    let t = team(&app, &state);
+    Ok(read_audit_in(&t, limit.unwrap_or(300).clamp(1, 2000), &filter.unwrap_or_default()))
+}
+
+fn paused_all(t: &Path) -> bool {
+    read_paused(t).iter().any(|p| p == "*")
+}
+
+/// Jobs that state\jobs says are running (scheduled runs too, not only the app's own).
+fn running_jobs(t: &Path) -> Vec<(String, u32, String)> {
+    let mut out = vec![];
+    let Ok(rd) = fs::read_dir(t.join("state").join("jobs")) else { return out };
+    for e in rd.filter_map(|e| e.ok()) {
+        let v = json_file(&e.path());
+        if v.get("status").and_then(|s| s.as_str()) != Some("running") {
+            continue;
+        }
+        let id = jstr(&v, "id");
+        let pid = v.get("pid").and_then(|p| p.as_u64()).unwrap_or(0) as u32;
+        if job_id_ok(&id) && pid > 0 {
+            out.push((id, pid, jstr(&v, "agent")));
+        }
+    }
+    out
+}
+
+/// True when that process id is a PowerShell process (so a reused id never kills something else).
+#[cfg(windows)]
+fn pid_is_powershell(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt;
+    Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("powershell"))
+        .unwrap_or(false)
+}
+
+/// Pause all: writes * into config\paused.txt (every script checks it first), stops the app's run, and stops
+/// scheduled runs that are going now. Resume all removes the *. Agent pauses stay as they were.
+#[tauri::command]
+fn set_pause_all(app: AppHandle, state: State<AppState>, on: bool) -> Result<PauseAllResult, String> {
+    let t = team(&app, &state);
+    let file = t.join("config").join("paused.txt");
+    let mut list = read_paused(&t);
+    list.retain(|a| a != "*");
+    if on {
+        list.insert(0, "*".into());
+    }
+    let mut text = list.join("\r\n");
+    if !text.is_empty() {
+        text.push_str("\r\n");
+    }
+    fs::write(&file, text).map_err(|e| format!("Could not write config\\paused.txt: {e}"))?;
+    let mut stopped = vec![];
+    if on {
+        if state.running.lock().unwrap().is_some() {
+            stopped.push("the run in this app".to_string());
+        }
+        stop_current(&state, &t, "stopped");
+        for (id, _pid, agent) in running_jobs(&t) {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                if pid_is_powershell(_pid) {
+                    let _ = Command::new("taskkill")
+                        .args(["/T", "/F", "/PID", &_pid.to_string()])
+                        .creation_flags(0x0800_0000)
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+            }
+            mark_job(&t, &id, "stopped");
+            stopped.push(agent);
+        }
+    }
+    write_audit(&t, &[("Action", if on { "pause_all" } else { "resume_all" }), ("Note", &format!("by you in the app; stopped: {}", stopped.len()))]);
+    Ok(PauseAllResult { paused_all: on, stopped })
+}
+
+#[derive(Serialize)]
+struct PauseAllResult {
+    paused_all: bool,
+    stopped: Vec<String>,
+}
+
+const WEEKDAYS: &[&str] = &["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const ALERT_KINDS: &[&str] = &["blocker", "failed", "restart", "summary", "progress"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct HoursConfig {
+    days_off: Vec<String>,
+    quiet_start: String,
+    quiet_end: String,
+    alerts: BTreeMap<String, bool>,
+}
+
+fn default_hours() -> HoursConfig {
+    HoursConfig {
+        days_off: vec!["Friday".into()],
+        quiet_start: "23:30".into(),
+        quiet_end: "07:00".into(),
+        alerts: ALERT_KINDS.iter().map(|k| (k.to_string(), *k != "progress")).collect(),
+    }
+}
+
+fn hhmm_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.is_empty()
+        || (b.len() == 5 && b[2] == b':' && s[..2].parse::<u8>().map(|h| h < 24).unwrap_or(false) && s[3..].parse::<u8>().map(|m| m < 60).unwrap_or(false) && b[0].is_ascii_digit() && b[3].is_ascii_digit())
+}
+
+fn hours_ok(h: &HoursConfig) -> Result<(), String> {
+    if let Some(d) = h.days_off.iter().find(|d| !WEEKDAYS.contains(&d.as_str())) {
+        return Err(format!("Unknown day: {d}"));
+    }
+    if h.days_off.len() >= 7 {
+        return Err("At least one day has to be a work day.".into());
+    }
+    if !hhmm_ok(&h.quiet_start) || !hhmm_ok(&h.quiet_end) {
+        return Err("Quiet hours need times like 23:30 (or leave both empty).".into());
+    }
+    if h.quiet_start.is_empty() != h.quiet_end.is_empty() {
+        return Err("Fill in both quiet-hour times, or neither.".into());
+    }
+    if let Some(k) = h.alerts.keys().find(|k| !ALERT_KINDS.contains(&k.as_str())) {
+        return Err(format!("Unknown alert kind: {k}"));
+    }
+    Ok(())
+}
+
+fn read_hours(t: &Path) -> HoursConfig {
+    let mut h = default_hours();
+    let v = json_file(&t.join("config").join("hours.json"));
+    if let Ok(mut x) = serde_json::from_value::<HoursConfig>(v) {
+        for k in ALERT_KINDS {
+            x.alerts.entry(k.to_string()).or_insert(*k != "progress");
+        }
+        if hours_ok(&x).is_ok() {
+            h = x;
+        }
+    }
+    h
+}
+
+#[derive(Serialize)]
+struct Reliability {
+    paused_all: bool,
+    hours: HoursConfig,
+    autostart: bool,
+    autostart_supported: bool,
+    running_jobs: Vec<String>,
+    telegram: bool,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg_attr(not(windows), allow(dead_code))]
+const RUN_NAME: &str = "WebtrickerAITeam";
+
+fn autostart_on() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        return Command::new("reg")
+            .args(["query", RUN_KEY, "/v", RUN_NAME])
+            .creation_flags(0x0800_0000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+#[tauri::command]
+fn get_reliability(app: AppHandle, state: State<AppState>) -> Reliability {
+    let t = team(&app, &state);
+    Reliability {
+        paused_all: paused_all(&t),
+        hours: read_hours(&t),
+        autostart: autostart_on(),
+        autostart_supported: cfg!(windows),
+        running_jobs: running_jobs(&t).into_iter().map(|(_, _, a)| a).collect(),
+        telegram: env_has_value(&t, "TELEGRAM_BOT_TOKEN").1 && env_has_value(&t, "TELEGRAM_CHAT_ID").1,
+    }
+}
+
+#[tauri::command]
+fn set_hours(app: AppHandle, state: State<AppState>, hours: HoursConfig) -> Result<(), String> {
+    hours_ok(&hours)?;
+    let t = team(&app, &state);
+    let p = t.join("config").join("hours.json");
+    let tmp = p.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(&hours).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    write_audit(&t, &[("Action", "settings_hours"), ("Note", &format!("days off {}", hours.days_off.join(" ")))]);
+    Ok(())
+}
+
+/// Start with Windows: one value under HKCU\...\Run (your user only, no admin). The app then opens
+/// minimized and runs the restart check (recover.ps1).
+#[tauri::command]
+fn set_autostart(on: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = strip_verbatim(exe);
+        let status = if on {
+            let val = format!("\"{}\" --minimized", exe.display());
+            Command::new("reg").args(["add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", &val, "/f"]).creation_flags(0x0800_0000).status()
+        } else {
+            Command::new("reg").args(["delete", RUN_KEY, "/v", RUN_NAME, "/f"]).creation_flags(0x0800_0000).status()
+        };
+        status.map_err(|e| e.to_string())?;
+        return Ok(autostart_on());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = on;
+        Err("Start with Windows works only on Windows.".into())
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct SelfCheck {
+    name: String,
+    level: String,
+    note: String,
+}
+
+fn parse_check_line(line: &str) -> Option<SelfCheck> {
+    let rest = line.trim().strip_prefix("CHECK ")?;
+    let c: SelfCheck = serde_json::from_str(rest).ok()?;
+    if !["ok", "warn", "bad"].contains(&c.level.as_str()) {
+        return None;
+    }
+    Some(c)
+}
+
+/// Runs scripts\self-test.ps1 (read only: power plan, Windows Update active hours, scheduled tasks, disk,
+/// git branch, Pause all) and returns its CHECK lines. Stops it after 60 seconds.
+#[tauri::command]
+async fn self_test(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<SelfCheck>, String> {
+    let r = root(&app, &state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = powershell(&r, "self-test", &[]).spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
+        let out = child.stdout.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut s = String::new();
+            let _ = BufReader::new(out).read_to_string(&mut s);
+            s
+        });
+        let start = std::time::Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if start.elapsed().as_secs() > 60 => {
+                    let _ = child.kill();
+                    break;
+                }
+                Ok(None) => thread::sleep(std::time::Duration::from_millis(200)),
+                Err(_) => break,
+            }
+        }
+        let text = reader.join().unwrap_or_default();
+        Ok(text.lines().filter_map(parse_check_line).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Restart check on app start: scripts\recover.ps1 in the background (marks cut-off jobs, reruns one
+/// that made nothing, one Telegram alert after a PC restart). Never blocks the window.
+fn start_recovery(r: PathBuf) {
+    if !looks_like_repo(&r) {
+        return;
+    }
+    thread::spawn(move || {
+        if let Ok(mut c) = powershell(&r, "recover", &[]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+            let _ = c.wait();
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let state = handle.state::<AppState>();
+            start_recovery(root(&handle, &state));
+            // Started by Windows at sign-in ("Start with Windows"): open minimized.
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_info,
             set_root,
@@ -1999,7 +2425,13 @@ pub fn run() {
             send_draft_now,
             get_engine_chain,
             set_engine_chain,
-            test_engine
+            test_engine,
+            read_audit,
+            set_pause_all,
+            get_reliability,
+            set_hours,
+            set_autostart,
+            self_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -2187,6 +2619,48 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn reliability_helpers() {
+        assert!(hhmm_ok("23:30") && hhmm_ok("07:00") && hhmm_ok(""));
+        assert!(!hhmm_ok("24:00") && !hhmm_ok("7:00") && !hhmm_ok("12:60") && !hhmm_ok("ab:cd"));
+        let mut h = default_hours();
+        assert!(hours_ok(&h).is_ok());
+        assert_eq!(h.alerts.get("progress"), Some(&false));
+        h.days_off = vec!["Funday".into()];
+        assert!(hours_ok(&h).is_err());
+        h.days_off = WEEKDAYS.iter().map(|d| d.to_string()).collect();
+        assert!(hours_ok(&h).is_err());
+        h = default_hours();
+        h.quiet_end = "".into();
+        assert!(hours_ok(&h).is_err());
+        assert!(job_id_ok("20261222-101500-abc123") && !job_id_ok("../x") && !job_id_ok("ab"));
+        let c = parse_check_line("CHECK {\"name\":\"Disk space\",\"level\":\"ok\",\"note\":\"80 GB free on D:\"}").unwrap();
+        assert_eq!(c.level, "ok");
+        assert!(parse_check_line("CHECK {\"name\":\"x\",\"level\":\"red\",\"note\":\"\"}").is_none());
+        assert!(parse_check_line("hello").is_none());
+
+        let dir = std::env::temp_dir().join(format!("wt-audit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("state").join("jobs")).unwrap();
+        write_audit(&dir, &[("Agent", "lead-seo"), ("Action", "draft_approved"), ("File", "a.json"), ("Note", "line1\nline2")]);
+        write_audit(&dir, &[("Agent", "lead-marketing"), ("Action", "pause_all")]);
+        let rows = read_audit_in(&dir, 10, "");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].action, "pause_all"); // newest first
+        assert_eq!(rows[1].note, "line1 line2");
+        assert_eq!(read_audit_in(&dir, 10, "seo").len(), 1);
+        fs::write(dir.join("state").join("jobs").join("20261222-101500-abc123.json"), r#"{"id":"20261222-101500-abc123","status":"running","pid":4242,"agent":"lead-seo"}"#).unwrap();
+        assert_eq!(running_jobs(&dir).len(), 1);
+        mark_job(&dir, "20261222-101500-abc123", "stopped");
+        assert_eq!(running_jobs(&dir).len(), 0);
+        let v = json_file(&dir.join("state").join("jobs").join("20261222-101500-abc123.json"));
+        assert_eq!(v["agent"], "lead-seo");
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config").join("paused.txt"), "lead-seo\r\n*\r\n").unwrap();
+        assert!(paused_all(&dir));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -20,6 +20,7 @@
       <button class="tab" data-view="team" role="tab" aria-selected="false">Team</button>
       <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
     </nav>
+    <button id="pause-all" class="tone t-red solid pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
   </header>
 
   <div class="banner" id="banner" hidden></div>
@@ -77,6 +78,8 @@
           <ul class="declist" id="declist"></ul>
           <h2 class="gap">Setup checks</h2>
           <ul class="checks" id="checks"></ul>
+          <div class="row between"><h3>Self-test (this PC)</h3><button id="run-selftest" class="tone t-blue" type="button" title="Reads the power plan, Windows Update active hours, scheduled tasks, disk space and git branch. Changes nothing.">Run self-test</button></div>
+          <ul class="checks" id="selftest"><li class="muted">Runs when the app opens.</li></ul>
           <div class="row"><button id="agy-login" class="tone t-indigo">Log in Gemini Pro (Antigravity)</button><span class="muted small">Once, if Settings > Gemini uses your Pro login.</span></div>
           <div class="row"><button id="claude-login" class="tone t-indigo">Log in Claude for the AI team</button><span class="muted small">Once. Uses your claude.ai account, not the gateway in your own Claude settings.</span></div>
         </div>
@@ -206,12 +209,17 @@
           <div class="row">
             <input type="date" id="log-date">
             <button id="refresh-logs">Refresh</button>
+            <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
           </div>
           <ul class="loglist" id="loglist"></ul>
         </div>
         <div class="card">
           <h2 id="log-name">Pick a log</h2>
           <pre class="output tall" id="log-text"></pre>
+          <div id="audit-view" hidden>
+            <div class="row"><input type="text" id="audit-filter" class="grow" placeholder="Filter: lead, target, action (draft_made, email_sent, site_push...), file" spellcheck="false"><span class="muted small" id="audit-count"></span></div>
+            <div class="audit-wrap"><table class="audit"><thead><tr><th>Time</th><th>Action</th><th>Lead</th><th>Engine</th><th>Target</th><th>File</th><th>Note</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+          </div>
         </div>
       </div>
     </section>
@@ -236,6 +244,25 @@
 
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
+      <div class="card">
+        <h2>Reliability</h2>
+        <p class="muted"><b>Pause all</b> (top right) stops the run going now and every scheduled run until you press Resume all.
+          Days off: no scheduled run starts. Quiet hours: phone alerts wait and come as one message when they end.
+          Alerts go to your own Telegram chat only, one per problem (the same alert is not repeated for 6 hours).</p>
+        <div class="row wrap" id="days-off"></div>
+        <div class="row wrap">
+          <label class="inline">Quiet hours from <input type="time" id="quiet-start"></label>
+          <label class="inline">to <input type="time" id="quiet-end"></label>
+        </div>
+        <div class="row wrap" id="alert-kinds"></div>
+        <div class="row">
+          <label class="inline"><input type="checkbox" id="autostart"> Start with Windows (opens minimized at sign-in and checks for runs a restart cut off)</label>
+        </div>
+        <div class="row">
+          <button id="save-hours" class="tone t-teal solid">Save</button>
+          <span class="muted small" id="hours-status"></span>
+        </div>
+      </div>
       <div class="card">
         <h2>Engines / Models</h2>
         <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes

@@ -20,14 +20,139 @@ function Write-Log([string]$Name, [string]$Text) {
   Add-Content -Path (Join-Path $dir "$Name.log") -Value "$(Get-Date -Format 'HH:mm:ss') $Text" -Encoding UTF8
 }
 
-function Send-Alert([string]$Text) {
-  if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) { return }
+# ---------- days off, quiet hours and alerts (config\hours.json, written by the app's Settings) ----------
+# days_off: no scheduled run starts on these days (Friday off is his rule). quiet: alerts wait until it ends.
+# alerts: which kinds reach his phone. blocker = needs him (login expired, key missing, engine resting);
+# failed = a job failed on every engine; restart = PC restarted with jobs cut off; summary = a plan made
+# drafts; progress = routine notes (off by default).
+function Get-HoursConfig {
+  $c = [pscustomobject]@{ days_off = @('Friday'); quiet_start = '23:30'; quiet_end = '07:00'
+    alerts = [pscustomobject]@{ blocker = $true; failed = $true; restart = $true; summary = $true; progress = $false } }
+  $f = Join-Path $Team 'config\hours.json'
+  if (Test-Path $f) {
+    try {
+      $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+      $names = 'Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'
+      if ($null -ne $j.days_off) { $c.days_off = @(@($j.days_off) | Where-Object { $names -contains $_ }) }
+      foreach ($k in 'quiet_start','quiet_end') { if ("$($j.$k)" -match '^([01]\d|2[0-3]):[0-5]\d$' -or "$($j.$k)" -eq '') { $c.$k = "$($j.$k)" } }
+      if ($j.alerts) { foreach ($k in 'blocker','failed','restart','summary','progress') { if ($null -ne $j.alerts.$k) { $c.alerts.$k = [bool]$j.alerts.$k } } }
+    } catch { Write-Log 'runner' "hours.json unreadable, using defaults (Friday off, quiet 23:30-07:00): $_" }
+  }
+  return $c
+}
+function Test-DayOff([datetime]$At = (Get-Date)) { return (@((Get-HoursConfig).days_off) -contains $At.DayOfWeek.ToString()) }
+function Test-QuietNow([datetime]$At = (Get-Date)) {
+  $h = Get-HoursConfig
+  if (-not $h.quiet_start -or -not $h.quiet_end -or $h.quiet_start -eq $h.quiet_end) { return $false }
+  $now = $At.ToString('HH:mm')
+  if ($h.quiet_start -lt $h.quiet_end) { return ($now -ge $h.quiet_start -and $now -lt $h.quiet_end) }
+  return ($now -ge $h.quiet_start -or $now -lt $h.quiet_end)   # crosses midnight, e.g. 23:30-07:00
+}
+
+function Send-Telegram([string]$Text) {
+  if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) { return $false }
   try {
     $body = @{ chat_id = $env:TELEGRAM_CHAT_ID; text = $Text } | ConvertTo-Json
     Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($env:TELEGRAM_BOT_TOKEN)/sendMessage" `
       -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
-  } catch { Write-Log 'alerts' "Telegram failed: $_" }
+    return $true
+  } catch { Write-Log 'alerts' "Telegram failed: $($_.Exception.Message)"; return $false }
 }
+
+# Alerts that waited through quiet hours go out as one message.
+function Send-HeldAlerts {
+  $f = Join-Path $Team 'state\alerts-held.txt'
+  if (-not (Test-Path $f) -or (Test-QuietNow)) { return }
+  $lines = @(Get-Content $f -Encoding UTF8 | Where-Object { $_.Trim() })
+  if (-not $lines.Count) { Remove-Item $f -Force -ErrorAction SilentlyContinue; return }
+  $text = "Webtricker AI, while you were in quiet hours:`n" + (($lines | Select-Object -Last 15) -join "`n")
+  if ($lines.Count -gt 15) { $text += "`n(+$($lines.Count - 15) more in logs\alerts)" }
+  if (Send-Telegram $text) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
+}
+
+# One alert per problem: the same text is not sent again within 6 hours (no message per retry).
+function Send-Alert([string]$Text, [ValidateSet('blocker','failed','restart','summary','progress')][string]$Kind = 'blocker') {
+  Write-Log 'alerts' "[$Kind] $Text"
+  $h = Get-HoursConfig
+  if (-not $h.alerts.$Kind) { return }
+  if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) { return }
+  if ($Kind -in 'blocker', 'failed') { try {
+    $sentFile = Join-Path $Team 'state\alerts-sent.json'
+    $sent = @{}
+    if (Test-Path $sentFile) { try { $o = Get-Content $sentFile -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $o.PSObject.Properties) { $sent[$p.Name] = $p.Value } } catch {} }
+    $key = ([BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes(($Text -replace '\d', '#'))))) -replace '-', ''
+    if ($sent[$key] -and ([datetime]$sent[$key]) -gt (Get-Date).AddHours(-6)) { Write-Log 'alerts' 'same alert sent in the last 6 hours, not sent again'; return }
+    $sent[$key] = (Get-Date).ToString('s')
+    $keep = @{}; foreach ($k in $sent.Keys) { if (([datetime]$sent[$k]) -gt (Get-Date).AddDays(-2)) { $keep[$k] = $sent[$k] } }
+    New-Item -ItemType Directory -Force (Split-Path $sentFile) | Out-Null
+    [IO.File]::WriteAllText($sentFile, ($keep | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+  } catch { Write-Log 'alerts' "alert de-duplication skipped: $_" } }
+  if (Test-QuietNow) {
+    Add-Content -Path (Join-Path $Team 'state\alerts-held.txt') -Value "$(Get-Date -Format 'HH:mm') $Text" -Encoding UTF8
+    return
+  }
+  Send-HeldAlerts
+  [void](Send-Telegram $Text)
+}
+
+# ---------- Pause all, audit log, job state and locks ----------
+# Pause all = a line with * in config\paused.txt. Nothing new starts until he presses Resume in the app.
+function Test-PausedAll {
+  $f = Join-Path $Team 'config\paused.txt'
+  if (-not (Test-Path $f)) { return $false }
+  return [bool](@(Get-Content $f | ForEach-Object { $_.Trim() }) -contains '*')
+}
+
+# logs\audit.csv: one row per step (run start/end, draft made, flag, push, Zoho draft, send). Never keys or bodies.
+function Write-Audit([string]$Action, [string]$Agent = '', [string]$Engine = '', [string]$TargetId = '', [string]$File = '', [string]$Note = '') {
+  try {
+    $f = Join-Path $Team 'logs\audit.csv'
+    New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+    $clean = { param($v) $x = ("$v" -replace '[\r\n\t]+', ' ').Trim(); if ($x.Length -gt 200) { $x = $x.Substring(0, 200) + '...' }; '"' + ($x -replace '"', '""') + '"' }
+    # Anything in the note that looks like a key or token (32+ letters and digits without spaces) is masked.
+    $Note = "$Note" -replace '[A-Za-z0-9_\-]{32,}', '***'
+    $row = @((Get-Date -Format 's'), "$env:WT_JOB_ID", $Agent, $Engine, $TargetId, $Action, $File, $Note) | ForEach-Object { & $clean $_ }
+    if (-not (Test-Path $f)) { Add-Content -Path $f -Value '"Time","Job","Agent","Engine","Target","Action","File","Note"' -Encoding UTF8 }
+    Add-Content -Path $f -Value ($row -join ',') -Encoding UTF8
+  } catch { Write-Log 'runner' "audit row not written: $_" }
+}
+
+# state\jobs\<id>.json: what runs now, so Pause all can stop it and a restart can find what was cut off.
+function Save-JobState([string]$Id, [hashtable]$Data) {
+  if ($Id -notmatch '^[A-Za-z0-9-]{6,40}$') { return }
+  try {
+    $dir = Join-Path $Team 'state\jobs'; New-Item -ItemType Directory -Force $dir | Out-Null
+    $f = Join-Path $dir "$Id.json"
+    $cur = @{}
+    if (Test-Path $f) { try { $o = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($p in $o.PSObject.Properties) { $cur[$p.Name] = $p.Value } } catch {} }
+    foreach ($k in $Data.Keys) { $cur[$k] = $Data[$k] }
+    $cur['updated'] = (Get-Date).ToString('s')
+    $tmp = "$f.tmp"
+    [IO.File]::WriteAllText($tmp, ($cur | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+    Move-Item -Force $tmp $f
+  } catch { Write-Log 'runner' "job state not saved: $_" }
+}
+
+# A lock file held open while a job works on one target (or while a Claude run is going). Windows frees it
+# if the process dies, so a crash never leaves a stuck lock. Waits up to $WaitMinutes, then gives up ($null).
+function Enter-Lock([string]$Name, [int]$WaitMinutes = 30) {
+  if ($Name -notmatch '^[a-z0-9-]{1,60}$') { return $null }
+  $dir = Join-Path $Team 'state\locks'; New-Item -ItemType Directory -Force $dir | Out-Null
+  $path = Join-Path $dir "$Name.lock"
+  $until = (Get-Date).AddMinutes($WaitMinutes); $said = $false
+  while ($true) {
+    try {
+      $fs = [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
+      $b = [Text.Encoding]::ASCII.GetBytes("$PID $(Get-Date -Format s)"); $fs.SetLength(0); $fs.Write($b, 0, $b.Length); $fs.Flush()
+      return $fs
+    } catch {
+      if ((Get-Date) -gt $until) { return $null }
+      if (-not $said) { [Console]::Out.WriteLine("WAIT: another job is using $Name; this one waits (up to $WaitMinutes min)"); $said = $true }
+      Start-Sleep -Seconds 5
+    }
+  }
+}
+function Exit-Lock($Fs) { if ($Fs) { try { $Fs.Close() } catch {} } }
 
 function Use-Outcomora { return ([bool]$env:OUTCOMORA_URL -and [bool]$env:AGENT_TOKEN) }
 

@@ -4,19 +4,30 @@ Import-Env
 $cfg = Get-Content (Join-Path $Team 'config\schedule.json') -Raw | ConvertFrom-Json
 $p = $cfg.$Plan
 $paused = Get-PausedAgents
+if (Test-PausedAll) { Write-Log 'runner' "$Plan skipped: Pause all is on"; Write-Host "Pause all is on. Press Resume all in the app."; exit 0 }
+if (Test-DayOff) { Write-Log 'runner' "$Plan skipped: $((Get-Date).DayOfWeek) is a day off (Settings > Days off)"; Write-Host 'Day off, nothing runs.'; exit 0 }
 Write-Log 'runner' "=== $Plan start ==="
-foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" } }
+Write-Audit 'plan_start' '' '' '' '' $Plan
+Send-HeldAlerts
+foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
 foreach ($a in $p.agents) {
+  if (Test-PausedAll) { Write-Log 'runner' "Pause all pressed during $Plan; the rest is skipped"; break }
   if ($paused -contains $a.agent) { Write-Log 'runner' "$($a.agent) paused, skipped"; continue }
   if ($a.target) {
     $t = Get-Target "$($a.target)"
     if (-not $t -or $t.paused) { Write-Log 'runner' "target $($a.target) missing or paused, $($a.agent) skipped"; continue }
+    $env:WT_JOB_ID = ''; $env:WT_JOB_ATTEMPT = ''
     & "$PSScriptRoot\run-agent.ps1" -Agent $a.agent -Task $a.task -Target "$($a.target)"
   } else {
+    $env:WT_JOB_ID = ''; $env:WT_JOB_ATTEMPT = ''
     & "$PSScriptRoot\run-agent.ps1" -Agent $a.agent -Task $a.task
   }
 }
-foreach ($s in $p.after) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" } }
+if (-not (Test-PausedAll)) {
+  foreach ($s in $p.after) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
+}
 $n = (Get-ChildItem (Join-Path $Team "outbox\drafts\$Today") -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count
-Send-Alert "Webtricker AI $Plan run done. Drafts today: $n. Approve in Outcomora (or outbox\approvals.csv)."
+# Only when there is something to approve; a run with nothing new sends nothing.
+if ($n -gt 0) { Send-Alert "Webtricker AI $Plan run done. Drafts today: $n. Approve them in the app (Drafts tab)." 'summary' }
+Write-Audit 'plan_end' '' '' '' '' "$Plan, drafts today $n"
 Write-Log 'runner' "=== $Plan end ==="
