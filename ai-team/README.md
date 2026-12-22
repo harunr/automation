@@ -165,6 +165,21 @@ Every hand-off is a line on the target's board (`state\targets\<id>\board.md`; r
 it. App: Settings > Targets > Board. Research targets get a sourced report only; the runner counts claims without
 a source URL and shows it in the output.
 
+## 5d. Backups, keys and updates
+- `scripts\backup.ps1` runs nightly at 23:30 (registered by `register-tasks.ps1`) and from Settings > Backups. It zips
+  state, config without `.env` or key files, approvals and the last 30 days of drafts and reports to
+  `D:\automation-backups\<date>.zip` (folder: Settings > Backups, saved in `config\backup.json`), keeps 30, and moves
+  log folders older than 60 days into monthly zips there.
+- `scripts\restore-backup.ps1 -Date <yyyy-MM-dd>` (Settings > Backups > Restore) saves a before-restore copy first,
+  writes the backup's files back, deletes nothing and never touches `.env`. It refuses while a job runs.
+- Settings > Keys saves a key in Windows Credential Manager (`WebtrickerAI:<NAME>`) through `scripts\key-store.ps1`;
+  `config\keys-stored.txt` lists the names only. Runs use a stored key when `.env` has no value for that name, so
+  delete the `.env` line after saving. Logs replace any key value with `***NAME***`.
+- Self-test shows "Update ready" with the exact commands when GitHub's main is ahead (it only fetches), and when the
+  last backup is more than 2 days old.
+- Drafts waiting 7 days or more show the flag `stale`; drafts whose `send_after` day is over 3 days past show
+  `send date passed`. Both are left out of "Approve all without risk flags".
+
 ## Not tested yet
 These PowerShell scripts were written without a Windows machine to run them on. Run `zoho-test.ps1`
 and one manual `run-agent.ps1` first and fix any error before registering the schedule.

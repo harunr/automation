@@ -14,7 +14,8 @@
 //!
 //! What it can never do: send email, post, comment, connect, apply, pay, push or deploy. There is no
 //! command for any of that, no free-form shell, and it never reads secret values from config\.env
-//! (it only checks whether OUTCOMORA_URL, AGENT_TOKEN and GEMINI_API_KEY are filled in).
+//! (it only checks whether keys are filled in). A key you type in Settings > Keys goes straight to
+//! scripts\key-store.ps1 on standard input and into Windows Credential Manager; the app keeps no copy.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -40,6 +41,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
+    ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
 const PLANS: &[&str] = &[
@@ -290,10 +292,25 @@ fn read_paused(team: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Only checks whether a key has a value. Never returns or logs the value.
+/// Names (never values) of keys saved in Windows Credential Manager with Settings > Keys (config\keys-stored.txt).
+fn stored_key_names(team: &Path) -> Vec<String> {
+    fs::read_to_string(team.join("config").join("keys-stored.txt"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| env_name_ok(l))
+        .collect()
+}
+
+fn env_name_ok(n: &str) -> bool {
+    (2..=61).contains(&n.len()) && n.starts_with(|c: char| c.is_ascii_uppercase()) && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Only checks whether a key has a value (in config\.env, or saved in Credential Manager). Never returns or logs the value.
 fn env_has_value(team: &Path, key: &str) -> (bool, bool) {
+    let stored = stored_key_names(team).iter().any(|k| k == key);
     let Ok(text) = fs::read_to_string(team.join("config").join(".env")) else {
-        return (false, false);
+        return (false, stored);
     };
     let has = text.lines().any(|line| {
         let line = line.trim();
@@ -305,7 +322,7 @@ fn env_has_value(team: &Path, key: &str) -> (bool, bool) {
             None => false,
         }
     });
-    (true, has)
+    (true, has || stored)
 }
 
 // ---------- info and settings commands ----------
@@ -485,7 +502,7 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
     if !looks_like_repo(&r) {
         return Err("The automation folder is not set. Open Settings and pick it.".into());
     }
-    if paused_all(&r.join("ai-team")) {
+    if paused_all(&r.join("ai-team")) && !["backup", "restore-backup"].contains(&script) {
         return Err("Pause all is on, so nothing runs. Press Resume all (top right) first.".into());
     }
     let mut slot = state.running.lock().unwrap();
@@ -736,6 +753,24 @@ fn jstr(v: &serde_json::Value, k: &str) -> String {
     }
 }
 
+/// "stale" for a draft waiting 7 days or more; "send date passed" when its send_after day is over 3 days ago
+/// (a follow-up or a job post that late usually needs a new draft).
+fn stale_flags(date: &str, send_after: &str, today: chrono::NaiveDate) -> Vec<String> {
+    let mut f = vec![];
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
+        if (today - d).num_days() >= 7 {
+            f.push("stale".to_string());
+        }
+    }
+    let day = send_after.get(..10).unwrap_or("");
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") {
+        if (today - d).num_days() > 3 {
+            f.push("send date passed".to_string());
+        }
+    }
+    f
+}
+
 #[tauri::command]
 fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Result<Vec<Draft>, String> {
     let t = team(&app, &state);
@@ -769,6 +804,18 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
             let text = text.trim_start_matches('\u{feff}');
             match serde_json::from_str::<serde_json::Value>(text) {
                 Ok(v) => out.push(Draft {
+                    // Old drafts are flagged (not saved in the file), so "Approve all without risk flags" skips them.
+                    risk_flags: {
+                        let mut f: Vec<String> = v
+                            .get("risk_flags")
+                            .and_then(|f| f.as_array())
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                            .unwrap_or_default();
+                        if status == "Pending" {
+                            f.extend(stale_flags(&date, &jstr(&v, "send_after"), now));
+                        }
+                        f
+                    },
                     date: date.clone(),
                     file,
                     agent: jstr(&v, "agent"),
@@ -779,11 +826,6 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     subject: jstr(&v, "subject"),
                     body: jstr(&v, "body"),
                     why: jstr(&v, "why"),
-                    risk_flags: v
-                        .get("risk_flags")
-                        .and_then(|f| f.as_array())
-                        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                        .unwrap_or_default(),
                     send_after: jstr(&v, "send_after"),
                     status,
                     queued,
@@ -2057,6 +2099,160 @@ fn read_board(app: AppHandle, state: State<AppState>, target: Option<String>) ->
     Ok(read_board_in(&t, &target))
 }
 
+
+// ---------- backups (scripts\backup.ps1, restore-backup.ps1) and keys in Windows Credential Manager ----------
+
+fn backup_dir(app: &AppHandle, state: &State<AppState>) -> PathBuf {
+    let r = root(app, state);
+    let t = r.join("ai-team");
+    let v = json_file(&t.join("config").join("backup.json"));
+    if let Some(d) = v.get("dir").and_then(|d| d.as_str()).map(|d| d.trim()).filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
+    r.parent().map(|p| p.join("automation-backups")).unwrap_or_else(|| r.join("automation-backups"))
+}
+
+fn backup_name_ok(n: &str) -> bool {
+    let stem = n.strip_suffix(".zip").unwrap_or("");
+    let (date, rest) = stem.split_at(stem.len().min(10));
+    valid_date(date) && (rest.is_empty() || (rest.len() == 20 && rest.starts_with("-before-restore-") && rest[16..].chars().all(|c| c.is_ascii_digit())))
+}
+
+#[derive(Serialize)]
+struct BackupInfo {
+    name: String,
+    size_kb: u64,
+}
+
+#[derive(Serialize)]
+struct Backups {
+    dir: String,
+    list: Vec<BackupInfo>,
+}
+
+#[tauri::command]
+fn list_backups(app: AppHandle, state: State<AppState>) -> Backups {
+    let dir = backup_dir(&app, &state);
+    let mut list: Vec<BackupInfo> = fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    backup_name_ok(&name).then(|| BackupInfo { size_kb: e.metadata().map(|m| m.len() / 1024).unwrap_or(0), name })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by(|a, b| b.name.cmp(&a.name));
+    Backups { dir: dir.to_string_lossy().to_string(), list }
+}
+
+#[tauri::command]
+fn set_backup_dir(app: AppHandle, state: State<AppState>, dir: String) -> Result<String, String> {
+    let d = dir.trim();
+    let p = PathBuf::from(d);
+    if !d.is_empty() && (!p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir))) {
+        return Err("Give a full folder path, like D:\\automation-backups.".into());
+    }
+    let t = team(&app, &state);
+    fs::write(t.join("config").join("backup.json"), serde_json::to_vec_pretty(&serde_json::json!({ "dir": d })).unwrap())
+        .map_err(|e| e.to_string())?;
+    Ok(backup_dir(&app, &state).to_string_lossy().to_string())
+}
+
+/// Restores one backup (restore-backup.ps1 makes a safety copy first and never touches config\.env).
+#[tauri::command]
+fn restore_backup(app: AppHandle, state: State<AppState>, name: String) -> Result<u64, String> {
+    if !backup_name_ok(&name) {
+        return Err("Pick a backup from the list.".into());
+    }
+    let date = name.trim_end_matches(".zip").to_string();
+    start(app, &state, "restore-backup", vec!["-Date".into(), date.clone()], format!("Restore backup {date}"), None)
+}
+
+#[derive(Serialize)]
+struct KeyInfo {
+    name: String,
+    in_env: bool,
+    in_store: bool,
+}
+
+/// Key names (never values): from config\.env.example and config\.env, plus names saved in Credential Manager.
+#[tauri::command]
+fn list_keys(app: AppHandle, state: State<AppState>) -> Vec<KeyInfo> {
+    let t = team(&app, &state);
+    let mut names: Vec<String> = vec![];
+    for f in [".env.example", ".env"] {
+        for line in fs::read_to_string(t.join("config").join(f)).unwrap_or_default().lines() {
+            let l = line.trim().trim_start_matches('#').trim();
+            if let Some((k, _)) = l.split_once('=') {
+                let k = k.trim();
+                if env_name_ok(k) && (k.contains("KEY") || k.contains("TOKEN") || k.contains("SECRET") || k.contains("PASSWORD")) && !names.iter().any(|n| n == k) {
+                    names.push(k.to_string());
+                }
+            }
+        }
+    }
+    let stored = stored_key_names(&t);
+    for k in &stored {
+        if !names.contains(k) {
+            names.push(k.clone());
+        }
+    }
+    let env_text = fs::read_to_string(t.join("config").join(".env")).unwrap_or_default();
+    names
+        .into_iter()
+        .map(|n| {
+            let in_env = env_text.lines().any(|l| {
+                let l = l.trim();
+                !l.starts_with('#') && l.split_once('=').map(|(k, v)| k.trim() == n && !v.trim().is_empty()).unwrap_or(false)
+            });
+            KeyInfo { in_store: stored.contains(&n), in_env, name: n }
+        })
+        .collect()
+}
+
+/// Saves a key you typed into Windows Credential Manager through key-store.ps1. The value goes to the script on
+/// standard input only, never as an argument; the app does not keep or log it.
+#[tauri::command]
+async fn save_key(app: AppHandle, state: State<'_, AppState>, name: String, value: Option<String>, remove: Option<bool>) -> Result<String, String> {
+    if !env_name_ok(&name) {
+        return Err("A key name is capital letters, digits and _ only, like GEMINI_API_KEY.".into());
+    }
+    let remove = remove.unwrap_or(false);
+    let value = value.unwrap_or_default();
+    if !remove && (value.trim().is_empty() || value.contains('\n') || value.len() > 8192) {
+        return Err("Paste the key as one line.".into());
+    }
+    let r = root(&app, &state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = vec!["-Name".to_string(), name];
+        if remove {
+            args.push("-Remove".into());
+        }
+        let mut cmd = powershell(&r, "key-store", &args);
+        cmd.stdin(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
+        if let Some(mut si) = child.stdin.take() {
+            use std::io::Write;
+            let _ = si.write_all(value.trim().as_bytes());
+        }
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() {
+            Ok(text)
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or("The key was not saved.").chars().take(300).collect())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -2504,7 +2700,12 @@ pub fn run() {
             set_hours,
             set_autostart,
             self_test,
-            read_board
+            read_board,
+            list_backups,
+            set_backup_dir,
+            restore_backup,
+            list_keys,
+            save_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -2692,6 +2893,33 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn backups_and_key_names() {
+        assert!(backup_name_ok("2026-12-21.zip"));
+        assert!(backup_name_ok("2026-12-22-before-restore-1138.zip"));
+        assert!(!backup_name_ok("2026-12-21.zip.exe") && !backup_name_ok("../x.zip") && !backup_name_ok("logs-2026-09.zip") && !backup_name_ok("2026-12-22-before-restore-11x8.zip"));
+        assert!(env_name_ok("GEMINI_API_KEY") && env_name_ok("X2") && !env_name_ok("gemini") && !env_name_ok("A") && !env_name_ok("BAD-NAME"));
+        let dir = std::env::temp_dir().join(format!("wt-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config").join("keys-stored.txt"), "GROQ_API_KEY\r\nbad name\r\n").unwrap();
+        fs::write(dir.join("config").join(".env"), "GROQ_API_KEY=\nTELEGRAM_BOT_TOKEN=x\n").unwrap();
+        assert_eq!(stored_key_names(&dir), vec!["GROQ_API_KEY"]);
+        assert_eq!(env_has_value(&dir, "GROQ_API_KEY"), (true, true)); // empty in .env, saved in the key store
+        assert_eq!(env_has_value(&dir, "GEMINI_API_KEY"), (true, false));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_drafts() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        assert!(stale_flags("2026-12-20", "", today).is_empty());
+        assert_eq!(stale_flags("2026-12-15", "", today), vec!["stale"]);
+        assert_eq!(stale_flags("2026-12-21", "2026-12-17T09:00", today), vec!["send date passed"]);
+        assert!(stale_flags("2026-12-21", "2026-12-20", today).is_empty());
+        assert!(stale_flags("bad", "soon", today).is_empty());
     }
 
     #[test]

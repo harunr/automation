@@ -122,6 +122,7 @@
       if (t.dataset.view === "drafts") loadDrafts();
       if (t.dataset.view === "logs") loadLogs();
       if (t.dataset.view === "team") loadTeam();
+      if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); }
     });
   }
 
@@ -292,6 +293,7 @@
       else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan });
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
+      else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -1201,6 +1203,52 @@
     loadAudit();
   });
   $("audit-filter").addEventListener("input", () => { clearTimeout(auditTimer); auditTimer = setTimeout(loadAudit, 250); });
+
+
+  // ---------- backups and keys ----------
+  async function loadBackups() {
+    let b;
+    try { b = await invoke("list_backups"); } catch (_) { return; }
+    $("backup-dir").value = b.dir;
+    $("backup-list").replaceChildren(...(b.list.length ? b.list.map((x) => el("option", { value: x.name, text: `${x.name.replace(".zip", "")} (${x.size_kb} KB)` }))
+      : [el("option", { value: "", text: "No backups yet" })]));
+    $("backup-restore").disabled = !b.list.length;
+  }
+  $("backup-dir-save").addEventListener("click", async () => {
+    try { const d = await invoke("set_backup_dir", { dir: $("backup-dir").value }); $("backup-status").textContent = "Backups go to " + d; loadBackups(); }
+    catch (e) { $("backup-status").textContent = String(e); }
+  });
+  $("backup-now").addEventListener("click", () => { runScript("backup", "back up the team's files"); $("backup-status").textContent = "Backing up; see the Command tab."; setTimeout(loadBackups, 8000); });
+  $("backup-restore").addEventListener("click", () => {
+    const name = $("backup-list").value;
+    if (!name) return;
+    if (!confirm(`Restore ${name.replace(".zip", "")}? Its files are written back over today's (state, config without .env, approvals, drafts). What is there now is saved first as a "before-restore" backup. Nothing is deleted.`)) return;
+    addItem({ kind: "restore", backup: name, files: [], links: [], label: `Restore backup ${name.replace(".zip", "")}` });
+    goTab("command");
+  });
+  async function loadKeys() {
+    let list = [];
+    try { list = await invoke("list_keys"); } catch (_) { return; }
+    $("key-list").replaceChildren(...list.map((k) => el("div", { class: "engine-row" },
+      el("b", { text: k.name }),
+      el("span", { class: "flag " + (k.in_env || k.in_store ? "ok" : ""), text: k.in_store ? (k.in_env ? "in Credential Manager and .env (delete the .env line)" : "in Credential Manager") : k.in_env ? "in .env" : "not set" }),
+      el("button", { class: "tone t-teal", type: "button", text: k.in_store ? "Replace" : "Save here", onclick: () => { $("key-name").value = k.name; $("key-value").focus(); } }),
+      k.in_store ? el("button", { class: "tone t-red", type: "button", text: "Remove", onclick: async () => {
+        if (!confirm(`Remove ${k.name} from Windows Credential Manager? Runs then need it in .env again.`)) return;
+        try { $("key-status").textContent = await invoke("save_key", { name: k.name, remove: true }); } catch (e) { $("key-status").textContent = String(e); }
+        loadKeys();
+      } }) : null)));
+  }
+  $("key-save").addEventListener("click", async () => {
+    const name = $("key-name").value.trim().toUpperCase(), value = $("key-value").value;
+    if (!name || !value) { $("key-status").textContent = "Type the name and paste the key."; return; }
+    $("key-status").textContent = "Saving...";
+    try { $("key-status").textContent = await invoke("save_key", { name, value }); }
+    catch (e) { $("key-status").textContent = String(e); }
+    $("key-value").value = "";
+    loadKeys();
+  });
+  loadBackups(); loadKeys();
 
   // ---------- settings ----------
   $("save-gemini-auth").addEventListener("click", async () => {

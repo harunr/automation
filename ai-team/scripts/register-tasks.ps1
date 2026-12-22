@@ -12,10 +12,13 @@ schtasks /Create /F /TN "WebtrickerAI\Scorecard" /SC WEEKLY /D SAT /ST 18:00 /TR
 # Website targets (config\targets.json): new post Tue + Thu, refresh an older post Wed. Drafts only.
 schtasks /Create /F /TN "WebtrickerAI\WebsiteNewPost" /SC WEEKLY /D TUE,THU /ST 10:00 /TR "$ps website_new_post"
 schtasks /Create /F /TN "WebtrickerAI\WebsiteRefresh" /SC WEEKLY /D WED /ST 10:00 /TR "$ps website_refresh"
+# Nightly backup of the team's own files (never config\.env), every day including Friday.
+$bk = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$team\scripts\backup.ps1`""
+schtasks /Create /F /TN "WebtrickerAI\Backup" /SC DAILY /ST 23:30 /TR "$bk"
 # Laptop-friendly: run on battery, and catch up a run that was missed while the PC was off or asleep.
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew -WakeToRun
-foreach ($n in 'Morning', 'Midday', 'Evening', 'Night', 'SundaySEO', 'Scorecard', 'WebsiteNewPost', 'WebsiteRefresh') {
+foreach ($n in 'Morning', 'Midday', 'Evening', 'Night', 'SundaySEO', 'Scorecard', 'WebsiteNewPost', 'WebsiteRefresh', 'Backup') {
   try { Set-ScheduledTask -TaskPath '\WebtrickerAI\' -TaskName $n -Settings $settings | Out-Null }
   catch { Write-Host "Could not set catch-up settings on $n : $_" }
 }
