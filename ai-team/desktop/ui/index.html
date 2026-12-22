@@ -139,13 +139,24 @@
           <div class="agents" id="agents"></div>
         </div>
       </div>
-      <div class="card">
-        <div class="row between">
-          <h2>Output <span class="muted small" id="run-label"></span></h2>
-          <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span><span class="muted small" id="run-privacy"></span><span class="muted small" id="run-auth"></span></div>
-          <button id="clear-output">Clear</button>
+      <div class="card session-card">
+        <div class="session-layout">
+          <aside class="history">
+            <div class="row between">
+              <h2>History</h2>
+              <button id="new-session" class="tone t-teal" title="Start a new session; the old one stays in History">New session</button>
+            </div>
+            <div id="session-list" class="session-list"></div>
+          </aside>
+          <div class="session-main">
+            <div class="row between">
+              <h2><span id="session-title">New session</span> <span class="muted small" id="run-label"></span></h2>
+              <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span><span class="muted small" id="run-privacy"></span><span class="muted small" id="run-auth"></span></div>
+              <span class="muted small" id="queue-info"></span>
+            </div>
+            <div class="output thread" id="output" aria-live="polite"></div>
+          </div>
         </div>
-        <pre class="output" id="output" aria-live="polite"></pre>
       </div>
     </section>
 

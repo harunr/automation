@@ -1280,6 +1280,95 @@ fn today_plan(app: AppHandle, state: State<AppState>) -> Result<serde_json::Valu
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("today-plan.json is not valid: {e}"))
 }
 
+
+// ---------- Command history (state\sessions\<id>.json, one file per chat-style session) ----------
+
+fn session_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn sessions_dir(t: &Path) -> PathBuf {
+    t.join("state").join("sessions")
+}
+
+#[derive(Serialize)]
+struct SessionHead {
+    id: String,
+    title: String,
+    created: String,
+    updated: String,
+    count: usize,
+    running: bool,
+}
+
+#[tauri::command]
+fn list_sessions(app: AppHandle, state: State<AppState>) -> Result<Vec<SessionHead>, String> {
+    let dir = sessions_dir(&team(&app, &state));
+    let Ok(rd) = fs::read_dir(&dir) else { return Ok(vec![]) };
+    let mut out = vec![];
+    for e in rd.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(id) = name.strip_suffix(".json") else { continue };
+        if !session_id_ok(id) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(e.path()) else { continue };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue };
+        let items = v.get("items").and_then(|i| i.as_array());
+        out.push(SessionHead {
+            id: id.to_string(),
+            title: jstr(&v, "title"),
+            created: jstr(&v, "created"),
+            updated: jstr(&v, "updated"),
+            count: items.map(|i| i.len()).unwrap_or(0),
+            running: items
+                .map(|i| i.iter().any(|x| matches!(x.get("status").and_then(|s| s.as_str()), Some("running") | Some("queued"))))
+                .unwrap_or(false),
+        });
+    }
+    out.sort_by(|a, b| b.updated.cmp(&a.updated));
+    out.truncate(300);
+    Ok(out)
+}
+
+#[tauri::command]
+fn load_session(app: AppHandle, state: State<AppState>, id: String) -> Result<serde_json::Value, String> {
+    if !session_id_ok(&id) {
+        return Err("Bad session id.".into());
+    }
+    let path = sessions_dir(&team(&app, &state)).join(format!("{id}.json"));
+    let bytes = fs::read(&path).map_err(|e| format!("Session not found: {e}"))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("Session file is not valid: {e}"))
+}
+
+#[tauri::command]
+fn save_session(app: AppHandle, state: State<AppState>, id: String, data: serde_json::Value) -> Result<(), String> {
+    if !session_id_ok(&id) || !data.is_object() {
+        return Err("Bad session.".into());
+    }
+    let text = serde_json::to_string(&data).map_err(|e| e.to_string())?;
+    if text.len() > 3_000_000 {
+        return Err("This session is too long to save. Start a new session.".into());
+    }
+    let dir = sessions_dir(&team(&app, &state));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{id}.json.tmp"));
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(format!("{id}.json"))).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_session(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    if !session_id_ok(&id) {
+        return Err("Bad session id.".into());
+    }
+    let path = sessions_dir(&team(&app, &state)).join(format!("{id}.json"));
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// A target from config\targets.json, without any secret (the file holds only env variable names).
 #[derive(Serialize, Clone)]
 struct TargetInfo {
@@ -1663,7 +1752,11 @@ pub fn run() {
             team_overview,
             read_report,
             today_plan,
-            list_targets
+            list_targets,
+            list_sessions,
+            load_session,
+            save_session,
+            delete_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1830,5 +1923,13 @@ mod tests {
         assert!(!target_id_ok("../x"));
         assert!(!target_id_ok("-x"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_ids() {
+        assert!(session_id_ok("s-20261222-110700-ab12"));
+        assert!(!session_id_ok("../x"));
+        assert!(!session_id_ok(""));
+        assert!(!session_id_ok("a/b"));
     }
 }
