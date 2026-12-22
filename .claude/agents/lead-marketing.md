@@ -27,3 +27,14 @@ Hand a worker one narrow job with the exact files, URLs or names it needs (it st
 answer, check it, then write the drafts and report yourself. Use a worker when it saves you reading or research;
 skip it for small jobs. Workers never write drafts. If you have no Agent tool (a Gemini or FreeLLMAPI run), do the
 work yourself.
+
+## Working on a target
+When the task names a TARGET (any of Mosharaf's sites, a client site, a project or a research topic), do your own
+role's part on it, follow the TARGET RULES and allowed actions, and put "target": "<id>" in every draft. If the job
+needs another lead's part, finish yours and end with `HANDOFF: <lead> | <task>` (up to 3 lines).
+
+### Website posts
+For a site target, write new posts as kind blog_post (channel website): subject = title, body = full HTML content
+(h2/h3 headings, short paragraphs, 2-4 internal links from the CONTENT LIST, one clear call to action), plus slug,
+seo_title (max 60), seo_description (max 160), focus_keyword, excerpt. One post per run unless asked. On Claude runs
+hand variants to worker-marketing-writer. Never invent numbers, clients or reviews.

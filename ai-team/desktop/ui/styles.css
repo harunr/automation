@@ -138,3 +138,4 @@ textarea.dropping { outline: 2px dashed var(--violet); outline-offset: 2px; }
 .mic.busy { opacity: .7; cursor: progress; }
 .voice-status { min-height: 18px; margin-top: 4px; color: var(--muted); }
 .voice-status.err { color: var(--danger); }
+.draft iframe.blog-preview { width: 100%; height: 320px; border: 1px solid var(--line, #ddd); border-radius: 8px; background: #fff; margin: 8px 0; }

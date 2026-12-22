@@ -176,9 +176,10 @@
     if (!task) { $("task").focus(); return; }
     const engine = $("engine").value;
     const files = attachments.flatMap((a) => (a.extra.length ? a.extra : [a.path]));
-    const id = await call("run_agent", { agent, task, engine, attachments: files, links: links.slice() });
+    const target = $("target").value || null;
+    const id = await call("run_agent", { agent, task, engine, attachments: files, links: links.slice(), target });
     $("output").replaceChildren();
-    out(`> ${agent}: ${task}`, "sys");
+    out(`> ${agent}: ${task}` + (target ? `  [target: ${target}]` : ""), "sys");
     if (attachments.length || links.length) {
       out(`  with ${[...attachments.map((a) => a.name), ...links].join(", ")}`, "sys");
       if (attachments.length && engine === "auto") out("  Files attached, so this run uses Claude (it can open files).", "sys");
@@ -588,13 +589,18 @@
       el("span", { text: d.date }), el("span", { text: d.agent }), el("span", { text: d.kind + (d.channel ? " · " + d.channel : "") }),
       d.to ? el("span", { text: "To: " + (d.to_name ? d.to_name + " <" + d.to + ">" : d.to) }) : null,
       d.send_after ? el("span", { text: "Send after: " + d.send_after }) : null,
+      d.target ? el("span", { class: "flag", text: "Target: " + d.target }) : null,
       ...d.risk_flags.map((f) => el("span", { class: "flag", text: f })));
     const card = el("article", { class: "draft" }, meta);
     if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
     if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
     if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
-    card.append(el("div", { class: "body", text: d.body }));
-    const can = !info.outcomora_mode && d.status !== "InZoho";
+    if (d.kind === "blog_post" || d.kind === "blog_revision") {
+      card.append(...blogPreview(d));
+    } else {
+      card.append(el("div", { class: "body", text: d.body }));
+    }
+    const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite";
     const actions = el("div", { class: "row" },
       el("button", { class: "tone t-green solid", text: "Approve", onclick: () => mark(d, "Approved") }),
       el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
@@ -604,15 +610,36 @@
       for (const b of actions.querySelectorAll("button")) b.disabled = true;
       actions.append(el("span", { class: "muted small", text: info.outcomora_mode
         ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
-        : "Already in Zoho Drafts." }));
+        : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
     }
     card.append(actions);
     return card;
   }
 
+  // Website drafts: SEO lines with length counters, then the post rendered in a sandboxed frame (no scripts run).
+  function blogPreview(d) {
+    const parts = [];
+    const seo = el("div", { class: "muted small" },
+      d.slug ? el("div", { text: (d.kind === "blog_revision" ? "Changes post: " : "Slug: ") + d.slug }) : null,
+      d.seo_title ? el("div", { text: `SEO title (${d.seo_title.length}/60): ${d.seo_title}` }) : null,
+      d.seo_description ? el("div", { text: `SEO description (${d.seo_description.length}/160): ${d.seo_description}` }) : null);
+    parts.push(seo);
+    if (d.body) {
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.className = "blog-preview";
+      frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https: data:; style-src \'unsafe-inline\'">' +
+        '<style>body{font:15px/1.6 system-ui,sans-serif;margin:12px;color:#111}img{max-width:100%}</style>' + d.body;
+      parts.push(frame);
+    }
+    return parts;
+  }
+
   async function mark(d, status) {
     await call("set_draft_status", { date: d.date, file: d.file, status });
     if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder")) scheduleAutoZoho();
+    if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) out("Approved. Press Settings > Targets > Send approved website drafts to put it on the site as an unpublished draft.", "sys");
     loadDrafts();
   }
 
@@ -630,6 +657,29 @@
       runScript("zoho-make-drafts", "approved emails become Zoho drafts (automatic)").catch(() => {});
     }, 60000);
   }
+
+  // ---------- targets (config\targets.json, read only here) ----------
+  async function loadTargets() {
+    let list = [];
+    try { list = await invoke("list_targets"); } catch (_) { list = []; }
+    const sel = $("target");
+    const keep = sel.value;
+    sel.replaceChildren(el("option", { value: "", text: "None" }),
+      ...list.filter((t) => !t.paused).map((t) => el("option", { value: t.id, text: `${t.name || t.id} (${t.kind}${t.mode === "live" ? "" : ", dry run"})` })));
+    sel.value = list.some((t) => t.id === keep) ? keep : "";
+    const box = $("targets-list");
+    if (!list.length) { box.textContent = "No targets yet. Copy config\\targets.example.json to targets.json."; return; }
+    box.replaceChildren(...list.map((t) => el("div", { class: "row" },
+      el("b", { text: t.name || t.id }),
+      el("span", { text: `${t.kind} · ${t.adapter} · ${t.privacy || "private"}` }),
+      el("span", { class: "flag", text: t.paused ? "paused" : t.mode }),
+      el("span", { text: "may: " + (t.allow.join(", ") || "nothing") }),
+      t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: t.key_set ? "" : "bad", text: t.key_set ? "key set" : "key missing in .env" }) : null,
+      t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null)));
+  }
+  $("targets-refresh").addEventListener("click", () => runScript("target-snapshot", "read each target's post list").then(() => setTimeout(loadTargets, 4000)).catch(() => {}));
+  $("targets-push").addEventListener("click", () => runScript("push-target-drafts", "send approved website drafts as unpublished drafts").catch(() => {}));
+  loadTargets();
 
   // ---------- today ----------
   // ---------- today's plan (sync-90d.ps1 -> state\today-plan.json) ----------

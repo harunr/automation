@@ -1,0 +1,47 @@
+{
+  "_note": "Copy to targets.json (git-ignored: client names stay on this PC). One entry per site, project or research topic. Keys never go here: name the .env variable in key_env / user_env and put the value in config\\.env. allow may hold read, draft, revise only; publish, send, delete, deploy and merge are always Mosharaf's. mode dry-run = the push script only shows what it would send.",
+  "webtricker": {
+    "name": "webtricker.com",
+    "type": "site",
+    "adapter": "agent-api",
+    "site_url": "https://webtricker.com",
+    "api_url": "https://webtricker.com/api/agent/blogs",
+    "key_env": "WEBTRICKER_AGENT_TOKEN",
+    "privacy": "public",
+    "owner": "own",
+    "mode": "dry-run",
+    "allow": ["read", "draft", "revise"],
+    "leads": { "new_post": "lead-marketing", "refresh": "lead-seo", "audit": "lead-seo", "fix": "lead-developer" }
+  },
+  "client-wp-example": {
+    "name": "Client WordPress site (example)",
+    "type": "site",
+    "adapter": "wordpress",
+    "site_url": "https://example.com",
+    "user_env": "CLIENTX_WP_USER",
+    "key_env": "CLIENTX_WP_APP_PASSWORD",
+    "privacy": "private",
+    "owner": "client",
+    "mode": "dry-run",
+    "allow": ["read", "draft"],
+    "paused": true
+  },
+  "any-site-readonly": {
+    "name": "Any site, no access (audit and ready-to-paste drafts)",
+    "type": "site",
+    "adapter": "read-only",
+    "site_url": "https://example.org",
+    "privacy": "public",
+    "allow": ["read"],
+    "paused": true
+  },
+  "research-example": {
+    "name": "Market research (example)",
+    "type": "research",
+    "adapter": "none",
+    "privacy": "public",
+    "topics": ["executive OKR tools pricing"],
+    "allow": ["read"],
+    "paused": true
+  }
+}

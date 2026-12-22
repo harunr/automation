@@ -36,9 +36,13 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("push-metrics", "Push today's KPIs to Outcomora"),
     ("push-tracker", "Add new outreach, decision and KPI rows to your Google Sheets tracker (append only)"),
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
+    ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
+    ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
-const PLANS: &[&str] = &["morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday"];
+const PLANS: &[&str] = &[
+    "morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday", "website_new_post", "website_refresh",
+];
 const STATUSES: &[&str] = &["Pending", "Approved", "Rejected"];
 const CSV_HEADERS: &[&str] = &[
     "Id", "Date", "Agent", "Kind", "Channel", "To", "Subject", "Body", "Why", "Flags", "Status", "File",
@@ -172,6 +176,10 @@ struct Draft {
     status: String,
     queued: bool,
     error: Option<String>,
+    target: String,
+    slug: String,
+    seo_title: String,
+    seo_description: String,
 }
 
 #[derive(Serialize)]
@@ -530,6 +538,7 @@ fn run_agent(
     engine: Option<String>,
     attachments: Option<Vec<String>>,
     links: Option<Vec<String>>,
+    target: Option<String>,
 ) -> Result<u64, String> {
     let mut engine = engine.unwrap_or_else(|| "auto".into());
     if !["auto", "claude", "gemini", "omniroute"].contains(&engine.as_str()) {
@@ -578,7 +587,15 @@ fn run_agent(
     }
     let label = format!("{agent}: {task}");
     let task = format!("{task}{}", attachment_text(&files, &links));
-    let args = vec!["-Agent".into(), agent.clone(), "-Task".into(), task, "-Engine".into(), engine];
+    let mut args = vec!["-Agent".into(), agent.clone(), "-Task".into(), task, "-Engine".into(), engine];
+    let target = target.unwrap_or_default();
+    if !target.is_empty() {
+        if !target_id_ok(&target) || !list_targets_in(&team(&app, &state)).iter().any(|t| t.id == target) {
+            return Err(format!("Unknown target: {target}. Add it to ai-team\\config\\targets.json."));
+        }
+        args.push("-Target".into());
+        args.push(target);
+    }
     start(app, &state, "run-agent", args, label, Some(agent))
 }
 
@@ -752,6 +769,10 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     status,
                     queued,
                     error: None,
+                    target: jstr(&v, "target"),
+                    slug: jstr(&v, "slug"),
+                    seo_title: jstr(&v, "seo_title"),
+                    seo_description: jstr(&v, "seo_description"),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -769,6 +790,10 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     status,
                     queued,
                     error: Some(format!("Not valid JSON: {e}")),
+                    target: String::new(),
+                    slug: String::new(),
+                    seo_title: String::new(),
+                    seo_description: String::new(),
                 }),
             }
         }
@@ -1255,6 +1280,73 @@ fn today_plan(app: AppHandle, state: State<AppState>) -> Result<serde_json::Valu
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("today-plan.json is not valid: {e}"))
 }
 
+/// A target from config\targets.json, without any secret (the file holds only env variable names).
+#[derive(Serialize, Clone)]
+struct TargetInfo {
+    id: String,
+    name: String,
+    kind: String,
+    adapter: String,
+    site_url: String,
+    privacy: String,
+    mode: String,
+    allow: Vec<String>,
+    paused: bool,
+    key_set: bool,
+    posts: Option<u64>,
+    snapshot_at: String,
+}
+
+fn target_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 41 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !id.starts_with('-')
+}
+
+fn list_targets_in(t: &Path) -> Vec<TargetInfo> {
+    let Ok(bytes) = fs::read(t.join("config").join("targets.json")) else { return vec![] };
+    let text = String::from_utf8_lossy(&bytes);
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else { return vec![] };
+    let Some(obj) = v.as_object() else { return vec![] };
+    let mut out = vec![];
+    for (id, cfg) in obj {
+        if id.starts_with('_') || !target_id_ok(id) || !cfg.is_object() {
+            continue;
+        }
+        let key_env = jstr(cfg, "key_env");
+        let key_set = !key_env.is_empty() && env_has_value(t, &key_env).1;
+        let snap = t.join("state").join("targets").join(id).join("snapshot").join("posts.json");
+        let (posts, snapshot_at) = fs::read(&snap)
+            .ok()
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
+            .map(|s| (s.get("count").and_then(|c| c.as_u64()), jstr(&s, "read_at")))
+            .unwrap_or((None, String::new()));
+        out.push(TargetInfo {
+            id: id.clone(),
+            name: jstr(cfg, "name"),
+            kind: jstr(cfg, "type"),
+            adapter: jstr(cfg, "adapter"),
+            site_url: jstr(cfg, "site_url"),
+            privacy: jstr(cfg, "privacy"),
+            mode: if jstr(cfg, "mode") == "live" { "live".into() } else { "dry-run".into() },
+            allow: cfg
+                .get("allow")
+                .and_then(|a| a.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| ["read", "draft", "revise"].contains(x)).map(|x| x.to_string()).collect())
+                .unwrap_or_default(),
+            paused: cfg.get("paused").and_then(|p| p.as_bool()).unwrap_or(false),
+            key_set,
+            posts,
+            snapshot_at,
+        });
+    }
+    out
+}
+
+/// Targets for the Command box and the Targets card (read only; edit config\targets.json to change them).
+#[tauri::command]
+fn list_targets(app: AppHandle, state: State<AppState>) -> Result<Vec<TargetInfo>, String> {
+    Ok(list_targets_in(&team(&app, &state)))
+}
+
 /// One report from ai-team\outbox\reports (read-only).
 #[tauri::command]
 fn read_report(app: AppHandle, state: State<AppState>, name: String) -> Result<String, String> {
@@ -1570,7 +1662,8 @@ pub fn run() {
             save_attachment,
             team_overview,
             read_report,
-            today_plan
+            today_plan,
+            list_targets
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -1714,5 +1807,28 @@ mod tests {
         assert_eq!(env_has_value(&dir, "OUTCOMORA_URL"), (true, false));
         assert_eq!(env_has_value(&dir, "AGENT_TOKEN"), (true, true));
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn targets_are_read_without_secrets() {
+        let dir = std::env::temp_dir().join(format!("wt-targets-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(
+            dir.join("config").join("targets.json"),
+            r#"{"_note":"x","webtricker":{"name":"webtricker.com","type":"site","adapter":"agent-api","key_env":"WT_KEY","mode":"live","allow":["read","draft","publish"]},"Bad Id":{"name":"x"}}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("config").join(".env"), "WT_KEY=abc\n").unwrap();
+        let t = list_targets_in(&dir);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].id, "webtricker");
+        assert_eq!(t[0].mode, "live");
+        assert!(t[0].key_set);
+        assert_eq!(t[0].allow, vec!["read".to_string(), "draft".to_string()]);
+        assert!(target_id_ok("client-a1"));
+        assert!(!target_id_ok("../x"));
+        assert!(!target_id_ok("-x"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

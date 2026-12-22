@@ -111,5 +111,45 @@
       }
     ],
     "after": []
+  },
+  "website_new_post": {
+    "before": [
+      "target-snapshot.ps1"
+    ],
+    "agents": [
+      {
+        "agent": "lead-marketing",
+        "target": "webtricker",
+        "task": "Draft one new blog post for this target from this week's content calendar."
+      },
+      {
+        "agent": "lead-engineer",
+        "target": "webtricker",
+        "task": "Review today's website drafts for this target."
+      }
+    ],
+    "after": [
+      "push-drafts.ps1"
+    ]
+  },
+  "website_refresh": {
+    "before": [
+      "target-snapshot.ps1"
+    ],
+    "agents": [
+      {
+        "agent": "lead-seo",
+        "target": "webtricker",
+        "task": "Refresh one older blog post on this target."
+      },
+      {
+        "agent": "lead-engineer",
+        "target": "webtricker",
+        "task": "Review today's website drafts for this target."
+      }
+    ],
+    "after": [
+      "push-drafts.ps1"
+    ]
   }
 }

@@ -271,3 +271,30 @@ function Add-TeamNotes([string]$ForAgent, [string]$Engine, [string]$Text, [strin
     Set-Content -Path $f -Value (@($head) + $body[$cut..($body.Count - 1)]) -Encoding UTF8
   }
 }
+
+
+# ---------- targets (config\targets.json): sites, projects and research topics the team works on ----------
+function Get-Targets {
+  $f = Join-Path $Team 'config\targets.json'
+  if (-not (Test-Path $f)) { return $null }
+  try { return (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Write-Log 'targets' "targets.json is not valid JSON: $_"; return $null }
+}
+function Get-TargetIds {
+  $all = Get-Targets; if (-not $all) { return @() }
+  return @($all.PSObject.Properties | Where-Object { $_.Name -notlike '_*' } | ForEach-Object { $_.Name })
+}
+function Get-Target([string]$Id) {
+  if ($Id -notmatch '^[a-z0-9][a-z0-9-]{0,40}$') { return $null }
+  $all = Get-Targets; if (-not $all) { return $null }
+  return $all.$Id
+}
+function Get-TargetDir([string]$Id) {
+  $d = Join-Path $Team "state\targets\$Id"
+  New-Item -ItemType Directory -Force $d | Out-Null
+  return $d
+}
+# Only read, draft and revise can ever be allowed; anything else in targets.json is ignored.
+function Test-TargetAllows($T, [string]$Action) {
+  if (@('read','draft','revise') -notcontains $Action) { return $false }
+  return (@($T.allow) -contains $Action)
+}

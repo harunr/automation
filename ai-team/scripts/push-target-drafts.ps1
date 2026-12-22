@@ -1,0 +1,80 @@
+# Sends APPROVED website drafts (kind blog_post / blog_revision) to their target as UNPUBLISHED drafts.
+# Never publishes, deletes or sends anything else. A target in mode dry-run only logs what it would send.
+# Marks sent rows Status=InSite in outbox\approvals.csv. No argument needed.
+. "$PSScriptRoot\lib.ps1"
+Import-Env
+$csv = Join-Path $Team 'outbox\approvals.csv'
+if (-not (Test-Path $csv)) { Write-Host 'No approvals.csv yet.'; return }
+$rows = @(Import-Csv $csv -Encoding UTF8)
+$kinds = @('blog_post', 'blog_revision')
+$sent = 0; $dry = 0; $failed = 0
+
+function Read-Draft($Row) {
+  $f = Join-Path $Team "outbox\drafts\$($Row.Date)\$($Row.File)"
+  if (-not (Test-Path $f)) { return $null }
+  return (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+function Get-Payload($D) {
+  $p = [ordered]@{ agent = "$($D.agent)"; title = "$($D.subject)"; content = "$($D.body)"; note = "$($D.why)" }
+  if ($D.slug) { $p.slug = "$($D.slug)" }
+  if ($D.seo_title) { $p.seoTitle = "$($D.seo_title)" }
+  if ($D.seo_description) { $p.seoDescription = "$($D.seo_description)" }
+  if ($D.focus_keyword) { $p.focusKeyword = "$($D.focus_keyword)" }
+  if ($D.excerpt) { $p.excerp = "$($D.excerpt)" }
+  return $p
+}
+function Send-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body) {
+  $json = $Body | ConvertTo-Json -Depth 6
+  return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $Headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
+}
+
+foreach ($r in $rows) {
+  if ($r.Status -ne 'Approved' -or $kinds -notcontains $r.Kind) { continue }
+  $d = Read-Draft $r
+  if (-not $d) { Write-Host "$($r.File): draft file missing, skipped"; continue }
+  $id = "$($d.target)"; $t = Get-Target $id
+  if (-not $t) { Write-Host "$($r.File): target '$id' is not in targets.json, skipped"; continue }
+  if ($t.paused) { Write-Host "$($r.File): target $id is paused, skipped"; continue }
+  $action = if ($r.Kind -eq 'blog_revision') { 'revise' } else { 'draft' }
+  if (-not (Test-TargetAllows $t $action)) { Write-Host "$($r.File): target $id does not allow '$action', skipped"; Write-Log 'targets' "refused $action on $id ($($r.File))"; continue }
+  if (@($d.risk_flags) -contains 'invalid') { Write-Host "$($r.File): marked invalid by the checker, skipped"; continue }
+  $payload = Get-Payload $d
+  if ($r.Kind -eq 'blog_revision' -and -not $d.slug) { Write-Host "$($r.File): revision has no slug, skipped"; continue }
+
+  if ("$($t.mode)" -ne 'live') {
+    Write-Host "DRY RUN $id ${action}: '$($payload.title)'$(if ($d.slug) { " ($($d.slug))" }) - not sent. Set mode to live in targets.json to send."
+    Write-Log 'targets' "dry-run $action $id $($r.File)"; $dry++; continue
+  }
+  try {
+    switch ("$($t.adapter)") {
+      'agent-api' {
+        $key = [Environment]::GetEnvironmentVariable("$($t.key_env)")
+        if (-not $key) { throw "$($t.key_env) is not set in config\.env" }
+        $h = @{ Authorization = "Bearer $key" }
+        $res = if ($action -eq 'draft') { Send-Json 'Post' "$($t.api_url)" $h $payload } else { Send-Json 'Put' "$($t.api_url)/$($d.slug)" $h $payload }
+        $where = if ($res.adminPath) { "$($t.site_url)$($res.adminPath)" } else { "$($t.site_url)" }
+      }
+      'wordpress' {
+        $u = [Environment]::GetEnvironmentVariable("$($t.user_env)"); $pw = [Environment]::GetEnvironmentVariable("$($t.key_env)")
+        if (-not $u -or -not $pw) { throw "$($t.user_env) / $($t.key_env) are not set in config\.env" }
+        $h = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$pw")) }
+        # WordPress: always a NEW post with status draft. A revision becomes a separate draft titled "Revision: ...".
+        $title = if ($action -eq 'revise') { "Revision: $($payload.title) ($($d.slug))" } else { $payload.title }
+        $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h ([ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = 'draft' })
+        $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
+      }
+      default { throw "adapter $($t.adapter) cannot receive drafts (read-only or research)" }
+    }
+    $r.Status = 'InSite'; $sent++
+    Write-Host "SENT $id ${action}: '$($payload.title)' -> $where (unpublished)"
+    Write-Log 'targets' "sent $action $id $($r.File)"
+  } catch {
+    $failed++
+    $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+    Write-Host "FAILED $id ${action} $($r.File) ($code): $($_.Exception.Message)"
+    Write-Log 'targets' "failed $action $id $($r.File) ($code)"
+  }
+}
+if ($sent) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
+Write-Host "Done: $sent sent as unpublished drafts, $dry dry run, $failed failed."
+if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." }
