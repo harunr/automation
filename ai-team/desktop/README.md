@@ -3,8 +3,9 @@
 A small Windows app (Tauri 2) for commanding the AI team from your PC. It runs the same
 `ai-team\scripts\*.ps1` files you already have, on your machine only.
 
-**It drafts and queues. It never sends.** There is no button or command that sends email, posts,
-comments, connects, applies, pays, pushes or deploys. You still send from Zoho yourself.
+**Agents draft and queue. They never send.** No agent, plan or schedule can send email, post, comment, connect,
+apply, pay, push or deploy. The one exception is yours: the **Approve & send via Zoho** button on a single email draft,
+which sends that one email from your Zoho account after you confirm (see "Email approvals" below).
 
 ## What it does
 - **Today (opens first):** drafts waiting for you, ones waiting over 24 hours (a yellow note reminds you),
@@ -172,3 +173,15 @@ Top of the Today tab, and one line above the Command history (click it to open T
 - **Done today:** each finished run (time, lead, engine, its DONE line, drafts made), from `state\memory\team-notes.md`.
 - **Failed today:** runs that failed on every engine and scripts that failed, from `logs\<date>\runner.log`.
 - **Next scheduled runs:** the next five from the Task Scheduler times (Friday off).
+
+## Email approvals
+Agents draft the day's emails in the app (Drafts tab). For each email you choose:
+- **Approve (to Zoho Drafts):** about a minute later the app saves it in Zoho **Drafts**. Nothing is sent; you open
+  Zoho, check the date and press Send there.
+- **Approve & send via Zoho:** after a confirm that shows the recipient and subject, the app sends **that one email**
+  now from your Zoho account (`scripts\zoho-send-one.ps1`). It refuses a draft with no single valid recipient, one on
+  the suppression list, one already sent or already in Zoho Drafts, and anything over the daily cap
+  (`MAX_SENDS_PER_DAY` in `.env`, default 6). Sent mails are listed in `state\sent-<date>.txt` and the draft shows
+  **Sent**. Agents and scheduled runs can't reach this; only your press on that draft does.
+Zoho drafts can't carry a send time, so "scheduled" sends stay in your hands: send from Zoho Drafts at the time you
+want, or press Approve & send then.

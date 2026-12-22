@@ -1432,6 +1432,25 @@ fn delete_session(app: AppHandle, state: State<AppState>, id: String) -> Result<
     Ok(())
 }
 
+/// Sends ONE email draft from Zoho. Only the per-draft "Approve & send via Zoho" button calls this, after
+/// Mosharaf confirms; agents, plans and schedules have no way to reach it. zoho-send-one.ps1 checks the recipient,
+/// the suppression list, that it was not sent or put in Zoho Drafts before, and the daily cap.
+#[tauri::command]
+fn send_draft_now(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let t = team(&app, &state);
+    let text = fs::read_to_string(t.join("outbox").join("drafts").join(&date).join(&file)).map_err(|e| format!("Draft not found: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+    if !["email", "follow_up", "invoice_reminder"].contains(&jstr(&v, "kind").as_str()) {
+        return Err("Only email drafts can be sent from here.".into());
+    }
+    let to = jstr(&v, "to");
+    let label = format!("Send via Zoho to {to}: {}", jstr(&v, "subject"));
+    start(app, &state, "zoho-send-one", vec!["-Date".into(), date, "-File".into(), file], label, None)
+}
+
 /// A target from config\targets.json, without any secret (the file holds only env variable names).
 #[derive(Serialize, Clone)]
 struct TargetInfo {
@@ -1820,7 +1839,8 @@ pub fn run() {
             load_session,
             save_session,
             delete_session,
-            day_glance
+            day_glance,
+            send_draft_now
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
