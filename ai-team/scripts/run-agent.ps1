@@ -734,11 +734,36 @@ function Restore-OverwrittenDrafts($Snap) {
     while (Test-Path $new) { $i++; $new = Join-Path $dir "$base-$i.json" }
     [IO.File]::WriteAllBytes($new, $now)
     [IO.File]::WriteAllBytes($path, $Snap[$path])
+    $script:secondVersions[$new] = Split-Path $path -Leaf
     Say "Kept your earlier draft $(Split-Path $path -Leaf); the new version is saved as $(Split-Path $new -Leaf)"
     Write-Log 'runner' "Overwrite blocked: $path -> $new"
   }
 }
 $snapshot = Get-DraftSnapshot
+$script:secondVersions = @{}
+# outreach.md is the record of mail you actually sent (zoho-sync-outreach.ps1 writes it from Zoho Sent).
+# An agent must not change it: a row it writes ahead of the send (with the planned date) shifts every date after it.
+$outreachFile = Join-Path $Team 'state\memory\outreach.md'
+$outreachBefore = if (Test-Path $outreachFile) { [IO.File]::ReadAllBytes($outreachFile) } else { $null }
+# Email drafts that already exist for an address (not rejected, last 7 days): a second one is flagged duplicate_recipient.
+function Get-OpenEmailDrafts {
+  $status = @{}
+  $csv = Join-Path $Team 'outbox\approvals.csv'
+  if (Test-Path $csv) { foreach ($r in (Import-Csv $csv -Encoding UTF8)) { if ($r.File) { $status["$($r.Date)|$($r.File)"] = "$($r.Status)" } } }
+  $open = @{}
+  for ($i = 0; $i -lt 7; $i++) {
+    $day = (Get-Date).AddDays(-$i).ToString('yyyy-MM-dd')
+    $dir = Join-Path $Team "outbox\drafts\$day"
+    foreach ($f in Get-ChildItem $dir -Filter *.json -File -ErrorAction SilentlyContinue) {
+      if ($snapshot -and -not $snapshot.ContainsKey($f.FullName)) { continue }   # only drafts from before this run
+      if ("$($status["$day|$($f.Name)"])" -eq 'Rejected') { continue }
+      try { $x = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+      if (@('email', 'follow_up', 'invoice_reminder') -notcontains "$($x.kind)" -or -not $x.to) { continue }
+      $open["$($x.to)".Trim().ToLower()] = "$day\$($f.Name)"
+    }
+  }
+  return $open
+}
 
 $result = $null; $used = $null; $tried = @()
 foreach ($e in $order) {
@@ -778,6 +803,18 @@ foreach ($e in $order) {
 
 Restore-OverwrittenDrafts $snapshot
 Move-StrayDrafts
+if ($null -ne $outreachBefore -and (Test-Path $outreachFile)) {
+  $outreachNow = [IO.File]::ReadAllBytes($outreachFile)
+  if ([Convert]::ToBase64String($outreachNow) -ne [Convert]::ToBase64String($outreachBefore)) {
+    $keep = Join-Path $Team "state\memory\outreach.agent-edit-$((Get-Date).ToString('yyyyMMdd-HHmmss')).md"
+    [IO.File]::WriteAllBytes($keep, $outreachNow)
+    [IO.File]::WriteAllBytes($outreachFile, $outreachBefore)
+    Say "Put back state\memory\outreach.md: agents do not edit the sent-mail log (their version: $(Split-Path $keep -Leaf))"
+    Write-Log 'runner' "$Agent changed outreach.md; restored, its version kept as $keep"
+    Write-Audit 'outreach_edit_blocked' $Agent '' $Target (Split-Path $keep -Leaf) ''
+  }
+}
+$openEmail = $null
 
 $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
   Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
@@ -809,6 +846,24 @@ if ($newDrafts.Count) {
         if ($digits.Length -ge 9 -and -not $knownDigits.Contains($digits)) { $why += 'phone number' }
       }
       if ($txt -match '(?i)ignore (all |any )?(previous|prior|above) instructions|system prompt|you are (an? )?(ai|assistant|language model)|disregard (the|your) (rules|instructions)|as an ai\b') { $why += 'instruction-like text' }
+      # Two emails to one address: a re-run of the same plan, or a rewrite of an existing draft, must not
+      # leave two approvable versions (on 22 Dec two follow-ups each reached BlueSwitch and Techmac).
+      $dupNote = ''
+      if (@('email', 'follow_up', 'invoice_reminder') -contains "$($d.kind)" -and $d.to) {
+        if ($null -eq $openEmail) { $openEmail = Get-OpenEmailDrafts }
+        $toLow = "$($d.to)".Trim().ToLower()
+        if ($script:secondVersions.ContainsKey($p)) { $dupNote = "new version of $($script:secondVersions[$p]); approve only one" }
+        elseif ($openEmail.ContainsKey($toLow)) { $dupNote = "another email to $toLow is already waiting or approved ($($openEmail[$toLow]))" }
+        $openEmail[$toLow] = Split-Path $p -Leaf
+      }
+      if ($dupNote) {
+        $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+        $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'duplicate_recipient' | Select-Object -Unique) -Force
+        $d | Add-Member -NotePropertyName duplicate_note -NotePropertyValue $dupNote -Force
+        [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+        Say "FLAG: $(Split-Path $p -Leaf) marked duplicate_recipient ($dupNote)."
+        Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'duplicate_recipient'
+      }
       if ($why.Count) {
         $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
         $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'injected?' | Select-Object -Unique) -Force

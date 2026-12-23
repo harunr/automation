@@ -28,6 +28,11 @@ $cap = 6; if ($env:MAX_SENDS_PER_DAY -match '^\d+$') { $cap = [int]$env:MAX_SEND
 $sentLog = Join-Path $Team "state\sent-$Today.txt"
 $sentToday = 0; if (Test-Path $sentLog) { $sentToday = @(Get-Content $sentLog).Count }
 if ($sentToday -ge $cap) { throw "Daily cap reached: $sentToday of $cap emails sent today. Not sent." }
+# One email per address: refuse when another email to this address was sent or made a Zoho draft in the last 3 days.
+$cut = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
+$toLow = "$to".Trim().ToLower()
+$other = $rows | Where-Object { "$($_.To)".Trim().ToLower() -eq $toLow -and @('Sent', 'InZoho') -contains "$($_.Status)" -and "$($_.Date)" -ge $cut -and $_.File -ne $File } | Select-Object -First 1
+if ($other) { throw "Another email to $to is already $($other.Status) ($($other.Date) $($other.File)). Not sent; reject one of them first." }
 
 $body = @{ fromAddress = $env:ZOHO_FROM_ADDRESS; toAddress = $to; subject = "$($d.subject)"; content = "$($d.body)"; mailFormat = 'plaintext' } | ConvertTo-Json
 $h = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken)" }
