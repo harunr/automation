@@ -290,7 +290,7 @@
     let id;
     try {
       if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null });
-      else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan });
+      else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan, force: !!it.force });
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
       else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
@@ -327,8 +327,17 @@
   }
   async function runPlan() {
     const plan = $("plan").value;
-    if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
-    addItem({ kind: "plan", plan, files: [], links: [], label: `Plan: ${plan}` });
+    // A plan runs once a day: a second run re-drafts the same emails and posts (second copies to approve).
+    let ran = null;
+    try { ran = ((await invoke("plan_runs_today")) || {})[plan] || null; } catch (_) { ran = null; }
+    const queued = runQueue.some((q) => q.it.kind === "plan" && q.it.plan === plan) || (runItem && runItem.kind === "plan" && runItem.plan === plan);
+    if (queued) { alert(`The "${plan}" plan is already running or waiting in the queue.`); return; }
+    let force = false;
+    if (ran && ran.status !== "stopped") {
+      if (!confirm(`The "${plan}" plan already ran today (started ${ran.started}, ${ran.status}). Running it again makes a second set of drafts for the same people and posts. Run it again anyway?`)) return;
+      force = true;
+    } else if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
+    addItem({ kind: "plan", plan, force, files: [], links: [], label: `Plan: ${plan}${force ? " (again today)" : ""}` });
   }
   async function runScript(name, label) {
     addItem({ kind: "script", script: name, files: [], links: [], label: `${name} (${label})` });

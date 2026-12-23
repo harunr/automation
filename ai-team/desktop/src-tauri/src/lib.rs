@@ -627,11 +627,22 @@ fn run_agent(
 }
 
 #[tauri::command]
-fn run_plan(app: AppHandle, state: State<AppState>, plan: String) -> Result<u64, String> {
+fn run_plan(app: AppHandle, state: State<AppState>, plan: String, force: Option<bool>) -> Result<u64, String> {
     if !PLANS.contains(&plan.as_str()) {
         return Err(format!("Unknown plan: {plan}"));
     }
-    start(app, &state, "run-plan", vec!["-Plan".into(), plan.clone()], format!("Plan: {plan}"), None)
+    let mut args = vec!["-Plan".to_string(), plan.clone()];
+    if force.unwrap_or(false) {
+        args.push("-Force".into());
+    }
+    start(app, &state, "run-plan", args, format!("Plan: {plan}"), None)
+}
+
+/// Plans that already ran today (state\plan-runs.json, written by run-plan.ps1): plan -> status, started, ended.
+#[tauri::command]
+fn plan_runs_today(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&team(&app, &state).join("state").join("plan-runs.json"));
+    v.get(today()).cloned().filter(|x| x.is_object()).unwrap_or_else(|| serde_json::json!({}))
 }
 
 #[tauri::command]
@@ -3074,7 +3085,8 @@ pub fn run() {
             done_list,
             mark_done,
             save_progress,
-            list_progress
+            list_progress,
+            plan_runs_today
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
