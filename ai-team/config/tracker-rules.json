@@ -1,5 +1,5 @@
 {
-  "_note": "Which tab and column of your Google Sheets tracker each event updates. You approve each tab once in the app (Settings > Tracker); after that push-tracker.ps1 updates it by itself. {e.x} is filled on this PC from the event; {Column} or {Column|fallback} is filled by the sheet from the lookup row. Modes: update (only an existing row), append_if_missing (adds a row when none matches), add (adds numbers). Rows are never deleted; every written cell is logged in the AI Change Log tab and can be undone. Only events from the day you approved a tab onwards are sent.",
+  "_note": "Which tab and column of your Google Sheets tracker each event updates. You approve each tab once in the app (Settings > Tracker); after that push-tracker.ps1 updates it by itself. {e.x} is filled on this PC from the event; {Column} or {Column|fallback} is filled by the sheet from the lookup row. Modes: update (only an existing row), append_if_missing (adds a row when none matches), append_only (adds a row when none matches, never changes one that is there), add (adds numbers). Rows are never deleted; every written cell is logged in the AI Change Log tab and can be undone. Only events from the day you approved a tab onwards are sent.",
   "events": {
     "email_sent": "A mail you sent from Zoho (Sent folder, via outreach.md)",
     "reply_received": "A mail in your Zoho inbox from someone you emailed",
@@ -13,7 +13,8 @@
     "work_posted": "A post you published yourself (Work tab > I did it, or I posted on a post draft)",
     "work_connected": "A LinkedIn connection request you sent yourself",
     "work_hunt": "A marketplace bid, DM or other client-hunt step you did yourself",
-    "work_seo": "An SEO or client work task you did (Type SEO or Client work)"
+    "work_seo": "An SEO or client work task you did (Type SEO or Client work)",
+    "lead_added": "A new lead from a list you imported (Work tab > Import leads)"
   },
   "rules": [
     {
@@ -126,6 +127,14 @@
       "what": "One row per SEO or client task you did",
       "match": { "Date": "{e.date}", "Site or client": "{e.site}", "Task": "{e.task}" },
       "set": { "Type": "{e.type}", "Link or PR": "{e.link}", "Status": "{e.status}", "Hours": "{e.hours}", "Notes": "{e.notes}" }
+    },
+    {
+      "id": "lead-added", "event": "lead_added", "tab": "Leads_Final", "mode": "append_only",
+      "what": "Adds each new imported lead (a lead already there by Email is left as it is)",
+      "match": { "Email": "{e.email}" },
+      "set": { "ID": "{e.id}", "Status": "{e.status}", "Company": "{e.company}", "Country": "{e.country}", "Website": "{e.website}",
+        "Contact": "{e.contact}", "Email type / check": "{e.email_type}", "Source": "{e.source}", "Next action": "Mail 1",
+        "Phone(s) (Run2 15 Dec)": "{e.phone}", "WhatsApp (Run2 15 Dec)": "{e.whatsapp}", "Date added": "{e.date}" }
     }
   ]
 }

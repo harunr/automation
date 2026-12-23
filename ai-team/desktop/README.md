@@ -232,3 +232,16 @@ Sent a LinkedIn request, Bid or DM (client hunt), SEO task done, Client work don
   Settings > Tracker.
 - Approve SEO_Client_Work and Client_Hunt once in Settings > Tracker. They need the new `tracker-append.gs`
   (Extensions > Apps Script: paste, Save, Deploy > Manage deployments > Edit > New version).
+
+## Import leads (Work tab)
+
+**Choose CSV and import** takes a Lead Studio CSV export (or any CSV with Company, Email, Website, Country columns;
+Phone and WhatsApp columns are kept) and runs `scripts\leads-import.ps1` on it. It only adds new leads:
+
+- Skipped: the same email or company domain twice in the file, leads imported before (`state\leads\leads.csv`),
+  addresses or domains in `state\suppression.csv`, people already in `outreach.md`, and leads already in Leads_Final
+  by email or website domain (read through the tracker web app).
+- Added on Hold: Canada (no cold email there) and personal addresses (gmail and similar).
+- New rows get an ID like `L261223-01`, Status "New (app import)", Next action "Mail 1" and Date added, and go to
+  Leads_Final at the next tracker update (rule `lead-added`, mode `append_only`: a lead already there is never changed).
+- A report of every row is saved in `state\leads\import-<time>.csv`; the Work tab shows the last import's counts.
