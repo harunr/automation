@@ -249,6 +249,24 @@ The Projects tab shows each target (config\targets.json) as a project: its goal,
 - **Start** on a gap runs its lead on that gap. It drafts only, and every change comes to Review first.
 - **Pause project** stops its scheduled runs (`"paused": true` in targets.json).
 
+## 5b4. SEO growth playbook (a project, step by step)
+For a project with the **SEO growth** playbook (Projects tab, project page):
+1. **Audit:** press Run the audit. The SEO lead gives its three sub-agents (worker-seo-technical: on-page and
+   technical; worker-seo-authority: backlinks, brand listings, AI-search presence; worker-seo-citations: directories
+   and profiles with the submit page and listing text) the site and writes three reports: `<date>-<project>-scope.md`,
+   `-gaps.md` and `-plan.md` (30/60/90 days). Read them from the step card. Read only; nothing on the site changes.
+2. **Plan:** press Import gaps from the audit, check them, then **Approve the plan** (Approval 1). The project moves to
+   Daily work.
+3. **Daily work:** each day the next 2 waiting gaps (P1 first, `project_gaps_per_day` in `config\todo-rules.json`) go on
+   the to-do in their lead's session. The lead drafts the fix (post rewrites, citation drafts, a spec for the
+   developer); the gap shows Running, then Ready for review. You mark it Done once the fix is in.
+4. **Measure** (weekly) and **Report** (monthly): buttons on those steps; the lead reads only your exports.
+**Needs setup (once per project):** save exports in `ai-team\inbox\seo\<project>\` (Open the folder on the project
+page). Search Console > Performance > Export > CSV, unzipped (its `Dates.csv` draws the Clicks from search chart);
+GA4 and Bing Webmaster exports; Ahrefs or Semrush is optional. Without an export the report says "needs setup"
+instead of a number. Citations: you create directory accounts, do CAPTCHAs and submit; a citation draft has the submit
+page and the listing text, and **I submitted it** logs it as SEO work.
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

@@ -3,6 +3,7 @@
 #  2. Today's plan (state\today-plan.json from sync-90d.ps1): one item per plan item, in its lead's session,
 #     with P1 (overdue or due today), P2 (due within p2_days, or a job waiting on you) or P3.
 #  3. Open P1 work the night run carried over from yesterday (already in today's file).
+#  4. The next waiting gaps of each project whose plan you approved (Projects tab), project_gaps_per_day a day.
 # Run it again at any time: items already there keep their status, session and priority; only new ones are added.
 param([switch]$Quiet)
 . "$PSScriptRoot\lib.ps1"
@@ -73,6 +74,37 @@ try {
         $sesName = "$($rules.sessions.$ses.name)"; if (-not $sesName) { $sesName = $ses }
         $task = "From today's to-do ($pri, $sesName): $($pi.title)$(if ($det) { ". $det" }). Do the part you can: research, plan and draft what is needed so Mosharaf only has to check and approve. Draft only; never send, post or apply. If something only Mosharaf can do blocks it, say so in a NOTE: line. End with the DONE line."
         Add-Todo "plan-$h" "$($pi.title)" $det $owner $ses $pri 'plan' '' $k $task '' $dk
+      }
+    }
+  }
+  # 4. approved project plans (config\projects.json from the app's Projects tab): a project whose plan you approved
+  #    and that is in Daily work gives its next waiting gaps, P1 first, project_gaps_per_day a day (default 2).
+  #    A paused target gives none. The gap moves to Running and then Review as its lead works it.
+  $projects = Get-Projects
+  if ($projects -and -not (Test-DayOff)) {
+    $perDay = 2; if ($rules.project_gaps_per_day -ne $null) { $perDay = [int]$rules.project_gaps_per_day }
+    $prank = @{ P1 = 1; P2 = 2; P3 = 3 }
+    foreach ($pp in $projects.PSObject.Properties) {
+      $pid0 = "$($pp.Name)"; $pm = $pp.Value
+      if ($pid0 -notmatch '^[a-z0-9][a-z0-9-]{0,40}$' -or -not $pm -or -not "$($pm.plan_approved)" -or [int]$pm.stage -lt 3) { continue }
+      $tg = Get-Target $pid0
+      if ($tg -and $tg.paused) { continue }
+      $open = @($items | Where-Object { "$($_.key)" -like "gap|$pid0|*" -and @('pending', 'running') -contains "$($_.status)" }).Count
+      $room = $perDay - $open
+      if ($room -le 0) { continue }
+      $book = if ("$($pm.playbook)") { "$($pm.playbook)" } else { 'SEO growth' }
+      $goal = ("$($pm.goal)" -replace '\.$', ''); if (-not $goal) { $goal = 'not set' }
+      $gaps = @($pm.gaps | Where-Object { $_ -and "$($_.status)" -eq 'pending' -and "$($_.id)" -match '^[a-z0-9-]{1,60}$' -and "$($_.lead)" -match '^lead-[a-z-]+$' } |
+        Sort-Object @{ e = { $prank["$($_.priority)"] } }, title)
+      foreach ($g in @($gaps | Select-Object -First $room)) {
+        $gid = "$($g.id)" -replace '^gap-', ''
+        $tid = "pg-$pid0-$gid"; if ($tid.Length -gt 80) { $tid = $tid.Substring(0, 80).TrimEnd('-') }
+        $ses = "$($rules.lead_session."$($g.lead)")"; if (@('morning', 'midday', 'evening') -notcontains $ses) { $ses = 'midday' }
+        $pri = "$($g.priority)"; if (@('P1', 'P2', 'P3') -notcontains $pri) { $pri = 'P2' }
+        $site = if ("$($pm.url)") { " ($($pm.url))" } else { '' }
+        $task = "$book playbook, project $pid0$site, daily work. Fix this gap from the approved plan: $($g.title) ($pri, about $($g.days) day(s)). Goal: $goal. Do your part as drafts (content, citations, a spec as HANDOFF to lead-developer for code); every change comes to Mosharaf's Review first, nothing is published, sent or submitted. If an account, key or sign-in only Mosharaf has blocks it, say so in a NOTE: line. End with the DONE line."
+        $tgt = if ($tg) { $pid0 } else { '' }
+        Add-Todo $tid "$($g.title)" "$pid0, $book plan, about $($g.days) day(s)" "$($g.lead)" $ses $pri 'gap' '' "gap|$pid0|$($g.id)" $task $tgt
       }
     }
   }

@@ -2872,6 +2872,7 @@ fn set_project(
     kind: Option<String>,
     stage: Option<u32>,
     url: Option<String>,
+    plan_approved: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     if !target_id_ok(&id) {
         return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
@@ -2899,6 +2900,18 @@ fn set_project(
     if let Some(x) = playbook { what.push(format!("playbook {x}")); o.insert("playbook".into(), serde_json::json!(x)); }
     if let Some(x) = kind { what.push(format!("{x}")); o.insert("kind".into(), serde_json::json!(x)); }
     if let Some(x) = url { if !x.is_empty() { o.insert("url".into(), serde_json::json!(x)); } }
+    // Approval 1: you approve the plan. The project then goes to Daily work and its gaps reach the to-do.
+    let mut stage = stage;
+    if let Some(a) = plan_approved {
+        if a {
+            o.insert("plan_approved".into(), serde_json::json!(today()));
+            what.push("plan approved".into());
+            if o.get("stage").and_then(|x| x.as_u64()).unwrap_or(0) < 3 && stage.is_none() { stage = Some(3); }
+        } else {
+            o.remove("plan_approved");
+            what.push("plan approval taken back".into());
+        }
+    }
     if let Some(x) = stage {
         what.push(format!("stage {x}"));
         o.insert("stage".into(), serde_json::json!(x));
@@ -2985,6 +2998,117 @@ fn parse_gaps(text: &str) -> Vec<Gap> {
         out.push(Gap { id: "gap-x".into(), title, priority: pri, days, lead, status: "pending".into() });
     }
     out
+}
+
+// ---------- Playbook data for a project: exports you save, reports the lead wrote, Search Console weeks ----------
+
+/// Where you save a project's exports, by playbook (ai-team\\inbox\\<area>\\<project>\\).
+fn playbook_area(playbook: &str) -> &'static str {
+    match playbook {
+        "Store launch" | "Amazon selling" => "ecommerce",
+        "Client hunt" => "growth",
+        "Web build" => "dev",
+        "Research" => "research",
+        _ => "seo",
+    }
+}
+
+/// Data a playbook can read, with the words that mark its export files. needs = what you set up once.
+const SEO_SOURCES: &[(&str, &str, &[&str], &str)] = &[
+    ("gsc", "Search Console", &["dates", "queries", "pages", "search-console", "gsc", "coverage", "links"], "Search Console > Performance > Export > CSV, unzip into the folder (one Google sign-in per project)."),
+    ("ga4", "Google Analytics 4", &["ga4", "analytics"], "GA4 > Reports > Share > Download CSV into the folder."),
+    ("bing", "Bing Webmaster", &["bing"], "Bing Webmaster Tools > Search Performance > Export into the folder."),
+    ("backlinks", "Ahrefs or Semrush (optional, paid)", &["ahrefs", "semrush", "backlink"], "Optional: connect the Ahrefs tools or save a backlink export. Search Console Links covers the basics."),
+];
+
+fn file_day(p: &Path) -> String {
+    fs::metadata(p).and_then(|m| m.modified()).map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// Search Console "Dates.csv" (Date, Clicks, Impressions, CTR, Position) summed by week (Monday start), newest last.
+fn gsc_weeks(text: &str) -> Vec<serde_json::Value> {
+    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let Ok(h) = rdr.headers().cloned() else { return vec![] };
+    let col = |name: &str| h.iter().position(|x| x.trim().eq_ignore_ascii_case(name));
+    let (Some(cd), Some(cc), Some(ci)) = (col("Date"), col("Clicks"), col("Impressions")) else { return vec![] };
+    let cp = col("Position");
+    let mut weeks: std::collections::BTreeMap<String, (u64, u64, f64, u32)> = std::collections::BTreeMap::new();
+    for r in rdr.records().flatten() {
+        let Some(d) = r.get(cd).and_then(|d| chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok()) else { continue };
+        let num = |i: usize| r.get(i).map(|x| x.trim().replace(',', "")).and_then(|x| x.parse::<f64>().ok());
+        let (Some(c), Some(im)) = (num(cc), num(ci)) else { continue };
+        use chrono::Datelike;
+        let start = d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
+        let e = weeks.entry(start.format("%Y-%m-%d").to_string()).or_insert((0, 0, 0.0, 0));
+        e.0 += c as u64;
+        e.1 += im as u64;
+        if let Some(pos) = cp.and_then(num) { e.2 += pos * im; }
+        e.3 += 1;
+    }
+    let all: Vec<_> = weeks.into_iter().collect();
+    let skip = all.len().saturating_sub(16);
+    all.into_iter().skip(skip).map(|(w, (c, im, pw, days))| serde_json::json!({
+        "week": w, "clicks": c, "impressions": im, "days": days,
+        "position": if im > 0 && cp.is_some() { serde_json::json!(((pw / im as f64) * 10.0).round() / 10.0) } else { serde_json::Value::Null },
+    })).collect()
+}
+
+/// For one project: the folder for its exports, which data sources are there or still need setup, the newest
+/// playbook reports (scope, gaps, plan, measure, report) and Search Console clicks by week. Read only.
+#[tauri::command]
+fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result<serde_json::Value, String> {
+    if !target_id_ok(&id) {
+        return Err("Bad project.".into());
+    }
+    let t = team(&app, &state);
+    let meta = read_json_bom(&projects_path(&t));
+    let book = meta.get(&id).map(|m| jstr(m, "playbook")).unwrap_or_default();
+    let area = playbook_area(&book);
+    let dir = t.join("inbox").join(area).join(&id);
+    let mut files: Vec<(String, PathBuf)> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect()).unwrap_or_default();
+    files.sort_by(|a, b| file_day(&b.1).cmp(&file_day(&a.1)).then(a.0.cmp(&b.0)));
+    let sources: Vec<serde_json::Value> = if area == "seo" {
+        SEO_SOURCES.iter().map(|(key, label, words, needs)| {
+            let hit = files.iter().find(|(n, _)| { let l = n.to_lowercase(); words.iter().any(|w| l.contains(w)) });
+            serde_json::json!({ "key": key, "label": label, "found": hit.is_some(), "file": hit.map(|h| h.0.clone()), "date": hit.map(|h| file_day(&h.1)), "needs": needs })
+        }).collect()
+    } else { vec![] };
+    let weeks = files.iter().find(|(n, _)| n.to_lowercase().starts_with("dates") && n.to_lowercase().ends_with(".csv"))
+        .and_then(|(_, p)| fs::read(p).ok()).map(|b| gsc_weeks(&String::from_utf8_lossy(&b))).unwrap_or_default();
+    let rdir = t.join("outbox").join("reports");
+    let mut names: Vec<String> = fs::read_dir(&rdir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+    names.sort();
+    let mut reports = serde_json::Map::new();
+    for kind in ["scope", "gaps", "plan", "measure", "report"] {
+        let suffix = format!("-{id}-{kind}.md");
+        if let Some(n) = names.iter().rev().find(|n| n.ends_with(&suffix) && n.len() > suffix.len()) {
+            reports.insert(kind.into(), serde_json::json!(n));
+        }
+    }
+    Ok(serde_json::json!({
+        "area": area,
+        "folder": format!("ai-team\\inbox\\{area}\\{id}"),
+        "files": files.iter().take(20).map(|(n, p)| serde_json::json!({ "name": n, "date": file_day(p) })).collect::<Vec<_>>(),
+        "sources": sources,
+        "reports": reports,
+        "gsc_weeks": weeks,
+    }))
+}
+
+/// Makes the project's export folder (ai-team\\inbox\\<area>\\<project>) and opens it in Explorer.
+#[tauri::command]
+fn open_project_folder(app: AppHandle, state: State<AppState>, id: String) -> Result<String, String> {
+    if !target_id_ok(&id) {
+        return Err("Bad project.".into());
+    }
+    let t = team(&app, &state);
+    let book = read_json_bom(&projects_path(&t)).get(&id).map(|m| jstr(m, "playbook")).unwrap_or_default();
+    let dir = t.join("inbox").join(playbook_area(&book)).join(&id);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    { let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn(); }
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// Pauses or resumes one target (config\\targets.json "paused"). A paused project gets no scheduled runs.
@@ -3917,6 +4041,8 @@ pub fn run() {
             set_project,
             set_gaps,
             import_gaps,
+            project_sources,
+            open_project_folder,
             set_target_paused,
             get_schedule,
             set_schedule,
@@ -4184,6 +4310,22 @@ mod tests {
         assert!(!link_ok("file:///C:/x"));
         assert!(!link_ok("https://a.com/x\" -Engine gemini"));
         assert!(attachment_text(&[], &["https://a.com".into()]).contains("https://a.com"));
+    }
+
+    #[test]
+    fn playbook_data() {
+        assert_eq!(playbook_area("SEO growth"), "seo");
+        assert_eq!(playbook_area(""), "seo");
+        assert_eq!(playbook_area("Amazon selling"), "ecommerce");
+        let csv = "\u{feff}Date,Clicks,Impressions,CTR,Position\n2026-12-14,3,100,3%,10\n2026-12-15,1,\"1,000\",0.1%,20\n2026-12-21,2,50,4%,5\nbad,1,1,1%,1\n";
+        let w = gsc_weeks(csv);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0]["week"], "2026-12-14");
+        assert_eq!(w[0]["clicks"], 4);
+        assert_eq!(w[0]["impressions"], 1100);
+        assert_eq!(w[0]["position"], 19.1);
+        assert_eq!(w[1]["week"], "2026-12-21");
+        assert!(gsc_weeks("Query,Clicks\na,1\n").is_empty());
     }
 
     #[test]

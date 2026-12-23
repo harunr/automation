@@ -5,7 +5,10 @@
     "lead-seo",
     "worker-marketing-writer",
     "worker-seo-page-check",
-    "worker-seo-brief"
+    "worker-seo-brief",
+    "worker-seo-technical",
+    "worker-seo-authority",
+    "worker-seo-citations"
   ],
   "private": [
     "lead-engineer",

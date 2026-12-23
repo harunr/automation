@@ -498,3 +498,9 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 .ok-t { color:var(--ok-t); } .bad-t { color:var(--bad-t); }
 .rb-row { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; }
 .rb-row .grow { flex:1 1 220px; }
+/* Project playbook: step card, export sources, clicks from search */
+.pj-stack { gap:24px; }
+.pj-step { gap:12px; } .pj-step h2, .pj-step p { margin:0; }
+.pj-step-acts { gap:8px; flex-wrap:wrap; }
+.pj-folder { gap:8px; margin-top:8px; align-items:center; }
+.pj-clicks-sum { gap:8px 20px; flex-wrap:wrap; margin-top:4px; }

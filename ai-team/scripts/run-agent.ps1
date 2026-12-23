@@ -42,6 +42,7 @@ Write-Audit 'run_start' $Agent '' $Target '' (Get-Short1 $Task 120)
 $TodoId = if ($Todo -match '^[a-z0-9-]{3,80}$') { $Todo } elseif ("$env:WT_TODO_ID" -match '^[a-z0-9-]{3,80}$') { "$env:WT_TODO_ID" } else { '' }
 $env:WT_TODO_ID = ''
 if ($TodoId) { Set-TodoItem $TodoId @{ status = 'running'; at = (Get-Date).ToString('HH:mm'); job = $JobId; note = '' } }
+if ($TodoId) { Set-GapFromTodo $TodoId 'running' }
 
 # Privacy is judged on the task as given, before the runner adds target rules, notes and the board.
 $TaskAsGiven = $Task
@@ -90,6 +91,7 @@ if ($Target) {
     Save-JobState $JobId @{ status = 'failed'; why = "target $Target busy" }
     Write-Audit 'run_failed' $Agent '' $Target '' 'target busy for 30 minutes'
     if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = 'The site was busy for 30 minutes. Try again later.' } }
+    if ($TodoId) { Set-GapFromTodo $TodoId 'blocked' }
     exit 1
   }
 }
@@ -476,7 +478,7 @@ function Get-PrivateContext {
 }
 
 function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
-  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','proposal')
+  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','proposal','citation')
   $saved = 0
   foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
     try { $d = $m.Groups[1].Value | ConvertFrom-Json } catch { Write-Log 'runner' 'gemini: skipped a block that is not valid JSON'; continue }
@@ -850,8 +852,9 @@ if ($newDrafts.Count) {
       $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
       $txt = "$($d.subject)`n$($d.body)`n$($d.why)"
       $why = @()
-      # Blog posts cite outside sources, so only emails, messages and proposals are checked for new links.
-      $linkText = if (@('blog_post', 'blog_revision') -contains "$($d.kind)") { '' } else { $txt }
+      # Blog posts cite outside sources and citations name directories, so only emails, messages and proposals are
+      # checked for new links. A citation's phone and address are still checked against company-facts.md.
+      $linkText = if (@('blog_post', 'blog_revision', 'citation') -contains "$($d.kind)") { '' } else { $txt }
       foreach ($m in [regex]::Matches($linkText, '(?i)\b(?:https?://|www\.)([a-z0-9.-]+\.[a-z]{2,})')) {
         $hostName = $m.Groups[1].Value.ToLower() -replace '^www\.', ''
         if (-not $knownLow.Contains($hostName)) { $why += "link to $hostName" }
@@ -941,6 +944,7 @@ if (-not $result) {
   if ($BoardId) { Set-BoardLine $Target $BoardId 'failed' 'failed on every engine' }
   Write-Audit 'run_failed' $Agent '' $Target '' (Get-Short1 ($tried -join '; ') 180)
   if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = (Get-Short1 "Failed on every engine. See Logs." 160) } }
+  if ($TodoId) { Set-GapFromTodo $TodoId 'blocked' }
   Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed'
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
@@ -1059,4 +1063,6 @@ if ($TodoId) {
   $nd = @($chainDrafts | Select-Object -Unique).Count
   $nt = if ($doneLine) { $doneLine } else { '' }
   Set-TodoItem $TodoId @{ status = $(if ($nd -gt 0) { 'review' } else { 'done' }); drafts = $nd; note = (Get-Short1 $nt 200); ended = (Get-Date).ToString('HH:mm') }
+  # A project gap goes to Review either way: you mark it Done on the project page once the fix is in.
+  Set-GapFromTodo $TodoId 'review'
 }

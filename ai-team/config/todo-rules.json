@@ -131,5 +131,7 @@
   "max_per_session": 3,
   "carry_priorities": [
     "P1"
-  ]
+  ],
+  "_project_note": "Projects whose plan you approved on the Projects tab (stage Daily work) put their next waiting gaps on the to-do, P1 first, at most project_gaps_per_day each a day. Their lead works them in its session.",
+  "project_gaps_per_day": 2
 }

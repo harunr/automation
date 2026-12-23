@@ -1689,6 +1689,56 @@
           el("button", { class: (p.pending.length || p.prop ? "primary" : "") + " s", type: "button", text: "Open", onclick: () => { pjOpen = p.id; pjStageView = null; renderProjectPage(); } })));
     }) : [el("div", { class: "empty", text: "No projects yet. Press Add project, or add a target in Settings > Targets." })]));
   }
+  // Exports you saved for the project, which still need setup, the lead's newest reports, and Search Console clicks.
+  function fillProjectData(p, d) {
+    if (pjOpen !== p.id || !d) return;
+    for (const b of document.querySelectorAll("#pj-page [data-doc]")) {
+      const name = d.reports && d.reports[b.dataset.doc];
+      b.hidden = !name;
+      if (name) b.onclick = async () => showInViewer(name, await call("read_report", { name }));
+    }
+    const src = $("pj-src");
+    if (src) src.replaceChildren(...(d.sources || []).map((s) => el("div", { class: "li", title: s.found ? s.file : s.needs },
+      el("span", { class: "grow", text: s.label }), el("span", { class: "st-chip " + (s.found ? "s-done" : "s-needs"), text: s.found ? "Export " + s.date : "Needs setup" }))),
+      el("div", { class: "row pj-folder" }, el("span", { class: "xs mut grow", text: "Save exports in " + d.folder }),
+        el("button", { class: "txt s", type: "button", text: "Open the folder", onclick: async () => { const path = await call("open_project_folder", { id: p.id }); if (window.wtToast) window.wtToast("ok", "Folder ready", path); } })));
+    const box = $("pj-clicks"), sub = $("pj-clicks-sub");
+    if (!box) return;
+    const w = (d.gsc_weeks || []).slice(-8);
+    if (!w.length) {
+      sub.textContent = "Needs setup";
+      box.replaceChildren(el("div", { class: "empty", text: `No Search Console export yet. In Search Console > Performance press Export > CSV, unzip it into ${d.folder}, then open this page again.` }));
+      return;
+    }
+    const gsc = (d.sources || []).find((s) => s.key === "gsc");
+    sub.textContent = `Last ${w.length} week(s), from your Search Console export${gsc && gsc.date ? " of " + gsc.date : ""}`;
+    box.replaceChildren(clicksChart(w));
+  }
+  function clicksChart(w) {
+    const NS = "http://www.w3.org/2000/svg";
+    const mk = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); if (text != null) n.textContent = text; return n; };
+    const max = Math.max(1, ...w.map((x) => x.clicks));
+    const top = Math.ceil(max / 3) * 3 || 3;
+    const X = (i) => (w.length === 1 ? 395 : 70 + (i * 651) / (w.length - 1)), Y = (v) => 170 - (v / top) * 150;
+    const day = (iso) => { const [y, m, dd] = iso.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+    const first = w[0], last = w[w.length - 1];
+    const svg = mk("svg", { viewBox: "0 0 760 200", width: "100%", role: "img", "aria-label": `Weekly clicks from search went from ${first.clicks} to ${last.clicks} over ${w.length} week(s).` });
+    const grid = mk("g", { stroke: "var(--line)" }); grid.appendChild(mk("path", { d: "M40 170H750M40 120H750M40 70H750M40 20H750" })); svg.appendChild(grid);
+    const ax = mk("g", { fill: "var(--ink3)", "font-size": 12 });
+    [0, 1, 2, 3].forEach((k) => ax.appendChild(mk("text", { x: 30, y: 174 - k * 50, "text-anchor": "end" }, String(Math.round((top * k) / 3)))));
+    svg.appendChild(ax);
+    svg.appendChild(mk("path", { d: "M" + w.map((x, i) => `${X(i).toFixed(1)} ${Y(x.clicks).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--l-seo)", "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    w.forEach((x, i) => { const c = mk("circle", { cx: X(i).toFixed(1), cy: Y(x.clicks).toFixed(1), r: i === w.length - 1 ? 5 : 3, fill: "var(--l-seo)" }); c.appendChild(mk("title", {}, `Week of ${day(x.week)}: ${x.clicks} clicks, ${x.impressions} impressions${x.position != null ? ", average position " + x.position : ""}${x.days < 7 ? " (" + x.days + " day(s) in the export)" : ""}`)); svg.appendChild(c); });
+    svg.appendChild(mk("text", { x: X(w.length - 1).toFixed(1), y: Math.max(14, Y(last.clicks) - 13).toFixed(1), "text-anchor": "middle", fill: "var(--ink)", "font-size": 14, "font-weight": 650 }, String(last.clicks)));
+    const lab = mk("g", { fill: "var(--ink3)", "font-size": 12, "text-anchor": "middle" });
+    w.forEach((x, i) => { if (w.length <= 5 || i % 2 === (w.length - 1) % 2) lab.appendChild(mk("text", { x: X(i).toFixed(1), y: 192 }, day(x.week))); });
+    svg.appendChild(lab);
+    const sum = el("div", { class: "row sm mut pj-clicks-sum" },
+      el("span", {}, "Latest week: ", el("span", { class: "b ink num", text: String(last.clicks) }), " clicks"),
+      el("span", {}, el("span", { class: "b ink num", text: last.impressions.toLocaleString() }), " impressions"),
+      last.position != null ? el("span", {}, "Average position ", el("span", { class: "b ink num", text: String(last.position) })) : null);
+    return el("div", { class: "col" }, svg, sum);
+  }
   function renderProjectPage() {
     const p = pjList().find((x) => x.id === pjOpen);
     if (!p) { pjOpen = null; return loadProjects(); }
@@ -1699,7 +1749,18 @@
     const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
     const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
-    const auditTask = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
+    const seo = (p.m.playbook || "") === "SEO growth";
+    const site = p.t?.site_url || p.m.url || "";
+    const goalTxt = (p.m.goal || "not set").replace(/\.$/, "");
+    const bookTask = (step, what) => `SEO playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Read only; change nothing on the site. End with the DONE line.`;
+    const seoAudit = bookTask("Audit", `Follow your SEO growth playbook step 1: give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, its market and up to 3 competitors, check what they return, then write ai-team\\outbox\\reports\\${info.today}-${p.id}-scope.md, ${info.today}-${p.id}-gaps.md (one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>) and ${info.today}-${p.id}-plan.md (30/60/90 days). Exports are in ai-team\\inbox\\seo\\${p.id}\\; where one is missing write needs setup, never a guessed number.`);
+    const measureTask = seo ? bookTask("Measure (weekly)", `Follow your SEO growth playbook step 3: from the newest exports in ai-team\\inbox\\seo\\${p.id}\\ write ai-team\\outbox\\reports\\${info.today}-${p.id}-measure.md against the start in the scope report. Numbers only from the files.`)
+      : `Measure project ${p.id} for the ${p.m.playbook || "set"} playbook against its start. Goal: ${goalTxt}. Write ai-team\\outbox\\reports\\${info.today}-${p.id}-measure.md with numbers only from data you have (name the file each came from); where data is missing write needs setup. Read only. End with the DONE line.`;
+    const reportTask = seo ? bookTask("Report (monthly)", `Follow your SEO growth playbook step 4: write ai-team\\outbox\\reports\\${info.today}-${p.id}-report.md, one page Mosharaf can send: what we did, what changed (numbers with their source), what is next. No other client's name.`)
+      : `Write the monthly report for project ${p.id}: ai-team\\outbox\\reports\\${info.today}-${p.id}-report.md, one page: what was done, what changed (numbers with their source only), what is next. No other client's name. Read only. End with the DONE line.`;
+    const auditTaskGeneric = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
+    const auditTask = seo ? seoAudit : auditTaskGeneric;
+    const runLead = (task, label) => addItem({ kind: "agent", agent: leadFor, task, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label });
     // gap list
     const saveGaps = async (gaps) => { await call("set_gaps", { id: p.id, gaps }); await loadProjects(); };
     const gapRows = p.gaps.map((g, k) => {
@@ -1731,7 +1792,7 @@
       el("div", { class: "head" }, el("h2", { text: "Gap list" }), el("span", { class: "sm mut", text: p.gaps.length ? `${p.gaps.filter((g) => g.status === "done").length} of ${p.gaps.length} fixed` : "Run the audit to make one" })),
       el("div", { class: "row gap-tools" },
         el("button", { class: "s", type: "button", text: "Run the audit", title: `Runs ${shortOf(leadFor)} on this project, read only. It writes the gap list as a report.`, onclick: () => {
-          addItem({ kind: "agent", agent: leadFor, task: auditTask, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label: `${shortOf(leadFor)}: audit ${p.id}` });
+          runLead(auditTask, `${shortOf(leadFor)}: audit ${p.id}`);
           if (p.stage < 1) save({ stage: 1 }).catch(() => {}); } }),
         el("button", { class: "s", type: "button", text: "Import gaps from the audit", onclick: async () => {
           const r = await call("import_gaps", { id: p.id }); if (window.wtToast) window.wtToast("ok", `${r.added} gap(s) added`, `From ${r.report}. ${r.total} in the list.`); await loadProjects(); } }),
@@ -1740,7 +1801,28 @@
       p.gaps.length ? el("div", { class: "act-wrap pj-gaps" }, el("table", { class: "t act" },
         el("thead", {}, el("tr", {}, ...["Gap", "Priority", "Days", "Lead", "Status", ""].map((h) => el("th", { scope: "col", text: h })))),
         el("tbody", {}, ...gapRows))) : el("div", { class: "empty", text: "No gaps yet." }));
-    const stageCard = view === 3 || p.gaps.length ? gapsCard : el("section", { class: "card" }, el("h2", { text: STAGES[view][0] }), el("p", { class: "mut", text: STAGES[view][1] }));
+    // The step you are looking at: its report, and the one action that moves it on (Approval 1 is the plan).
+    const docBtn = (kind, label) => el("button", { class: "s", type: "button", text: label, "data-doc": kind, hidden: true });
+    const approved = p.m.plan_approved || "";
+    const stepActs = {
+      1: [el("button", { class: (p.gaps.length ? "" : "primary ") + "s", type: "button", text: "Run the audit", title: `Runs ${shortOf(leadFor)} on this project, read only.`, onclick: () => { runLead(auditTask, `${shortOf(leadFor)}: audit ${p.id}`); if (p.stage < 1) save({ stage: 1 }).catch(() => {}); } }),
+        docBtn("scope", "Read the scope report"), docBtn("gaps", "Read the gap report")],
+      2: [approved
+          ? el("span", { class: "st-chip s-approved", text: "Plan approved " + approved })
+          : el("button", { class: "primary s", type: "button", text: "Approve the plan", disabled: !p.gaps.length, title: p.gaps.length ? "Approval 1. The project moves to Daily work and its gaps reach the to-do, P1 first, two a day." : "Import the gaps from the audit first.",
+            onclick: () => save({ plan_approved: true }).then(() => { if (window.wtToast) window.wtToast("ok", "Plan approved", "Its gaps reach the to-do from the next run, P1 first."); pjStageView = null; renderProjectPage(); }).catch(() => {}) }),
+        docBtn("plan", "Read the plan"), docBtn("gaps", "Read the gap report"),
+        approved ? el("button", { class: "txt s", type: "button", text: "Take back the approval", title: "Its gaps stop reaching the to-do.", onclick: () => save({ plan_approved: false }).catch(() => {}) }) : null],
+      3: approved ? null : [el("button", { class: "primary s", type: "button", text: "Approve the plan", disabled: !p.gaps.length, title: "Approval 1. Its gaps reach the to-do, P1 first, two a day.",
+          onclick: () => save({ plan_approved: true }).then(() => { if (window.wtToast) window.wtToast("ok", "Plan approved", "Its gaps reach the to-do from the next run, P1 first."); }).catch(() => {}) }), docBtn("plan", "Read the plan")],
+      4: [el("button", { class: "s", type: "button", text: "Measure this week", title: "Reads the newest exports and compares with the start. Read only.", onclick: () => runLead(measureTask, `${shortOf(leadFor)}: measure ${p.id}`) }), docBtn("measure", "Read the last measure")],
+      5: [el("button", { class: "s", type: "button", text: "Write the monthly report", title: "One page you can send the client. Read only; nothing is sent.", onclick: () => runLead(reportTask, `${shortOf(leadFor)}: report ${p.id}`) }), docBtn("report", "Read the last report")],
+    };
+    const stepCard = el("section", { class: "card col pj-step" }, el("h2", { text: STAGES[view][0] }), el("p", { class: "mut", text: STAGES[view][1] }),
+      view === 3 && !approved ? el("p", { class: "sm mut", text: "The plan is not approved yet, so these gaps are not on the daily to-do." }) : null,
+      stepActs[view] ? el("div", { class: "row pj-step-acts" }, ...stepActs[view].filter(Boolean)) : null);
+    const clicksCard = seo ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Clicks from search" }), el("span", { class: "sm mut", id: "pj-clicks-sub", text: "Reading..." })), el("div", { id: "pj-clicks" })) : null;
+    const stageCard = el("div", { class: "col pj-stack" }, view !== 3 || !approved ? stepCard : null, view === 3 || p.gaps.length ? gapsCard : null, clicksCard);
     const pend = p.pending[0];
     const page = [
       el("div", { class: "row sm crumb" }, el("button", { class: "txt s", type: "button", text: "Projects", onclick: () => { pjOpen = null; loadProjects(); } }), el("span", { class: "dim", text: "/" }), el("span", { class: "mut", text: p.name })),
@@ -1773,12 +1855,14 @@
             el("div", { class: "li" }, el("span", { class: "grow", text: "Website drafts" }), el("span", { class: "st-chip " + (p.t.key_set ? "s-done" : "s-needs"), text: p.t.key_set ? "Connected" : "Key missing" })),
             el("div", { class: "li" }, el("span", { class: "grow", text: "Mode" }), el("span", { class: "st-chip " + (p.t.mode === "live" ? "s-sent" : "s-ready"), text: p.t.mode === "live" ? "Live drafts" : "Practice mode" })),
             el("div", { class: "li" }, el("span", { class: "grow", text: "Allowed" }), el("span", { class: "sm mut", text: (p.t.allow || []).join(", ") || "nothing" }))]
-            : [el("div", { class: "empty", text: "Approve the setup in Settings > Targets first." })])),
+            : [el("div", { class: "empty", text: "Approve the setup in Settings > Targets first." })]),
+            el("div", { id: "pj-src" })),
           el("section", { class: "card col" }, el("h2", { text: "Project details" }),
             el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel),
             el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value }).catch(() => {}) }))))),
     ];
     $("pj-page").replaceChildren(...page);
+    invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });
     if (p.t) invoke("read_board", { target: p.id }).then((b) => {
       const lines = (b && b.lines ? b.lines : []).slice(-8).reverse(), notes = (b && b.notes ? b.notes : []).slice(-5).reverse();
       const box = $("pj-board"); if (!box) return;
@@ -2255,7 +2339,7 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"] };
   function draftDidButton(d) {
     const m = DRAFT_DID[d.kind];
     if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;
@@ -2263,7 +2347,8 @@
     const done = workEntries.some((e) => (e.fields || {}).draft === ref);
     const prefill = { company: d.to_name || (/^https?:/.test(d.to || "") ? "" : d.to || ""), role: d.subject || "", name: d.to_name || "", url: /^https?:/.test(d.to || "") ? d.to : "",
       link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" ? "Facebook" : d.kind === "linkedin_post" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
-      hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "" };
+      hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "",
+      site: d.target || "", task: d.kind === "citation" ? "Citation: " + (d.subject || d.target_url || "") : "" };
     return el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
       title: "You did it yourself. This records it in the Work tab and the tracker.",
       onclick: () => { goTab("work"); openDidForm(m[0], prefill, ref); } });
