@@ -126,6 +126,21 @@ powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-sync-outreach.ps1
 powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-check.ps1
 ```
 
+## 4e. Today's to-do (Morning, Midday, Evening) and the end of day
+
+Every scheduled run starts by building today's to-do (`scripts\todo-build.ps1`, saved in `state\todo\<date>.json`):
+- one item for each agent job of a run that is due today, in that run's session
+- one item for each item in today's plan (Outcomora 90D, Plan_3_6M), in its lead's session, with P1 (overdue or due today), P2 (due within 3 days, or a job waiting on you) or P3
+- open P1 work the night run carried over from yesterday
+
+`config\todo-rules.json` sets the sessions, which lead's items go to which session, the priorities and how many items a session works (3).
+
+After its own agent jobs, the morning, midday and evening run each work that session's waiting plan items with their lead, P1 first (`scripts\todo-work.ps1`). Leads research, plan and draft only. An item with drafts moves to Ready for review, an item with no drafts to Done, and a failed one to Blocked with the reason.
+
+On Today you see the three columns. **Start now** or **Try again** runs one item with its lead, **Review** opens its drafts, and **Mark done** is for work you did yourself. A plan item you mark Done on the plan list counts as done here too.
+
+The 23:00 night run saves the end-of-day summary (done, still open, blocked, and each blocker) and carries open P1 items to tomorrow (`scripts\todo-eod.ps1`). Nothing is sent by any of these.
+
 ## 4c. Your Google Sheets tracker and Outcomora get the same updates
 - **Outcomora:** each outreach sync sends that day's sent-mail count to the Automation 90D KPIs
   (`/api/agent/metrics`), and the night run sends the full KPI row. Needs `OUTCOMORA_URL` and `AGENT_TOKEN`.

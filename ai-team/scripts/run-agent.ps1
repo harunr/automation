@@ -5,7 +5,9 @@ param(
   [ValidateSet('auto','claude','gemini','omniroute')][string]$Engine = 'auto',
   # Optional target from config\targets.json (a site, project or research topic). Adds its rules, notes and
   # content list to the task; a private or client target makes the whole run private.
-  [string]$Target = ''
+  [string]$Target = '',
+  # Optional to-do item (state\todo\<today>.json) this run works on; the app's Start now passes it.
+  [string]$Todo = ''
 )
 . "$PSScriptRoot\lib.ps1"
 Import-Env
@@ -35,6 +37,11 @@ $attempt = 1; if ([int]"$env:WT_JOB_ATTEMPT" -gt 1) { $attempt = [int]$env:WT_JO
 Save-JobState $JobId @{ id = $JobId; agent = $Agent; task = $Task; target = $Target; engine = $Engine; pid = $PID
   started = (Get-Date).ToString('s'); status = 'running'; drafts = 0; attempt = $attempt }
 Write-Audit 'run_start' $Agent '' $Target '' (Get-Short1 $Task 120)
+# A run for a to-do item (todo-work.ps1, run-plan.ps1 or the app's Start now) moves that item along. Cleared here so
+# hand-offs and reviews started by this run don't move it again.
+$TodoId = if ($Todo -match '^[a-z0-9-]{3,80}$') { $Todo } elseif ("$env:WT_TODO_ID" -match '^[a-z0-9-]{3,80}$') { "$env:WT_TODO_ID" } else { '' }
+$env:WT_TODO_ID = ''
+if ($TodoId) { Set-TodoItem $TodoId @{ status = 'running'; at = (Get-Date).ToString('HH:mm'); job = $JobId; note = '' } }
 
 # Privacy is judged on the task as given, before the runner adds target rules, notes and the board.
 $TaskAsGiven = $Task
@@ -82,6 +89,7 @@ if ($Target) {
     Write-Log 'runner' "$Agent skipped: target $Target busy"
     Save-JobState $JobId @{ status = 'failed'; why = "target $Target busy" }
     Write-Audit 'run_failed' $Agent '' $Target '' 'target busy for 30 minutes'
+    if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = 'The site was busy for 30 minutes. Try again later.' } }
     exit 1
   }
 }
@@ -932,6 +940,7 @@ if (-not $result) {
   Save-JobState $JobId @{ status = 'failed'; drafts = $newDrafts.Count; why = (Get-Short1 $msg 300); ended = (Get-Date).ToString('s') }
   if ($BoardId) { Set-BoardLine $Target $BoardId 'failed' 'failed on every engine' }
   Write-Audit 'run_failed' $Agent '' $Target '' (Get-Short1 ($tried -join '; ') 180)
+  if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = (Get-Short1 "Failed on every engine. See Logs." 160) } }
   Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed'
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
@@ -1044,3 +1053,10 @@ if ($Hop -eq 0 -and $chainRan -gt 0 -and $chainDrafts.Count -and -not (Test-Paus
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
 }
 if ($Hop -eq 0 -and $chainRan -gt 0) { Say "PHASE: chain done ($($chainDrafts.Count) draft(s) in the chain; board: $(if ($Target) { "state\\targets\\$Target\\board.md" } else { "state\\board.md" }))" }
+
+# The to-do item this run was for: drafts made (here or in the chain) wait in Review; otherwise it is done.
+if ($TodoId) {
+  $nd = @($chainDrafts | Select-Object -Unique).Count
+  $nt = if ($doneLine) { $doneLine } else { '' }
+  Set-TodoItem $TodoId @{ status = $(if ($nd -gt 0) { 'review' } else { 'done' }); drafts = $nd; note = (Get-Short1 $nt 200); ended = (Get-Date).ToString('HH:mm') }
+}

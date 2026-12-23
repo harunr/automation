@@ -292,7 +292,7 @@
     if (session === s) rerenderItem(it);
     let id;
     try {
-      if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null });
+      if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null, todo: it.todo || null });
       else if (it.kind === "plan") id = await invoke("run_plan", { plan: it.plan, force: !!it.force });
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
@@ -396,6 +396,7 @@
       } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
     }
     out(p.code === 0 ? "Done." : `Finished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    loadTodo();
     if (runItem) {
       runItem.status = ok ? "done" : "failed"; runItem.ended = nowIso();
       saveSoon(runSession);
@@ -1134,6 +1135,9 @@
       if (trackerApproved.Plan_3_6M && trackerApproved.Plan_3_6M.approved) runScript("push-tracker", "Done? in Plan_3_6M and other tracker updates");
       else $("plan-note").textContent = "Marked done. The tracker's Plan_3_6M tab updates once you approve it in Settings > Tracker (one time).";
     }
+    const ti = todoData && Array.isArray(todoData.items) ? todoData.items.find((x) => x.done_key === doneKey(i)) : null;
+    if (ti && (done ? ti.status !== "done" : ti.status === "done")) { try { await invoke("todo_set", { id: ti.id, status: done ? "done" : "pending" }); } catch (_) { /* the to-do still reads it from the plan */ } }
+    loadTodo();
     if (done && i.source === "90d_task") $("plan-note").textContent = "Marked done here. Outcomora still lists it until it is ticked there.";
     loadPlan();
   }
@@ -1190,15 +1194,20 @@
     const today = drafts.filter((d) => d.date === info.today);
     const decided = today.filter((d) => d.status !== "Pending").length;
     const due = openItems.filter(countsToday).length;
-    const total = due + doneMarks + today.length;
-    const done = doneMarks + decided;
+    // To-do items that are not plan items (scheduled jobs, carried work) count too; plan items are counted above.
+    let td = null;
+    try { td = await invoke("todo_today", {}); } catch (_) { td = null; }
+    const tItems = (td && Array.isArray(td.items) ? td.items : []).filter((i) => i.source !== "plan");
+    const tDone = tItems.filter((i) => i.status === "done").length;
+    const total = due + doneMarks + today.length + tItems.length;
+    const done = doneMarks + decided + tDone;
     const pct = total ? Math.round((done / total) * 100) : 0;
     $("prog-pct").textContent = total ? pct + "%" : "–";
     $("prog-count").textContent = total ? `${done} of ${total} done (plan ${doneMarks}/${doneMarks + due}, drafts ${decided}/${today.length})` : "Nothing due today yet";
     $("prog-fill").style.width = pct + "%";
     if (window.wtTodayPct) window.wtTodayPct(pct, total);
     if (window.wtRings) window.wtRings(pct, done, total);
-    try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided } }); } catch (_) { /* graph keeps older days */ }
+    try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided, todo: tItems.length, todo_done: tDone } }); } catch (_) { /* graph keeps older days */ }
     drawProgress();
   }
   async function drawProgress() {
@@ -1318,7 +1327,7 @@
     $("gc-done").textContent = String(g.done.length);
     $("gc-failed").textContent = String(g.failed.length);
     $("today-need").textContent = realWaiting ? `${realWaiting} ${realWaiting === 1 ? "item needs" : "items need"} you today` : "Nothing needs you right now";
-    $("today-sub").textContent = `The team finished ${g.done.length} ${g.done.length === 1 ? "run" : "runs"} today` + (g.failed.length ? `, and ${g.failed.length} failed.` : ".") + (pending.length ? ` ${pending.length} ${pending.length === 1 ? "draft waits" : "drafts wait"} for your review.` : "");
+    if (!todoData || !(todoData.items || []).length) $("today-sub").textContent = `The team finished ${g.done.length} ${g.done.length === 1 ? "run" : "runs"} today` + (g.failed.length ? `, and ${g.failed.length} failed.` : ".") + (pending.length ? ` ${pending.length} ${pending.length === 1 ? "draft waits" : "drafts wait"} for your review.` : "");
     if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
     if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())}` : (rel && rel.paused_all ? "None: Pause all is on" : ""), nx ? nx[1] : "");
     if (window.wtTodayPct) {
@@ -1329,9 +1338,83 @@
       } catch (_) { /* keep the last value */ }
     }
   }
+  // ---------- Today's to-do: Morning, Midday and Evening (state\todo\<date>.json), and the end-of-day summary ----------
+  const TODO_SESSIONS = [["morning", "Morning", "07:30 to 12:00"], ["midday", "Midday", "12:00 to 16:30"], ["evening", "Evening", "16:30 to 23:00"]];
+  const TODO_CHIP = { pending: ["s-pending", "Pending"], running: ["s-running", "Running"], review: ["s-ready", "Ready for review"], done: ["s-done", "Done"], blocked: ["s-blocked", "Blocked"] };
+  const PRI_RANK = { P1: 1, P2: 2, P3: 3 };
+  let todoData = null;
+  // A plan item you marked Done on the plan list counts as done here too.
+  const todoStatus = (i) => (i.status !== "done" && i.done_key && doneMap[i.done_key] ? "done" : i.status || "pending");
+  function startTodo(i) {
+    if (i.target === "*") return;
+    addItem({ kind: "agent", agent: i.lead, task: i.task || i.title, engine: "auto", files: [], links: [], target: i.target || "", todo: i.id, label: `${shortOf(i.lead)}: ${i.title}` });
+  }
+  async function setTodo(i, fields) {
+    try { await invoke("todo_set", Object.assign({ id: i.id }, fields)); } catch (e) { banner(String(e)); throw e; }
+    loadTodo();
+  }
+  function todoCard(i) {
+    const st = todoStatus(i);
+    const [sc, sl] = TODO_CHIP[st] || ["", st];
+    const p = PRI_RANK[i.priority] ? i.priority : "P2";
+    const at = st === "done" ? (i.ended || i.at || "") : st === "running" ? (i.at ? "started " + i.at : "") : i.source === "schedule" && i.at ? "at " + i.at : "";
+    let act = null;
+    if (st === "review") act = el("button", { class: "primary s", type: "button", text: "Review", onclick: () => {
+      $("draft-agent").value = $("draft-agent").querySelector(`option[value="${i.lead}"]`) ? i.lead : "all"; $("draft-filter").value = "Pending"; goTab("drafts"); } });
+    else if ((st === "pending" || st === "blocked") && i.target !== "*") act = el("button", { class: "s", type: "button", text: st === "blocked" ? "Try again" : "Start now", title: "Runs " + shortOf(i.lead) + " on this item now. It drafts only.", onclick: () => startTodo(i) });
+    const mark = st === "pending" || st === "blocked"
+      ? el("button", { class: "txt s", type: "button", text: "Mark done", title: "You did it, or it is no longer needed", onclick: () => setTodo(i, { status: "done" }).catch(() => {}) })
+      : st === "done" && i.status === "done" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to pending", onclick: () => setTodo(i, { status: "pending" }).catch(() => {}) }) : null;
+    const card = el("article", { class: "task" + (st === "done" ? " done" : st === "blocked" ? " needs" : "") },
+      el("div", { class: "row" },
+        el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(i.lead) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(i.lead || "") })),
+        el("span", { class: "sp" }),
+        el("span", { class: "pr " + p.toLowerCase(), title: "Priority " + p }, el("i"), el("i"), el("i"), el("span", { text: " " + p }))),
+      el("h3", { text: i.title }),
+      i.note ? el("p", { class: "sm mut", text: i.note }) : i.source === "carry" ? el("p", { class: "sm mut", text: "Carried from yesterday" }) : null,
+      el("div", { class: "row" }, el("span", { class: "st-chip " + sc, text: sl }), el("span", { class: "sp" }), mark, act, at ? el("span", { class: "xs dim num", text: at }) : null));
+    return card;
+  }
+  async function loadTodo() {
+    let t = null;
+    try { t = await invoke("todo_today", {}); } catch (_) { t = null; }
+    todoData = t;
+    const items = t && Array.isArray(t.items) ? t.items : (t && t.items ? [t.items] : []);
+    $("todo-empty").hidden = !!items.length;
+    $("todo-when").textContent = t && t.updated ? "Updated " + String(t.updated).slice(11, 16) : "";
+    $("todo-cols").replaceChildren(...(items.length ? TODO_SESSIONS.map(([key, name, time]) => {
+      const list = items.filter((i) => (i.session || "midday") === key)
+        .sort((a, b) => (todoStatus(a) === "done") - (todoStatus(b) === "done") || (PRI_RANK[a.priority] || 2) - (PRI_RANK[b.priority] || 2));
+      const d = list.filter((i) => todoStatus(i) === "done").length;
+      return el("div", { class: "inset gcol" },
+        el("div", { class: "row ghead" }, el("h2", { text: name }), el("span", { class: "xs dim num", text: time }), el("span", { class: "sp" }), el("span", { class: "sm b num", text: `${d}/${list.length}` })),
+        ...(list.length ? list.map(todoCard) : [el("div", { class: "empty", text: "Nothing in this session." })]));
+    }) : []));
+    // End of day: live from today's items (the night run saves the same numbers).
+    const st = items.map(todoStatus);
+    const done = st.filter((x) => x === "done").length, review = st.filter((x) => x === "review").length, blocked = items.filter((i, k) => st[k] === "blocked");
+    $("eod-done").textContent = String(done);
+    $("eod-open").textContent = String(items.length - done - blocked.length);
+    $("eod-open-l").textContent = review ? `Still open (${review} in Review)` : "Still open";
+    $("eod-blocked").textContent = String(blocked.length);
+    $("eod-note").textContent = t && t.eod && t.eod.saved ? `Saved by the night run at ${String(t.eod.saved).slice(11, 16)}. Open P1 work moves to tomorrow.` : "Fills in as work finishes. The 23:00 night run saves it and carries open P1 work to tomorrow.";
+    $("eod-blockers").replaceChildren(...(blocked.length ? blocked.map((i) => el("div", { class: "row rule eod-row" },
+      el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(i.lead) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(i.lead || "") })),
+      el("span", { class: "sm mut grow", text: `${i.title}${i.note ? ": " + i.note : ""}` }),
+      i.target !== "*" ? el("button", { class: "s", type: "button", text: "Try again", onclick: () => startTodo(i) }) : null))
+      : [el("div", { class: "stat ok", text: items.length ? "Nothing is blocked." : "No to-do yet." })]));
+    if (t && items.length) {
+      $("today-sub").textContent = `The team has finished ${done} of ${items.length} tasks today.` + (review ? ` ${review} ${review === 1 ? "waits" : "wait"} for your review.` : "") + (blocked.length ? ` ${blocked.length} blocked.` : "");
+    }
+  }
+  $("todo-build").addEventListener("click", () => runScript("todo-build", "build today's to-do").catch(() => {}));
+  $("todo-work").addEventListener("click", () => runScript("todo-work", "work this session's to-do").catch(() => {}));
+  loadTodo();
+
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();
   setInterval(loadGlance, 60000);
+  setInterval(loadTodo, 60000);
 
   async function loadToday() {
     loadPlan();

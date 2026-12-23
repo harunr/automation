@@ -39,11 +39,16 @@ $env:WT_SCHEDULED = '1'   # hand-offs from scheduled runs also respect days off
 Write-Audit 'plan_start' '' '' '' '' $Plan
 Send-HeldAlerts
 foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
+# Today's to-do (scheduled jobs, today's plan, carried P1 work). Each agent job below moves its own item.
+try { & "$PSScriptRoot\todo-build.ps1" -Quiet } catch { Write-Log 'runner' "todo-build failed: $_" }
 # "target": "*" means every active site in targets.json whose "schedule" lists this plan. "role" picks the lead
 # that target names for it in "leads" (for example new_post -> lead-marketing), so each site can use its own lead.
 $jobs = @()
+$jobNo = 0
 foreach ($a in $p.agents) {
-  if ("$($a.target)" -ne '*') { $jobs += $a; continue }
+  $jobNo++
+  $todoId = "run-$($Plan -replace '_', '-')-$jobNo"
+  if ("$($a.target)" -ne '*') { $jobs += [pscustomobject]@{ agent = $a.agent; target = $a.target; task = $a.task; todo = $todoId }; continue }
   foreach ($tid in Get-TargetIds) {
     $t = Get-Target $tid
     if (-not $t -or $t.paused -or "$($t.type)" -ne 'site') { continue }
@@ -52,13 +57,14 @@ foreach ($a in $p.agents) {
     if ($sched -notcontains $Plan) { continue }
     $who = $a.agent
     if ($a.role -and $t.leads -and "$($t.leads.$($a.role))" -match '^lead-[a-z-]+$') { $who = "$($t.leads.$($a.role))" }
-    $jobs += [pscustomobject]@{ agent = $who; target = $tid; task = $a.task }
+    $jobs += [pscustomobject]@{ agent = $who; target = $tid; task = $a.task; todo = $todoId }
   }
 }
 if (-not $jobs.Count) { Write-Log 'runner' "${Plan}: no agent or target to run (no active site lists this plan in its schedule)" }
 foreach ($a in $jobs) {
   if (Test-PausedAll) { Write-Log 'runner' "Pause all pressed during $Plan; the rest is skipped"; break }
-  if ($paused -contains $a.agent) { Write-Log 'runner' "$($a.agent) paused, skipped"; continue }
+  if ($paused -contains $a.agent) { Write-Log 'runner' "$($a.agent) paused, skipped"; Set-TodoItem "$($a.todo)" @{ status = 'blocked'; note = "$($a.agent) is paused (Team)" }; continue }
+  $env:WT_TODO_ID = "$($a.todo)"
   if ($a.target) {
     $t = Get-Target "$($a.target)"
     if (-not $t -or $t.paused) { Write-Log 'runner' "target $($a.target) missing or paused, $($a.agent) skipped"; continue }
@@ -69,12 +75,19 @@ foreach ($a in $jobs) {
     & "$PSScriptRoot\run-agent.ps1" -Agent $a.agent -Task $a.task
   }
 }
+$env:WT_TODO_ID = ''
+# Then this session's waiting items from today's plan (drafts only, at most max_per_session).
+if (@('morning', 'midday', 'evening') -contains $Plan -and -not (Test-PausedAll)) {
+  try { & "$PSScriptRoot\todo-work.ps1" -Session $Plan } catch { Write-Log 'runner' "todo-work failed: $_" }
+}
 if (-not (Test-PausedAll)) {
   foreach ($s in $p.after) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
 }
 $n = (Get-ChildItem (Join-Path $Team "outbox\drafts\$Today") -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count
 # Only when there is something to approve; a run with nothing new sends nothing.
 if ($n -gt 0) { Send-Alert "Webtricker AI $Plan run done. Drafts today: $n. Approve them in the app (Drafts tab)." 'summary' }
+# Night: the end-of-day summary, and open P1 work carried to tomorrow.
+if ($Plan -eq 'night') { try { & "$PSScriptRoot\todo-eod.ps1" } catch { Write-Log 'runner' "todo-eod failed: $_" } }
 Write-Audit 'plan_end' '' '' '' '' "$Plan, drafts today $n"
 Save-PlanRun $(if (Test-PausedAll) { 'stopped' } else { 'done' })
 Exit-Lock $planLock

@@ -53,7 +53,30 @@
           <div class="ring" id="ring-month"></div>
         </section>
       </div>
+      <section class="todo" id="todo-card" aria-label="To-do">
+        <div class="head">
+          <div class="row"><h2>Today's to-do</h2><span class="xs dim" id="todo-when"></span></div>
+          <div class="row">
+            <button id="todo-build" type="button" data-runs="1" title="Runs todo-build: adds today's scheduled jobs, today's plan and carried P1 work. Keeps what is already there.">Build today's to-do</button>
+            <button id="todo-work" type="button" data-runs="1" title="Runs todo-work: this session's waiting plan items with their lead, P1 first. Leads draft only; nothing is sent.">Work this session now</button>
+          </div>
+        </div>
+        <div class="empty" id="todo-empty" hidden>No to-do for today yet. The morning run builds it, or press Build today's to-do.</div>
+        <div class="todo-grid" id="todo-cols"></div>
+      </section>
+      <section class="card" id="eod-card">
+        <div class="head"><h2>End-of-day summary</h2><span class="sm mut" id="eod-note">Fills in as work finishes. The 23:00 night run saves it and carries open P1 work to tomorrow.</span></div>
+        <div class="eod">
+          <div class="eod-nums">
+            <div><div class="eod-n ok num" id="eod-done">0</div><div class="sm mut">Done</div></div>
+            <div><div class="eod-n num" id="eod-open">0</div><div class="sm mut" id="eod-open-l">Still open</div></div>
+            <div><div class="eod-n bad num" id="eod-blocked">0</div><div class="sm mut">Blocked</div></div>
+          </div>
+          <div class="eod-block"><h3>Blockers</h3><div id="eod-blockers"></div></div>
+        </div>
+      </section>
       <section class="glance" id="glance-card" aria-label="Today at a glance">
+        <h2 class="glance-h">Today at a glance</h2>
         <div class="glance-grid">
           <div class="inset gcol"><div class="row ghead"><h2>Waiting on you</h2><span class="sp"></span><span class="sm b num" id="gc-waiting"></span></div><ul id="g-waiting" class="glist"></ul></div>
           <div class="inset gcol"><div class="row ghead"><h2>Done today</h2><span class="sp"></span><span class="sm b num" id="gc-done"></span></div><ul id="g-done" class="glist"></ul></div>
