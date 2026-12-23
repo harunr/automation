@@ -297,6 +297,7 @@
       else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
       else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: null });
       else if (it.kind === "tracker-undo") id = await invoke("tracker_undo", { batch: it.batch });
+      else if (it.kind === "leads-import") id = await invoke("import_leads", { path: it.path });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -404,6 +405,7 @@
     runNext();
     loadToday();
     if (!$("view-drafts").hidden) loadDrafts();
+    if (!$("view-work").hidden) loadWork();
   });
 
   // run-agent.ps1 saves `claude --output-format json`; show the result text if we can find it.
@@ -1412,6 +1414,7 @@
     client_work: { label: "Client work done", short: "Client work", fields: [["site", "Client or site *"], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
   };
   let workEntries = [];
+  const workLoaders = [];   // each Work tab card adds its own loader
   let didKind = null, didDraft = null;
 
   function openDidForm(kind, prefill = {}, draftRef = null) {
@@ -1462,6 +1465,7 @@
   async function loadWork() {
     try { workEntries = await invoke("work_log", { days: 31 }); } catch (e) { workEntries = []; banner(String(e)); }
     renderWork();
+    for (const f of workLoaders) { try { await f(); } catch (_) { /* each card shows its own error */ } }
   }
 
   function weekStart(d = new Date()) { const x = new Date(d); x.setDate(x.getDate() - x.getDay()); return localDay(x); }  // weeks run Sunday to Saturday, as in Weekly_KPI
@@ -1477,7 +1481,6 @@
     }) : [el("li", { class: "muted", text: "Nothing logged this week yet. Press a button above after you send, post or apply." })]));
     const n = (from) => workEntries.filter((e) => e.date >= from).length;
     $("work-counts").textContent = `Today ${n(today)} · this week ${n(wk)} · this month ${n(mo)}`;
-    if (typeof renderWorkExtras === "function") renderWorkExtras();
   }
 
   async function removeWork(e) {
@@ -1491,6 +1494,28 @@
   }
 
   $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "tone t-teal", text: f.label, onclick: () => openDidForm(k) })));
+
+
+  // Import leads: the CSV is saved like an attachment, then scripts\leads-import.ps1 runs on it (new rows only).
+  async function loadLeadsSummary() {
+    const s = await invoke("leads_summary");
+    const l = s.last || {};
+    $("leads-last").textContent = l.at
+      ? `Last import ${l.at} (${l.file}): ${l.rows} rows, ${l.added} new, ${l.held} on hold, ${l.duplicate} duplicates, ${l.suppressed} suppressed, ${l.no_email} without email. ${s.total} imported in all. Report: ${l.report}`
+      : "No import yet.";
+  }
+  workLoaders.push(loadLeadsSummary);
+  $("leads-pick").addEventListener("click", () => $("leads-file").click());
+  $("leads-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    if (!/\.csv$/i.test(f.name)) { $("leads-status").textContent = "Pick a .csv file."; return; }
+    try {
+      const saved = await invoke("save_attachment", { name: f.name, data: await fileToBase64(f) });
+      addItem({ kind: "leads-import", path: saved.path, files: [], links: [], label: `Import leads from ${f.name}` });
+      $("leads-status").textContent = "Importing. The result shows on the Command tab and here when it is done.";
+    } catch (err) { $("leads-status").textContent = String(err); }
+  });
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };

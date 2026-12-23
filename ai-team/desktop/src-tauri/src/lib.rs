@@ -2822,6 +2822,28 @@ fn remove_work(app: AppHandle, state: State<AppState>, id: String) -> Result<boo
     Ok(!sent)
 }
 
+// ---------- leads import (Work tab): a CSV you picked, into Leads_Final as new rows only ----------
+
+/// Runs scripts\leads-import.ps1 on a CSV the app saved (ai-team/inbox/attachments/<date>/<file>.csv).
+#[tauri::command]
+fn import_leads(app: AppHandle, state: State<AppState>, path: String) -> Result<u64, String> {
+    let r = root(&app, &state);
+    if !path.to_lowercase().ends_with(".csv") || !attachment_ok(&r, &path) {
+        return Err("Pick a .csv file (in Lead Studio: Export > CSV).".into());
+    }
+    let full = r.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    start(app, &state, "leads-import", vec!["-File".into(), full.to_string_lossy().to_string()], "Import leads".into(), None)
+}
+
+/// The last import's counts (state\leads\last-import.json) and how many leads were imported in all.
+#[tauri::command]
+fn leads_summary(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let t = team(&app, &state);
+    let last = read_json_bom(&t.join("state").join("leads").join("last-import.json"));
+    let total = fs::read_to_string(t.join("state").join("leads").join("leads.csv")).map(|s| s.lines().count().saturating_sub(1)).unwrap_or(0);
+    serde_json::json!({ "last": last, "total": total })
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -3300,7 +3322,9 @@ pub fn run() {
             plan_runs_today,
             log_work,
             work_log,
-            remove_work
+            remove_work,
+            import_leads,
+            leads_summary
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");

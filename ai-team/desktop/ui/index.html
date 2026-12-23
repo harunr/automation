@@ -211,7 +211,16 @@
           <div class="row between"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
           <ul class="glist scrollbox" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
         </div>
-        <div class="card" id="work-side"></div>
+        <div class="card" id="work-side">
+          <h2>Import leads</h2>
+          <p class="muted small">A Lead Studio CSV export (or any CSV with Company, Email, Website, Country). Only new leads are added to Leads_Final; duplicates, suppressed addresses and people you already emailed are skipped. Canada and personal addresses are added on Hold. Nothing is sent.</p>
+          <div class="row">
+            <input type="file" id="leads-file" accept=".csv,text/csv" hidden>
+            <button class="tone t-indigo" id="leads-pick" data-runs="1">Choose CSV and import</button>
+            <span class="small" id="leads-status"></span>
+          </div>
+          <div class="small muted" id="leads-last"></div>
+        </div>
       </div>
     </section>
 

@@ -145,6 +145,7 @@ function logSheet_(ss) {
 //             lookup: { tab, match: {Column: value}, get: {field: Column} }, if_not_found: { match, set, skip }, source }]
 // Values may hold {field} or {field|fallback} placeholders filled from the lookup (for example {ID} from Leads_Final).
 // mode update: only an existing row changes. append_if_missing: adds a row when none matches. add: adds numbers.
+// append_only: adds a row when none matches and never changes a row that is already there (new leads).
 function update_(batch, changes) {
   if (!/^[A-Za-z0-9-]{6,40}$/.test(String(batch || ''))) return out_({ ok: false, error: 'bad batch id' });
   var ss = book_(), log = logSheet_(ss), now = Utilities.formatDate(new Date(), 'Asia/Dhaka', 'yyyy-MM-dd HH:mm');
@@ -198,7 +199,7 @@ function update_(batch, changes) {
       if (found.error) { results.push({ n: n, status: found.error }); return; }
       var matchText = Object.keys(match).map(function (k) { return k + '=' + match[k]; }).join('; ');
       if (!found.row) {
-        if (c.mode !== 'append_if_missing') { results.push({ n: n, status: 'no matching row' }); return; }
+        if (c.mode !== 'append_if_missing' && c.mode !== 'append_only') { results.push({ n: n, status: 'no matching row' }); return; }
         var row = d.header.map(function (h) { return set[h] !== undefined ? safe_(set[h]) : (match[h] !== undefined && String(match[h]).indexOf('~in:') !== 0 ? safe_(match[h]) : ''); });
         var at = d.sh.getLastRow() + 1;
         d.sh.getRange(at, 1, 1, row.length).setValues([row]);
@@ -207,6 +208,7 @@ function update_(batch, changes) {
         results.push({ n: n, status: 'appended', row: at });
         return;
       }
+      if (c.mode === 'append_only') { results.push({ n: n, status: 'already there', row: found.row }); return; }
       var r = found.row, wrote = 0;
       Object.keys(set).forEach(function (col) {
         var ci = d.header.indexOf(col), cell = d.sh.getRange(r, ci + 1);
