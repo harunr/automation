@@ -96,7 +96,8 @@
           <h2 class="gap">Setup checks</h2>
           <ul class="checks" id="checks"></ul>
           <div class="row between"><h3>Self-test (this PC)</h3><button id="run-selftest" class="tone t-blue" type="button" title="Reads the power plan, Windows Update active hours, scheduled tasks, disk space and git branch. Changes nothing.">Run self-test</button></div>
-          <ul class="checks" id="selftest"><li class="muted">Runs when the app opens.</li></ul>
+          <p class="muted small" id="selftest-status">Runs when the app opens.</p>
+          <ul class="checks" id="selftest"></ul>
           <div class="row"><button id="agy-login" class="tone t-indigo">Log in Gemini Pro (Antigravity)</button><span class="muted small">Once, if Settings > Gemini uses your Pro login.</span></div>
           <div class="row"><button id="claude-login" class="tone t-indigo">Log in Claude for the AI team</button><span class="muted small">Once. Uses your claude.ai account, not the gateway in your own Claude settings.</span></div>
         </div>
