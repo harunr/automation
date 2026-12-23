@@ -120,6 +120,7 @@
       for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + t.dataset.view;
       if (t.dataset.view === "today") loadToday();
       if (t.dataset.view === "drafts") loadDrafts();
+      if (t.dataset.view === "work") loadWork();
       if (t.dataset.view === "logs") loadLogs();
       if (t.dataset.view === "team") loadTeam();
       if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); loadProposals(); loadTracker(); }
@@ -728,6 +729,7 @@
     const days = Number($("draft-days").value);
     const filter = $("draft-filter").value;
     const all = await call("list_drafts", { days });
+    try { workEntries = await invoke("work_log", { days: 31 }); } catch (_) { /* keep the last list */ }
     updateCount(all);
     const who = $("draft-agent").value;
     const short = who.replace(/^lead-/, "");
@@ -769,6 +771,7 @@
       isMail ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
       el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
+      draftDidButton(d),
       el("span", { class: "muted small", text: d.file }));
     if (!can) {
       for (const b of actions.querySelectorAll("button")) b.disabled = true;
@@ -1394,6 +1397,115 @@
     $("hours-status").textContent = note;
     loadReliability();
   });
+
+
+  // ---------- Work tab: "I did it" (you send, post and apply yourself; this only records it) ----------
+  const localDay = (d = new Date()) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const SITES = ["webtricker.com", "markupmarvel.com"];
+  const WORK_FORMS = {
+    whatsapp: { label: "Sent a WhatsApp", short: "WhatsApp", fields: [["name", "Lead name *"], ["company", "Company"], ["email", "Lead email (finds the lead in Leads_Final)"], ["phone", "WhatsApp number"], ["touch", "WhatsApp touch #", "1"], ["notes", "Notes"]] },
+    applied: { label: "Applied to a job", short: "Applied", fields: [["company", "Company *"], ["role", "Role"], ["platform", "Platform (Upwork, LinkedIn, job site, email)"], ["link", "Job link"]] },
+    posted: { label: "Published a post", short: "Posted", fields: [["platform", "Platform *", "LinkedIn", ["LinkedIn", "Facebook"]], ["hook", "First line of the post"], ["link", "Post link"]] },
+    connected: { label: "Sent a LinkedIn request", short: "LinkedIn request", fields: [["url", "Profile link (https://...) *"], ["name", "Name"], ["company", "Company"]] },
+    hunt: { label: "Bid or DM (client hunt)", short: "Client hunt", fields: [["platform", "Platform *", "Upwork", ["Upwork", "Fiverr", "LinkedIn", "Facebook group", "Marketplace", "Other"]], ["lead", "Lead or job *"], ["link", "Link"], ["action", "What you did", "Bid or DM"], ["next_date", "Next date", "", "date"], ["notes", "Notes"]] },
+    seo: { label: "SEO task done", short: "SEO", fields: [["site", "Site *", SITES[0], SITES], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
+    client_work: { label: "Client work done", short: "Client work", fields: [["site", "Client or site *"], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
+  };
+  let workEntries = [];
+  let didKind = null, didDraft = null;
+
+  function openDidForm(kind, prefill = {}, draftRef = null) {
+    const f = WORK_FORMS[kind];
+    didKind = kind; didDraft = draftRef;
+    const box = $("did-form");
+    const grid = el("div", { class: "grid-f" });
+    for (const [name, label, def, opts] of f.fields) {
+      let input;
+      if (Array.isArray(opts)) {
+        input = el("select", { id: "did-" + name }, ...opts.map((o) => el("option", { value: o, text: o })));
+        input.value = prefill[name] || def || opts[0];
+      } else {
+        input = el("input", { type: opts === "date" ? "date" : "text", id: "did-" + name });
+        input.value = prefill[name] || def || "";
+      }
+      grid.append(el("div", {}, el("label", { for: "did-" + name, text: label }), input));
+    }
+    const date = el("input", { type: "date", id: "did-date" }); date.value = localDay(); date.max = localDay();
+    grid.append(el("div", {}, el("label", { for: "did-date", text: "Date you did it" }), date));
+    box.replaceChildren(el("h3", { text: f.label + (draftRef ? " (from a draft)" : "") }), grid,
+      el("div", { class: "row" },
+        el("button", { class: "primary", text: "Save", onclick: saveDid }),
+        el("button", { text: "Cancel", onclick: () => { box.hidden = true; didKind = null; } })));
+    box.hidden = false;
+    const first = box.querySelector("input,select"); if (first) first.focus();
+  }
+
+  async function saveDid() {
+    if (!didKind) return;
+    const fields = { date: $("did-date").value };
+    for (const [name] of WORK_FORMS[didKind].fields) { const v = $("did-" + name).value.trim(); if (v) fields[name] = v; }
+    if (didDraft) fields.draft = didDraft;
+    try {
+      const e = await invoke("log_work", { kind: didKind, fields });
+      $("did-status").textContent = `Saved: ${WORK_FORMS[didKind].label}. The tracker gets it at the next update (or Settings > Tracker > Update now).`;
+      $("did-form").hidden = true; didKind = null; didDraft = null;
+      if (!workEntries.some((x) => x.id === e.id)) workEntries.unshift(e);
+      renderWork();
+    } catch (err) { $("did-status").textContent = String(err); }
+  }
+
+  function workWhat(e) {
+    const f = e.fields || {};
+    return f.name || f.company || f.lead || f.task || f.hook || f.url || f.platform || "";
+  }
+
+  async function loadWork() {
+    try { workEntries = await invoke("work_log", { days: 31 }); } catch (e) { workEntries = []; banner(String(e)); }
+    renderWork();
+  }
+
+  function weekStart(d = new Date()) { const x = new Date(d); x.setDate(x.getDate() - x.getDay()); return localDay(x); }  // weeks run Sunday to Saturday, as in Weekly_KPI
+  function renderWork() {
+    const today = localDay(), wk = weekStart(), mo = today.slice(0, 8) + "01";
+    const list = $("work-list");
+    const shown = workEntries.filter((e) => e.date >= wk);
+    list.replaceChildren(...(shown.length ? shown.map((e) => {
+      const f = WORK_FORMS[e.kind] || { short: e.kind };
+      return el("li", { class: "work-item" },
+        el("span", {}, el("span", { class: "w-kind", text: f.short }), el("span", { text: workWhat(e) }), el("span", { class: "muted small", text: "  " + e.date + " " + (e.at || "") })),
+        el("button", { text: "Remove", title: "Pressed by mistake? Takes it back.", onclick: () => removeWork(e) }));
+    }) : [el("li", { class: "muted", text: "Nothing logged this week yet. Press a button above after you send, post or apply." })]));
+    const n = (from) => workEntries.filter((e) => e.date >= from).length;
+    $("work-counts").textContent = `Today ${n(today)} · this week ${n(wk)} · this month ${n(mo)}`;
+    if (typeof renderWorkExtras === "function") renderWorkExtras();
+  }
+
+  async function removeWork(e) {
+    if (!confirm(`Take back "${(WORK_FORMS[e.kind] || {}).label || e.kind}: ${workWhat(e)}"?`)) return;
+    try {
+      const notSent = await invoke("remove_work", { id: e.id });
+      workEntries = workEntries.filter((x) => x.id !== e.id);
+      renderWork();
+      $("did-status").textContent = notSent ? "Taken back before the tracker got it." : "Taken back here. The tracker already has it: undo that batch in Settings > Tracker if the row should go.";
+    } catch (err) { $("did-status").textContent = String(err); }
+  }
+
+  $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "tone t-teal", text: f.label, onclick: () => openDidForm(k) })));
+
+  // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };
+  function draftDidButton(d) {
+    const m = DRAFT_DID[d.kind];
+    if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;
+    const ref = d.date + "|" + d.file;
+    const done = workEntries.some((e) => (e.fields || {}).draft === ref);
+    const prefill = { company: d.to_name || (/^https?:/.test(d.to || "") ? "" : d.to || ""), role: d.subject || "", name: d.to_name || "", url: /^https?:/.test(d.to || "") ? d.to : "",
+      link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" ? "Facebook" : d.kind === "linkedin_post" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
+      hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "" };
+    return el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
+      title: "You did it yourself. This records it in the Work tab and the tracker.",
+      onclick: () => { goTab("work"); openDidForm(m[0], prefill, ref); } });
+  }
 
   // ---------- self-test (read only) ----------
   async function runSelfTest() {

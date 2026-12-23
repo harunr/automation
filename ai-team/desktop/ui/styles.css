@@ -216,3 +216,14 @@ table.audit td.mono { font-family: var(--mono); }
 .trk-tab .row { margin-top: 0; }
 .trk-tab ul { margin: 4px 0 0 18px; padding: 0; font-size: 12px; }
 .trk-tab .miss { color: var(--warn); }
+
+/* Work tab: "I did it" forms and the log */
+.did-form { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.did-form .grid-f { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+.did-form label { margin: 6px 0 2px; }
+.did-form input, .did-form select { width: 100%; }
+.work-item { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.work-item .w-kind { font-weight: 600; margin-right: 6px; }
+.work-item button { padding: 2px 8px; font-size: 12px; }
+.counts-grid { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 2px 10px; font-size: 13px; }
+.counts-grid .h { font-weight: 600; color: var(--muted); }

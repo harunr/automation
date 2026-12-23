@@ -214,3 +214,21 @@ Without a saved list the app keeps the old order (FreeLLMAPI for public work, th
 skipped (a second run makes second drafts for the same people). The app asks before it runs a plan again
 (`-Force`). Self-test shows today's plans, the last result of each scheduled task, whether the double-email
 guard is in, and which parts (engine fallback, hand-off, site check, tracker update, backup) have never run on this PC.
+
+## Work tab: "I did it"
+
+You send, post and apply yourself. After you do, press the matching button on the Work tab (or **I applied / I posted
+it / I sent the request / I sent the bid** on an approved draft): Sent a WhatsApp, Applied to a job, Published a post,
+Sent a LinkedIn request, Bid or DM (client hunt), SEO task done, Client work done.
+
+- Each press adds a line to `state\work-log.jsonl` (the Work tab's counts) and queues one tracker event in
+  `state\tracker-queue.jsonl`. `push-tracker.ps1` sends it by the rules in `config\tracker-rules.json`:
+  WhatsApp to Outreach_Log (Channel = WhatsApp), jobs to Applications (Status "Applied <date> (you)"), posts to
+  Content_Calendar, requests to LinkedIn_Requests, bids and DMs to Client_Hunt, SEO and client work to SEO_Client_Work.
+  The Dashboard tab's formulas count those rows.
+- A press on a draft finds the same row the approved draft wrote (same company and role, or same hook), so it is
+  updated, not added twice.
+- **Remove** takes a press back. Before the next tracker update it is simply dropped; after it, undo that batch in
+  Settings > Tracker.
+- Approve SEO_Client_Work and Client_Hunt once in Settings > Tracker. They need the new `tracker-append.gs`
+  (Extensions > Apps Script: paste, Save, Deploy > Manage deployments > Edit > New version).
