@@ -195,7 +195,7 @@ tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop
 
 ## 5a. Change the schedule from the app
 
-Settings > Schedule lists every run with its time, its days and an on/off switch. Press **Save schedule**, then **Save to Task Scheduler**: that runs `scripts\register-tasks.ps1` as you (no admin) with the new times and days, and disables the runs you switched off. A run that is switched off is also skipped when Task Scheduler starts it; **Run now** in the app still runs it. The times live in `config\todo-rules.json` ("runs"), so Today's to-do puts each run's jobs in the matching session.
+Settings > Schedule lists every run with its time, its days and an on/off switch. Press **Save schedule**, then **Save to Task Scheduler**: that runs `scripts\register-tasks.ps1` as you (no admin) with the new times and days, and disables the runs you switched off. A run that is switched off is also skipped when Task Scheduler starts it; **Run now** in the app still runs it. The defaults live in `config\todo-rules.json` ("runs") and your changes in `config\schedule-local.json` (git-ignored, so `git pull` never clashes with them). Today's to-do puts each run's jobs in the session of its time.
 
 Settings > Connections shows whether Zoho, the tracker, Outcomora, Telegram, voice and the Claude login are set up, and which key is missing. Values are never shown. The Logs tab lists every run, approval and change with how long each run took, and you can search and load older entries.
 
@@ -239,6 +239,15 @@ what to change. Nothing is switched on until you press **Approve setup**: that a
 `config\targets.json` in dry-run (old file kept as `targets.json.bak`) and starts `state\targets\<id>\rules.md`.
 Live mode stays your own edit. Website plans run for every site whose `schedule` lists them, each with the lead its
 `leads` names (`schedule.json` uses `"target": "*"`).
+
+## 5b3. Projects (a site with a goal, from audit to report)
+
+The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, stage and gaps are saved in `config\projects.json`.
+
+- **Add project:** give a short name, the website, own or client, a playbook and the goal. Intake reads the site, read only, and makes a setup proposal. You approve it in Settings > Targets before any work.
+- **Run the audit:** the playbook's lead reads the site, read only, and writes `outbox\reports\<date>-<project>-gaps.md` with one gap per line (`- [P1] gap | days | lead-name`). **Import gaps from the audit** adds them to the gap list. You can also add, re-prioritise and tick gaps yourself.
+- **Start** on a gap runs its lead on that gap. It drafts only, and every change comes to Review first.
+- **Pause project** stops its scheduled runs (`"paused": true` in targets.json).
 
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js

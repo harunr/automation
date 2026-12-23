@@ -123,6 +123,7 @@
       if (t.dataset.view === "work") loadWork();
       if (t.dataset.view === "logs") loadLogs();
       if (t.dataset.view === "team") loadTeam();
+      if (t.dataset.view === "projects") { pjOpen = null; loadProjects(); }
       if (t.dataset.view === "settings") { loadBackups(); loadKeys(); loadReliability(); loadProposals(); loadTracker(); }
     });
   }
@@ -317,7 +318,7 @@
       else if (it.kind === "send") id = await invoke("send_draft_now", { date: it.date, file: it.file });
       else if (it.kind === "engine-test") id = await invoke("test_engine", { id: it.engine_id });
       else if (it.kind === "restore") id = await invoke("restore_backup", { name: it.backup });
-      else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: null });
+      else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: it.id_hint || null });
       else if (it.kind === "tracker-undo") id = await invoke("tracker_undo", { batch: it.batch });
       else if (it.kind === "leads-import") id = await invoke("import_leads", { path: it.path });
       else id = await invoke("run_script", { name: it.script });
@@ -1634,6 +1635,173 @@
   });
   $("sched-apply").addEventListener("click", () => runScript("register-tasks", "save the schedule in Task Scheduler").catch(() => {}));
   document.querySelector('.tab[data-view="settings"]').addEventListener("click", () => { loadConnections(); loadSchedule(); });
+
+  // ---------- Projects (Projects.dc.html, ProjectPage.dc.html): a site plus its goal, playbook, stage and gap list ----------
+  const STAGES = [["Intake", "Site, goal and access are collected; you approve the setup in Settings > Targets."],
+    ["Audit", "The playbook's lead reads the site and writes the gap list. Read only."],
+    ["Plan", "You check the gap list: priorities, days and who does each."],
+    ["Daily work", "Leads work the gaps one by one. Every change comes to Review first."],
+    ["Measure", "Compare clicks, positions and enquiries with the start."],
+    ["Report", "One page for you: what changed, what it brought, what is next."]];
+  const BOOK_LEAD = { "SEO growth": "lead-seo", "Store launch": "lead-marketing", "Amazon selling": "lead-growth", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
+  const GAP_CHIP = { pending: ["s-pending", "Pending"], running: ["s-running", "Running"], review: ["s-ready", "Ready for review"], done: ["s-done", "Done"], blocked: ["s-blocked", "Blocked"] };
+  let pj = { targets: [], meta: {}, proposals: [], drafts: [] }, pjFilter = "all", pjOpen = null, pjStageView = null;
+  async function loadProjectsData() {
+    const [targets, meta, proposals, drafts] = await Promise.all([
+      invoke("list_targets").catch(() => []), invoke("get_projects").catch(() => ({})), invoke("list_proposals").catch(() => []), invoke("list_drafts", { days: 30 }).catch(() => [])]);
+    pj = { targets: targets || [], meta: meta || {}, proposals: proposals || [], drafts: drafts || [] };
+  }
+  function pjList() {
+    const ids = new Set([...pj.targets.map((t) => t.id), ...Object.keys(pj.meta).filter((k) => !k.startsWith("_"))]);
+    return [...ids].map((id) => {
+      const t = pj.targets.find((x) => x.id === id) || null, m = pj.meta[id] || {}, prop = pj.proposals.find((x) => x.id === id && x.status !== "approved");
+      const pending = pj.drafts.filter((d) => d.target === id && d.status === "Pending");
+      const gaps = Array.isArray(m.gaps) ? m.gaps : [];
+      const kind = m.kind || t?.owner || (t && t.privacy === "private" ? "client" : "own");
+      const st = !t ? (prop ? ["s-needs", "Needs you"] : ["s-pending", "Intake"]) : t.paused ? ["s-paused", "Paused"] : pending.length ? ["s-ready", "Ready for review"]
+        : gaps.some((g) => g.status === "blocked") ? ["s-blocked", "Blocked"] : gaps.some((g) => g.status === "running") ? ["s-running", "Running"] : ["s-approved", "Active"];
+      const leads = [...new Set([...Object.values(t?.leads || {}), m.playbook ? BOOK_LEAD[m.playbook] : null, ...gaps.map((g) => g.lead)].filter((x) => /^lead-/.test(x || "")))];
+      return { id, t, m, prop, pending, gaps, kind, st, leads, name: t?.name || id, stage: Math.min(Math.max(Number(m.stage) || 0, 0), 5) };
+    });
+  }
+  async function loadProjects() {
+    await loadProjectsData();
+    if (pjOpen) return renderProjectPage();
+    $("pj-list-view").hidden = false; $("pj-page").hidden = true;
+    const all = pjList();
+    const needs = (p) => p.pending.length > 0 || !!p.prop;
+    if (window.wtBadges) window.wtBadges({ projects: all.filter(needs).length });
+    for (const [k, f] of [["all", () => true], ["you", needs], ["own", (p) => p.kind === "own"], ["client", (p) => p.kind === "client"]]) $("pj-n-" + k).textContent = String(all.filter(f).length);
+    const list = all.filter((p) => pjFilter === "all" || (pjFilter === "you" ? needs(p) : p.kind === pjFilter));
+    $("pj-cards").replaceChildren(...(list.length ? list.map((p) => {
+      const done = p.gaps.filter((g) => g.status === "done").length;
+      return el("article", { class: "card pj" },
+        el("div", { class: "row" }, el("h2", { text: p.name }), el("span", { class: "sp" }), el("span", { class: "st-chip " + p.st[0], text: p.st[1] })),
+        el("p", { class: "mut pj-goal", text: p.m.goal || "No goal yet. Open the project to add one." }),
+        el("div", { class: "col pj-stage" },
+          el("div", { class: "stg", role: "img", "aria-label": `Stage ${p.stage + 1} of 6: ${STAGES[p.stage][0]}` }, ...STAGES.map((_, i) => el("i", { class: i < p.stage ? "d" : i === p.stage ? "n" : "" }))),
+          el("div", { class: "row sm" }, el("span", { class: "b", text: STAGES[p.stage][0] }), el("span", { class: "sp" }), el("span", { class: "num mut", text: p.gaps.length ? `${Math.round((done / p.gaps.length) * 100)}% of plan` : "No gap list yet" }))),
+        el("div", { class: "row sm pj-meta" }, el("span", { class: "mut", text: p.kind === "client" ? "Client project" : "Own project" }), el("span", { class: "mut" }, "Playbook: ", el("span", { class: "b ink", text: p.m.playbook || "not set" }))),
+        p.leads.length ? el("div", { class: "row pj-leads" }, ...p.leads.map((l) => el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(l) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(l) })))) : null,
+        el("div", { class: "row rule-top pj-foot" },
+          el("div", { class: "grow" }, el("div", { class: "xs dim", text: "Next approval" }),
+            el("div", { class: "sm b", text: p.prop ? "Setup proposal in Settings > Targets" : p.pending.length ? `${p.pending.length} draft(s): ${p.pending[0].subject || p.pending[0].kind}` : "None today" })),
+          el("button", { class: (p.pending.length || p.prop ? "primary" : "") + " s", type: "button", text: "Open", onclick: () => { pjOpen = p.id; pjStageView = null; renderProjectPage(); } })));
+    }) : [el("div", { class: "empty", text: "No projects yet. Press Add project, or add a target in Settings > Targets." })]));
+  }
+  function renderProjectPage() {
+    const p = pjList().find((x) => x.id === pjOpen);
+    if (!p) { pjOpen = null; return loadProjects(); }
+    $("pj-list-view").hidden = true; $("pj-page").hidden = false;
+    const view = pjStageView == null ? p.stage : pjStageView;
+    const goalInput = el("input", { type: "text", value: p.m.goal || "", placeholder: "What should be true in 90 days?" });
+    const book = el("select", {}, ...["SEO growth", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
+    const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
+    const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
+    const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
+    const auditTask = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
+    // gap list
+    const saveGaps = async (gaps) => { await call("set_gaps", { id: p.id, gaps }); await loadProjects(); };
+    const gapRows = p.gaps.map((g, k) => {
+      const [sc, sl] = GAP_CHIP[g.status] || ["", g.status];
+      const stSel = el("select", { class: "gap-st", "aria-label": "Status", onchange: (e) => { const gs = p.gaps.map((x) => Object.assign({}, x)); gs[k].status = e.target.value; saveGaps(gs).catch(() => {}); } },
+        ...Object.entries(GAP_CHIP).map(([v, [, l]]) => el("option", { value: v, text: l, ...(v === g.status ? { selected: true } : {}) })));
+      return el("tr", {},
+        el("th", { scope: "row", text: g.title }),
+        el("td", {}, el("span", { class: "pr " + g.priority.toLowerCase() }, el("i"), el("i"), el("i"), el("span", { text: " " + g.priority }))),
+        el("td", { class: "num", text: String(g.days) }),
+        el("td", {}, el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(g.lead) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(g.lead) }))),
+        el("td", {}, el("span", { class: "st-chip " + sc, text: sl })),
+        el("td", { class: "gap-act" }, stSel, g.status === "pending" || g.status === "blocked"
+          ? el("button", { class: "s", type: "button", text: "Start", title: `Runs ${shortOf(g.lead)} on this gap now. It drafts only; changes come to Review.`, onclick: () => {
+            addItem({ kind: "agent", agent: g.lead, task: `Project ${p.id}: fix this gap: ${g.title} (${g.priority}, about ${g.days} day(s)). Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Draft the fix; every change comes to Mosharaf's Review first, nothing is published. End with the DONE line.`, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label: `${shortOf(g.lead)} on ${p.id}: ${g.title}` });
+            const gs = p.gaps.map((x) => Object.assign({}, x)); gs[k].status = "running"; saveGaps(gs).catch(() => {}); } }) : null));
+    });
+    const newTitle = el("input", { type: "text", placeholder: "Gap, in plain words" });
+    const newPri = el("select", { "aria-label": "Priority" }, ...["P1", "P2", "P3"].map((x) => el("option", { value: x, text: x, ...(x === "P2" ? { selected: true } : {}) })));
+    const newDays = el("input", { type: "number", min: "0", max: "365", value: "1", "aria-label": "Days", class: "num" });
+    const newLead = el("select", { "aria-label": "Lead" }, ...info.agents.filter((a) => a.startsWith("lead-")).map((a) => el("option", { value: a, text: shortOf(a), ...(a === leadFor ? { selected: true } : {}) })));
+    const addGap = el("div", { class: "row gap-add", hidden: true }, newTitle, newPri, newDays, newLead,
+      el("button", { class: "primary s", type: "button", text: "Add", onclick: async () => {
+        const title = newTitle.value.trim(); if (!title) { newTitle.focus(); return; }
+        const gs = p.gaps.map((x) => Object.assign({}, x));
+        gs.push({ id: "gap-" + Date.now().toString(36), title, priority: newPri.value, days: Math.max(0, Math.min(365, Number(newDays.value) || 0)), lead: newLead.value, status: "pending" });
+        await saveGaps(gs); } }));
+    const gapsCard = el("section", { class: "card" },
+      el("div", { class: "head" }, el("h2", { text: "Gap list" }), el("span", { class: "sm mut", text: p.gaps.length ? `${p.gaps.filter((g) => g.status === "done").length} of ${p.gaps.length} fixed` : "Run the audit to make one" })),
+      el("div", { class: "row gap-tools" },
+        el("button", { class: "s", type: "button", text: "Run the audit", title: `Runs ${shortOf(leadFor)} on this project, read only. It writes the gap list as a report.`, onclick: () => {
+          addItem({ kind: "agent", agent: leadFor, task: auditTask, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label: `${shortOf(leadFor)}: audit ${p.id}` });
+          if (p.stage < 1) save({ stage: 1 }).catch(() => {}); } }),
+        el("button", { class: "s", type: "button", text: "Import gaps from the audit", onclick: async () => {
+          const r = await call("import_gaps", { id: p.id }); if (window.wtToast) window.wtToast("ok", `${r.added} gap(s) added`, `From ${r.report}. ${r.total} in the list.`); await loadProjects(); } }),
+        el("button", { class: "txt s", type: "button", text: "Add a gap", onclick: () => { addGap.hidden = !addGap.hidden; if (!addGap.hidden) newTitle.focus(); } })),
+      addGap,
+      p.gaps.length ? el("div", { class: "act-wrap pj-gaps" }, el("table", { class: "t act" },
+        el("thead", {}, el("tr", {}, ...["Gap", "Priority", "Days", "Lead", "Status", ""].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...gapRows))) : el("div", { class: "empty", text: "No gaps yet." }));
+    const stageCard = view === 3 || p.gaps.length ? gapsCard : el("section", { class: "card" }, el("h2", { text: STAGES[view][0] }), el("p", { class: "mut", text: STAGES[view][1] }));
+    const pend = p.pending[0];
+    const page = [
+      el("div", { class: "row sm crumb" }, el("button", { class: "txt s", type: "button", text: "Projects", onclick: () => { pjOpen = null; loadProjects(); } }), el("span", { class: "dim", text: "/" }), el("span", { class: "mut", text: p.name })),
+      el("div", { class: "row pj-head" }, el("h1", { text: p.name }), el("span", { class: "st-chip " + p.st[0], text: p.st[1] }),
+        el("span", { class: "sm mut", text: `${p.kind === "client" ? "Client" : "Own"} project · ${p.m.playbook || "no playbook yet"}` }), el("span", { class: "sp" }),
+        p.t ? el("button", { type: "button", text: p.t.paused ? "Resume project" : "Pause project", title: "A paused project gets no scheduled runs", onclick: async () => { await call("set_target_paused", { id: p.id, paused: !p.t.paused }); await loadProjects(); } }) : null,
+        el("button", { class: "primary", type: "button", text: "Give a task", onclick: () => { goTab("command"); if (p.t && $("target").querySelector(`option[value="${p.id}"]`)) $("target").value = p.id; $("task").focus(); } })),
+      el("p", { class: "mut pj-goal-line", text: p.m.goal ? `Goal: ${p.m.goal}` : "No goal yet. Add it under Project details." }),
+      el("section", { class: "card stp-card" }, el("div", { class: "stp-grid", role: "group", "aria-label": "Stages" }, ...STAGES.map(([name], i) => {
+        const dt = p.m.stage_dates && p.m.stage_dates[i];
+        return el("button", { class: "stp", type: "button", "aria-pressed": String(i === view), onclick: () => { pjStageView = i; renderProjectPage(); } },
+          el("span", { class: "dot " + (i < p.stage ? "d" : i === p.stage ? "n" : ""), text: i < p.stage ? "✓" : String(i + 1) }),
+          el("span", { class: "min0" }, el("span", { class: "b block", text: name }), el("span", { class: "xs mut block", text: i < p.stage ? "Done" + (dt ? " " + dt : "") : i === p.stage ? "Now" + (dt ? " since " + dt : "") : "" })));
+      })), view !== p.stage ? el("div", { class: "row stp-set" }, el("span", { class: "sm mut", text: STAGES[view][1] }), el("span", { class: "sp" }),
+        el("button", { class: "s", type: "button", text: `Move the project to ${STAGES[view][0]}`, onclick: () => save({ stage: view }).then(() => { pjStageView = null; renderProjectPage(); }).catch(() => {}) })) : null),
+      el("div", { class: "pj-cols" },
+        el("div", { class: "col pj-main" }, stageCard, el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Recent work on this project" }), el("span", { class: "sm mut", text: "From its board and notes" })), el("div", { id: "pj-board" }, el("div", { class: "empty", text: "Reading..." })))),
+        el("div", { class: "col pj-side" },
+          el("section", { class: "card" }, el("h2", { text: "Next approval" }), pend
+            ? el("div", { class: "col" }, el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(pend.agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(pend.agent) })),
+              el("div", {}, el("div", { class: "b", text: pend.subject || pend.kind }), el("p", { class: "sm mut", text: pend.why || "" })),
+              el("div", { class: "row" }, el("button", { class: "primary lg", type: "button", text: "Approve", title: "Marks it approved. Website drafts go to the site as unpublished drafts from Settings > Targets.", onclick: async () => { await call("set_draft_status", { date: pend.date, file: pend.file, status: "Approved", reason: null }); await loadProjects(); } }),
+                el("button", { class: "lg", type: "button", text: "Read it", onclick: () => { goTab("drafts"); } })))
+            : el("div", { class: "empty", text: p.prop ? "The setup proposal waits in Settings > Targets." : "Nothing waiting." })),
+          el("section", { class: "card" }, el("h2", { text: "Team on this project" }), ...(p.leads.length ? p.leads.map((l) => el("div", { class: "li" },
+            el("span", { class: "lead-mark grow " + (window.wtLeadClass ? window.wtLeadClass(l) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(l) })),
+            el("span", { class: "sm mut", text: Object.entries(p.t?.leads || {}).filter(([, v]) => v === l).map(([k]) => k.replace(/_/g, " ")).join(", ") || (l === leadFor ? "Leads the plan" : "Works gaps") })))
+            : [el("div", { class: "empty", text: "Pick a playbook to set the lead." })])),
+          el("section", { class: "card" }, el("h2", { text: "Access" }), ...(p.t ? [
+            el("div", { class: "li" }, el("span", { class: "grow", text: "Website drafts" }), el("span", { class: "st-chip " + (p.t.key_set ? "s-done" : "s-needs"), text: p.t.key_set ? "Connected" : "Key missing" })),
+            el("div", { class: "li" }, el("span", { class: "grow", text: "Mode" }), el("span", { class: "st-chip " + (p.t.mode === "live" ? "s-sent" : "s-ready"), text: p.t.mode === "live" ? "Live drafts" : "Practice mode" })),
+            el("div", { class: "li" }, el("span", { class: "grow", text: "Allowed" }), el("span", { class: "sm mut", text: (p.t.allow || []).join(", ") || "nothing" }))]
+            : [el("div", { class: "empty", text: "Approve the setup in Settings > Targets first." })])),
+          el("section", { class: "card col" }, el("h2", { text: "Project details" }),
+            el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel),
+            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value }).catch(() => {}) }))))),
+    ];
+    $("pj-page").replaceChildren(...page);
+    if (p.t) invoke("read_board", { target: p.id }).then((b) => {
+      const lines = (b && b.lines ? b.lines : []).slice(-8).reverse(), notes = (b && b.notes ? b.notes : []).slice(-5).reverse();
+      const box = $("pj-board"); if (!box) return;
+      box.replaceChildren(...(lines.length || notes.length ? [
+        ...lines.map((l) => el("div", { class: "li" }, el("span", { class: "xs dim num", text: l.when }), el("span", { class: "grow sm", text: `${shortOf(l.from)} to ${shortOf(l.to)}: ${l.task}` }), el("span", { class: "st-chip " + (l.status === "done" ? "s-done" : l.status === "failed" ? "s-failed" : l.status === "skipped" ? "s-paused" : "s-pending"), text: l.status }))),
+        ...notes.map((n) => el("div", { class: "li sm mut", text: n.replace(/^- /, "") }))] : [el("div", { class: "empty", text: "No work logged on this project yet." })]));
+    }).catch(() => { const box = $("pj-board"); if (box) box.replaceChildren(el("div", { class: "empty", text: "Could not read the board." })); });
+    else { const box = $("pj-board"); if (box) box.replaceChildren(el("div", { class: "empty", text: "Work starts once the setup is approved." })); }
+  }
+  $("pj-add-toggle").addEventListener("click", (e) => { const n = $("pj-new"); n.hidden = !n.hidden; e.currentTarget.textContent = n.hidden ? "Add project" : "Close"; e.currentTarget.setAttribute("aria-expanded", String(!n.hidden)); });
+  $("pj-make").addEventListener("click", async () => {
+    const id = $("pj-id").value.trim().toLowerCase(), url = $("pj-url").value.trim();
+    if (!id) { $("pj-id").focus(); $("pj-make-note").textContent = "Give the project a short name, like markupmarvel."; return; }
+    if (!url) { $("pj-url").focus(); $("pj-make-note").textContent = "Give the site's address, like https://markupmarvel.com."; return; }
+    const full = url.includes("://") ? url : "https://" + url;
+    await call("set_project", { id, goal: $("pj-goal").value, playbook: $("pj-book").value, kind: $("pj-kind").value, stage: 0, url: full });
+    addItem({ kind: "inspect", url: full, owner: $("pj-kind").value, id_hint: id, files: [], links: [], label: `Intake: check ${full}` });
+    $("pj-make-note").textContent = "Intake started. When it finishes, approve the setup in Settings > Targets; the project then moves on to the audit.";
+    loadProjects();
+  });
+  for (const b of document.querySelectorAll("#pj-seg button")) b.addEventListener("click", () => {
+    pjFilter = b.dataset.t; for (const x of document.querySelectorAll("#pj-seg button")) x.setAttribute("aria-pressed", String(x === b)); loadProjects();
+  });
 
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();

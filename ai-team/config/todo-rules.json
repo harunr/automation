@@ -17,7 +17,7 @@
       "to": "23:00"
     }
   },
-  "_runs_note": "Scheduled runs: time, days and on/off. Settings > Schedule edits them; Save to Task Scheduler (register-tasks.ps1) puts them in Windows. A run that is off is skipped when its time comes (Run now in the app still runs it). Each agent job of a run due today becomes a to-do item in that run's session. Days off (Settings) skip them.",
+  "_runs_note": "Scheduled runs: time, days and on/off. Settings > Schedule saves your changes in config\\schedule-local.json (git-ignored), which win over these; Save to Task Scheduler (register-tasks.ps1) puts them in Windows. A run that is off is skipped when its time comes (Run now in the app still runs it). Each agent job of a run due today becomes a to-do item in that run's session. Days off (Settings) skip them.",
   "runs": [
     {
       "plan": "morning",

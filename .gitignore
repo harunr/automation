@@ -47,3 +47,5 @@ ai-team/state/**
 !ai-team/state/suppression.example.csv
 !ai-team/state/targets/
 !ai-team/state/targets/rules.example.md
+ai-team/config/projects.json
+ai-team/config/schedule-local.json
