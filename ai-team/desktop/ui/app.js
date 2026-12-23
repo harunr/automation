@@ -1400,11 +1400,11 @@
     const btn = $("run-selftest"), status = $("selftest-status");
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = "Checking...";
-    status.textContent = "Checking this PC. This takes up to a minute.";
+    status.textContent = "Checking this PC. This can take up to 2 minutes.";
     const done = (text) => { btn.disabled = false; btn.textContent = "Run self-test"; status.textContent = text; };
     let list;
     try { list = await invoke("self_test"); } catch (e) { $("selftest").replaceChildren(el("li", { class: "no", text: String(e) })); done("Self-test failed at " + hhmm() + "."); return; }
-    if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 60 seconds)." })); done("No answer at " + hhmm() + "."); return; }
+    if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 2 minutes)." })); done("No answer at " + hhmm() + "."); return; }
     // Problems first, so a new warning is never hidden below the fold.
     const rank = (c) => (c.level === "bad" ? 0 : c.level === "warn" ? 1 : 2);
     const sorted = list.map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
