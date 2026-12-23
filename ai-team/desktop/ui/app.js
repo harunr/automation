@@ -740,6 +740,7 @@
     const short = who.replace(/^lead-/, "");
     const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
     const list = filter === "all" ? mineOnly : mineOnly.filter((d) => d.status === filter);
+    if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; window.wtDraftCounts(n); }
     const box = $("drafts");
     if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
     box.replaceChildren(...list.map(renderDraft));
@@ -752,44 +753,68 @@
     try { updateCount(await invoke("list_drafts", { days: 7 })); } catch (_) { /* ignore */ }
   }
 
+  const DRAFT_STATUS = { Pending: ["s-ready", "Waiting for you"], Approved: ["s-approved", "Approved"], Rejected: ["s-rejected", "Rejected"],
+    InZoho: ["s-waiting", "In Zoho Drafts"], Sent: ["s-sent", "Sent"], InSite: ["s-waiting", "On site, unpublished"] };
+  // What happens next, in words that match what the app really does.
+  function draftNext(d, isMail, isWeb) {
+    if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
+      : isWeb ? "Approve marks it approved. It goes to the site as an unpublished draft from Settings > Targets. You publish it there."
+      : "Approve marks it approved for you to use. Nothing is posted by the app.";
+    if (d.status === "Approved") return isMail ? "Approved. It becomes a Zoho draft at the next push. You send it from Zoho." : isWeb ? "Approved. Send it to the site from Settings > Targets." : "Approved. Nothing was posted.";
+    if (d.status === "InZoho") return "In your Zoho Drafts. Send it from Zoho.";
+    if (d.status === "Sent") return "Sent. Zoho Sent shows it, or you logged it as done.";
+    if (d.status === "InSite") return "On the site as an unpublished draft. Publish it there yourself.";
+    return "Rejected. It won't be used.";
+  }
   function renderDraft(d) {
-    const meta = el("div", { class: "meta" },
-      el("span", { class: "status " + d.status, text: d.status }),
-      el("span", { text: d.date }), el("span", { text: d.agent }), el("span", { text: d.kind + (d.channel ? " · " + d.channel : "") }),
-      d.to ? el("span", { text: "To: " + (d.to_name ? d.to_name + " <" + d.to + ">" : d.to) }) : null,
-      d.send_after ? el("span", { text: "Send after: " + d.send_after }) : null,
+    const [sc, sl] = DRAFT_STATUS[d.status] || ["", d.status];
+    const head = el("div", { class: "row item-head" },
+      el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(d.agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(d.agent) })),
+      el("span", { class: "st-chip status " + d.status + " " + sc, text: sl }),
+      el("span", { class: "sm mut", text: d.kind + (d.channel ? " · " + d.channel : "") }),
+      el("span", { class: "sp" }), el("span", { class: "xs dim num", text: d.date }));
+    const flags = [d.send_after ? el("span", { class: "flag", text: "Send after: " + d.send_after }) : null,
       d.target ? el("span", { class: "flag", text: "Target: " + d.target }) : null,
-      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f })));
-    const card = el("article", { class: "draft" }, meta);
-    if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
-    if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
-    if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
-    if (d.note) card.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
-    if (d.kind === "blog_post" || d.kind === "blog_revision") {
-      card.append(...blogPreview(d));
+      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f }))].filter(Boolean);
+    const main = el("div", { class: "item-b" }, head);
+    const card = el("article", { class: "card item draft" }, main);
+    if (d.error) { main.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
+    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
+    const isWeb = d.kind === "blog_post" || d.kind === "blog_revision";
+    if (!isMail && d.subject) main.append(el("h2", { class: "subject", text: d.subject }));
+    if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
+    if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
+    if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
+    if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
+    if (isWeb) {
+      main.append(...blogPreview(d));
+    } else if (isMail) {
+      main.append(el("div", { class: "prev mail" },
+        el("div", { class: "mhead sm" }, el("span", { class: "dim", text: "To" }), el("span", { text: d.to_name ? d.to_name + " <" + d.to + ">" : d.to }),
+          el("span", { class: "dim", text: "Subject" }), el("span", { class: "b", text: d.subject || "(no subject)" })),
+        el("div", { class: "body", text: d.body })));
     } else {
-      card.append(el("div", { class: "body", text: d.body }));
+      main.append(el("div", { class: "prev body", text: d.body }));
     }
     const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
-    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
-    const actions = el("div", { class: "row" },
-      el("button", { class: "tone t-green solid", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
+    const side = el("div", { class: "item-a" },
+      el("button", { class: "primary lg", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
       isMail ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
-      el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
+      el("button", { class: "tone t-red lg", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
       ...whatsappButtons(d),
       (["email", "follow_up"].includes(d.kind) && d.to && d.status !== "Rejected" && d.status !== "Sent")
-        ? el("button", { class: "tone t-red", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
+        ? el("button", { class: "txt danger-txt", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
         : null,
-      el("span", { class: "muted small", text: d.file }));
+      el("span", { class: "sp" }),
+      el("p", { class: "sm mut next" }, el("span", { class: "b ink", text: "What happens next" }), el("br"), el("span", { text: draftNext(d, isMail, isWeb) })),
+      el("span", { class: "xs dim file", text: d.file }));
     if (!can) {
-      for (const b of actions.querySelectorAll("button")) b.disabled = true;
-      actions.append(el("span", { class: "muted small", text: info.outcomora_mode
-        ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
-        : d.status === "Sent" ? "Sent (Zoho Sent shows it, or you logged it as done)." : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
+      for (const b of side.querySelectorAll("button")) b.disabled = true;
+      if (info.outcomora_mode) side.append(el("span", { class: "muted small", text: "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)." }));
     }
-    card.append(actions);
+    card.append(side);
     return card;
   }
 

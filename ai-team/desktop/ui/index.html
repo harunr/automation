@@ -315,25 +315,27 @@
     </section>
 
     <section class="view" id="view-drafts" hidden>
-      <div class="row between">
-        <div class="row">
-          <select id="draft-agent" title="Which lead (with its workers)"><option value="all">All leads</option></select>
-          <select id="draft-filter">
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-            <option value="InZoho">In Zoho</option>
-            <option value="Sent">Sent</option>
-            <option value="InSite">On site (unpublished)</option>
-            <option value="all">All</option>
-          </select>
-          <select id="draft-days">
-            <option value="1">Today</option>
-            <option value="7" selected>Last 7 days</option>
-            <option value="30">Last 30 days</option>
-          </select>
-          <button id="refresh-drafts">Refresh</button>
-        </div>
+      <div class="row review-title"><h1>Review</h1><p class="mut">Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve &amp; send.</p></div>
+      <div class="row review-bar">
+        <div class="seg" role="group" aria-label="Status" id="draft-seg"></div>
+        <label class="sr" for="draft-filter">Status</label>
+        <select id="draft-filter" class="seg-src">
+          <option value="Pending">Pending</option>
+          <option value="Approved">Approved</option>
+          <option value="Rejected">Rejected</option>
+          <option value="InZoho">In Zoho</option>
+          <option value="Sent">Sent</option>
+          <option value="InSite">On site (unpublished)</option>
+          <option value="all">All</option>
+        </select>
+        <span class="sp"></span>
+        <select id="draft-agent" title="Which lead (with its workers)" aria-label="Lead"><option value="all">All leads</option></select>
+        <select id="draft-days" aria-label="Days">
+          <option value="1">Today</option>
+          <option value="7" selected>Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+        <button id="refresh-drafts">Refresh</button>
         <button id="make-zoho" class="tone t-amber" title="Runs zoho-make-drafts.ps1: approved emails become Zoho drafts. Nothing is sent.">Make Zoho drafts from approved</button>
       </div>
       <div class="drafts" id="drafts"></div>

@@ -272,3 +272,28 @@
     if (!document.querySelector("#ring-today svg")) { draw("ring-today", "Today", null, "Reading...", "c-ok"); draw("ring-week", "Last 7 days", null, "Reading...", "c-pri"); draw("ring-month", "Last 30 days", null, "Reading...", "c-info"); }
   });
 })();
+
+// ---------- Review: the status list shown as the design's segmented buttons, with counts ----------
+(() => {
+  "use strict";
+  const NAMES = { Pending: "Waiting", InZoho: "In Zoho", InSite: "On site", all: "All" };
+  let counts = {};
+  function draw() {
+    const sel = document.getElementById("draft-filter"), seg = document.getElementById("draft-seg");
+    if (!sel || !seg) return;
+    seg.replaceChildren(...[...sel.options].map((o) => {
+      const b = document.createElement("button"); b.type = "button"; b.dataset.v = o.value;
+      b.setAttribute("aria-pressed", o.value === sel.value ? "true" : "false");
+      b.append(document.createTextNode((NAMES[o.value] || o.textContent) + " "));
+      const n = document.createElement("span"); n.className = "num dim"; n.textContent = counts[o.value] != null ? String(counts[o.value]) : "0";
+      b.append(n);
+      b.addEventListener("click", () => { if (sel.value === o.value) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); draw(); });
+      return b;
+    }));
+  }
+  window.wtDraftCounts = (n) => { counts = n || {}; draw(); };
+  document.addEventListener("DOMContentLoaded", () => {
+    const sel = document.getElementById("draft-filter");
+    if (sel && !sel.dataset.segWired) { sel.dataset.segWired = "1"; sel.addEventListener("change", draw); draw(); }
+  });
+})();

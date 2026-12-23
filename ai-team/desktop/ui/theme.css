@@ -299,3 +299,32 @@ button.s { min-height:30px; padding:4px 10px; font-size:13px; }
 .plan-item .plan-done { align-self:flex-end; min-height:30px; }
 .today-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); gap:24px; align-items:start; }
 .today-grid .card .gap { margin-top:16px; }
+
+/* ---------- Review screen (Drafts.dc.html): content on the left, decision column on the right ---------- */
+.review-title { gap:8px 24px; margin:0 0 16px; align-items:baseline; } .review-title h1 { margin:0; } .review-title p { margin:0; }
+.review-bar { gap:8px 12px; margin:0 0 16px; align-items:center; }
+.review-bar select { width:auto; }
+.seg-src { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); opacity:0; pointer-events:none; }
+.seg { display:inline-flex; flex-wrap:wrap; gap:4px; padding:4px; background:var(--well); border-radius:10px; }
+.seg button { min-height:32px; padding:4px 12px; border:0; background:transparent; box-shadow:none; color:var(--ink2); font:600 13px/18px Inter,"Segoe UI",sans-serif; border-radius:8px; }
+.seg button:hover:not(:disabled) { background:var(--sf); color:var(--ink); transform:none; box-shadow:none; }
+.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover:not(:disabled) { background:var(--sf); color:var(--ink); box-shadow:var(--sh1); }
+.seg .num { margin-left:2px; }
+.drafts { display:flex; flex-direction:column; gap:16px; margin:0; max-height:none; overflow:visible; padding:0; }
+.card.item { display:flex; flex-wrap:wrap; padding:0; overflow:hidden; margin:0; background:var(--sf); border:1px solid var(--line); border-radius:8px; }
+.item-b { flex:999 1 480px; min-width:0; padding:16px; display:flex; flex-direction:column; gap:12px; }
+.item-a { flex:1 1 232px; padding:16px; background:var(--well); border-left:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+.item-a button { width:100%; justify-content:center; }
+.item-a button.txt { width:auto; align-self:flex-start; }
+.item-a .next { margin:0; } .item-a .file { word-break:break-all; }
+.item-head { margin:0; gap:8px 12px; align-items:center; }
+.item-b h2.subject { margin:0; font-size:18px; line-height:26px; font-weight:650; word-break:break-word; }
+.item-b .why { margin:0; max-width:760px; } .ink { color:var(--ink); }
+.item-b .flags { margin:0; gap:6px; }
+.prev { border:1px solid var(--line); border-radius:8px; padding:16px; white-space:pre-line; max-width:760px; font-size:14px; line-height:22px; background:var(--sf); max-height:420px; overflow:auto; }
+.prev.mail { padding:0; white-space:normal; }
+.prev.mail .mhead { display:grid; grid-template-columns:64px 1fr; gap:4px 8px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.prev.mail .body { padding:16px; white-space:pre-line; background:transparent; margin:0; max-height:none; border-radius:0; font-size:14px; }
+.draft .flag { display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px; border:1px solid var(--warn-t); background:var(--warn-s); color:var(--warn-t); font:600 12px/16px Inter,"Segoe UI",sans-serif; }
+.danger-txt { color:var(--bad-t) !important; }
+@media (max-width:760px) { .item-a { border-left:0; border-top:1px solid var(--line); } }
