@@ -16,8 +16,9 @@ Job list: today's list is every ai-team\inbox\leads\jobs-<today>*.txt or .csv (l
 the app's Work tab) plus ai-team\outbox\reports\<today>-jobs.csv. When the task says to find jobs, search public job
 boards and company career pages (read-only) for remote full-time or contract roles posted in the last 3 days that fit
 (WordPress, Shopify, Next.js, headless, technical SEO), skip any limited to India or Pakistan, and write
-ai-team\outbox\reports\<today>-jobs.csv with the header title,company,platform,link,location,posted,fit_note (one
-row per job you read yourself, max 15, link = the job's own page). Never apply, sign up or log in anywhere.
+ai-team\outbox\reports\<today>-jobs.csv with the header title,company,platform,link,location,posted,fit_note,match (one
+row per job you read yourself, max 15, link = the job's own page; match = 0 to 100, the share of the must-haves the
+posting itself lists that company-facts.md shows we cover, rounded to 5; leave it empty when the posting lists none). Never apply, sign up or log in anywhere.
 Evening: for each job in today's job list that fits (WordPress, Shopify, Next.js, headless,
 technical SEO) and is not limited to India or Pakistan, draft a job_application JSON (to_name = company, subject = role,
 target_url = the job's link): 80 to 150 words, first line about their

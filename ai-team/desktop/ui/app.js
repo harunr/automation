@@ -2126,9 +2126,21 @@
           d.status === "Pending" && !done ? el("button", { text: "Skip", title: "Rejects the draft.", onclick: async () => { await call("set_draft_status", { date: d.date, file: d.file, status: "Rejected" }); loadJobs(); } }) : null));
     }) : [el("li", { class: "muted", text: "No job application drafts in the last 14 days." })]));
     const draftedLinks = new Set(apps.map((d) => d.target_url || d.to).filter(Boolean));
-    $("jobs-found").replaceChildren(...(found.length ? found.map((j) => el("li", { class: "work-item" },
-      el("span", { text: `${j.title || "(no title)"}, ${j.company || ""} · ${j.platform || ""} · ${j.location || ""}${draftedLinks.has(j.link) ? "  (drafted)" : ""}` }),
-      /^https:\/\//.test(j.link || "") ? el("button", { text: "Open", onclick: () => openLink(j.link, true) }) : null)) : [el("li", { class: "muted", text: "Nothing found yet. Press Find jobs now, or the evening plan does it." })]));
+    // Found jobs as the design's table: role, where, match %, status (drafted, applied or new) and the day found.
+    const appliedLinks = new Set(apps.filter((d) => logged.has(d.date + "|" + d.file)).map((d) => d.target_url || d.to).filter(Boolean));
+    const sorted = found.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.match ?? -1) - (a.match ?? -1));
+    $("jobs-found").replaceChildren(...(sorted.length ? [el("li", { class: "jobs-table" }, el("div", { class: "act-wrap" }, el("table", { class: "t act" },
+      el("thead", {}, el("tr", {}, ...["Role", "Found on", "Match", "Status", "Found", ""].map((h) => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, ...sorted.map((j) => {
+        const st = appliedLinks.has(j.link) ? ["s-sent", "Applied"] : draftedLinks.has(j.link) ? ["s-ready", "Drafted"] : ["s-pending", "New"];
+        return el("tr", {},
+          el("th", { scope: "row" }, el("span", { text: j.title || "(no title)" }), el("span", { class: "xs dim ref", text: [j.company, j.location].filter(Boolean).join(" · ") }), j.fit_note ? el("span", { class: "xs mut ref", text: j.fit_note }) : null),
+          el("td", { class: "mut", text: j.platform || "" }),
+          el("td", { class: "num b" + (j.match >= 80 ? " ok-t" : j.match != null && j.match < 50 ? " bad-t" : ""), text: j.match != null ? j.match + "%" : "–", title: j.match != null ? "Share of the posting's must-haves we cover (lead-growth)" : "The finder gave no match for this one" }),
+          el("td", {}, el("span", { class: "st-chip " + st[0], text: st[1] })),
+          el("td", { class: "num mut", text: j.date === info.today ? "Today" : (j.date || "").slice(5) }),
+          el("td", {}, /^https:\/\//.test(j.link || "") ? el("button", { class: "s", type: "button", text: "Open", onclick: () => openLink(j.link, true) }) : null));
+      })))))] : [el("li", { class: "muted", text: "Nothing found yet. Press Find jobs now, or the evening plan does it." })]));
   }
   workLoaders.push(loadJobs);
   $("jobs-save").addEventListener("click", async () => {
@@ -2215,10 +2227,20 @@
     $("mc-stale").replaceChildren(...(stale.length ? stale.map((d) => el("li", { class: "warn", text: `${d.to}: ${d.subject || "(no subject)"} · ${d.state}` })) : none("No leftover Zoho drafts.")));
     $("mc-rb").replaceChildren(...[
       ...(m.replied || []).map((r) => el("li", { class: "ok", text: `Replied: ${r.name || r.email} on ${r.date} (${r.subject || ""})` })),
-      ...(m.bounced || []).map((b) => el("li", { class: "bad", text: `Bounced: ${b.email} on ${b.date} (dropped, no more drafts)` })),
+      ...(m.bounced || []).map((b) => el("li", { class: "bad rb-row" }, el("span", { class: "grow", text: `Bounced: ${b.email} on ${b.date} (dropped, no more drafts)` }),
+        el("button", { class: "txt s", type: "button", text: "Find new address", title: "Asks lead-collections to look for a current published address on the company's own site. Read only; it drafts nothing.", onclick: () => findNewAddress(b.email) }))),
     ].concat((m.replied || []).length + (m.bounced || []).length ? [] : none("No replies or bounces in the last " + (m.days || 21) + " days.")));
   }
   workLoaders.unshift(loadMailCheck);
+  // A bounced address: lead-collections looks for a current, published one on the company's own site (read only).
+  function findNewAddress(email) {
+    const dom = String(email || "").split("@").pop().toLowerCase();
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dom)) { banner("That address has no domain to look at."); return; }
+    addItem({ kind: "agent", agent: "lead-collections", engine: "auto", files: [], links: [], target: "",
+      task: `The email to ${email} bounced. Find a current, published business address for that company on its own site (${dom}: contact, about and team pages) or its official profiles. Read only; never guess an address from a name pattern. Write what you found, with the page each address is on, to ai-team\\outbox\\reports\\${info.today}-new-address-${dom}.md. If you find one, add a NOTE: line with it. Draft no email. End with the DONE line.`,
+      label: `lead-collections: find a new address for ${dom}` });
+    if (window.wtToast) window.wtToast("ok", "Looking for a new address", `lead-collections checks ${dom}. The result goes to Reports; nothing is sent.`);
+  }
   $("mc-run").addEventListener("click", () => { runScript("zoho-sync-outreach", "read Zoho Sent (read only)"); runScript("zoho-check", "check Inbox, Sent and Drafts (read only)"); });
   async function dropLead(lead, why) {
     if (!lead) return;
