@@ -328,3 +328,22 @@ button.s { min-height:30px; padding:4px 10px; font-size:13px; }
 .draft .flag { display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px; border:1px solid var(--warn-t); background:var(--warn-s); color:var(--warn-t); font:600 12px/16px Inter,"Segoe UI",sans-serif; }
 .danger-txt { color:var(--bad-t) !important; }
 @media (max-width:760px) { .item-a { border-left:0; border-top:1px solid var(--line); } }
+
+/* ---------- Work screen (Work.dc.html) ---------- */
+.page-title { gap:8px 24px; margin:0 0 24px; align-items:baseline; } .page-title h1, .page-title p { margin:0; }
+#view-work > .card, #view-work > .flex2, #view-work > .grid3 { margin:0 0 24px; }
+#view-work .card { padding:20px; margin:0; }
+#view-work .card h3 { font-size:14px; line-height:20px; margin:0 0 6px; } #view-work .card .gap { margin-top:16px; }
+.split2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:8px 32px; }
+.flex2 { display:flex; flex-wrap:wrap; gap:24px; align-items:stretch; } .flex2 > .card { flex:1 1 420px; min-width:0; }
+.grid3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); gap:24px; align-items:start; }
+.glist.rows { gap:0; max-height:360px; overflow:auto; padding:0; }
+.glist.rows li { background:transparent; border:0; border-top:1px solid var(--line); border-radius:0; box-shadow:none; padding:10px 2px; color:var(--ink); font-size:13px; line-height:18px; }
+.glist.rows li:first-child { border-top:0; }
+.glist.rows li.warn { color:var(--warn-t); } .glist.rows li.bad { color:var(--bad-t); } .glist.rows li.ok { color:var(--ok-t); border-style:solid; } .glist.rows li.muted { color:var(--ink3); border-style:solid; }
+.glist.rows li.link:hover { background:var(--well); }
+.did-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:8px; }
+button.did { width:100%; min-height:44px; justify-content:space-between; text-align:left; }
+.rule-top { border-top:1px solid var(--line); padding-top:16px; margin-top:16px; }
+#view-work .row.nw input { flex:1 1 160px; min-width:0; } #view-work .row.nw select { flex:0 0 auto; width:auto; }
+.tgt-grid .h { color:var(--ink2); border-bottom-color:var(--line); }

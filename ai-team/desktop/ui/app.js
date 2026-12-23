@@ -1558,7 +1558,7 @@
     } catch (err) { $("did-status").textContent = String(err); }
   }
 
-  $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "tone t-teal", text: f.label, onclick: () => openDidForm(k) })));
+  $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "did", type: "button", text: f.label, onclick: () => openDidForm(k) })));
 
 
   // Import leads: the CSV is saved like an attachment, then scripts\leads-import.ps1 runs on it (new rows only).

@@ -219,85 +219,50 @@
 
     <!-- Drafts -->
     <section class="view" id="view-work" hidden>
-      <div class="card" id="mail-card">
-        <div class="row between">
-          <h2>Follow-ups and mail check <span class="muted small" id="mc-when"></span></h2>
+      <div class="row page-title"><h1>Work</h1><p class="mut">Follow-ups, replies, jobs and everything you did by hand.</p></div>
+      <section class="card" id="mail-card">
+        <div class="head">
+          <div class="row"><h2>Follow-ups due</h2><span class="muted small" id="mc-when"></span></div>
           <button class="tone t-indigo" id="mc-run" data-runs="1" title="Reads Zoho Sent, Inbox and Drafts (read only), then matches them with your leads. Sends nothing.">Check Zoho now</button>
         </div>
         <div class="small" id="mc-sum"></div>
-        <div class="grid2 mc-grid">
-          <div>
-            <h3>Follow-ups due</h3>
-            <ul class="glist scrollbox short" id="mc-due"></ul>
-            <h3 class="gap">Coming up</h3>
-            <ul class="glist scrollbox short" id="mc-next"></ul>
-          </div>
-          <div>
-            <h3>Zoho drafts to delete (already sent or dropped)</h3>
-            <ul class="glist scrollbox short" id="mc-stale"></ul>
-            <h3 class="gap">Replied · Bounced</h3>
-            <ul class="glist scrollbox short" id="mc-rb"></ul>
-            <h3 class="gap">Drop a lead</h3>
-            <div class="row">
-              <input type="text" id="drop-lead" placeholder="email or domain" style="flex:1;min-width:160px">
-              <select id="drop-why" style="min-width:120px"><option>declined</option><option>bad lead</option><option>bounced</option><option>not a fit</option></select>
-              <button class="tone t-red" id="drop-go">Drop</button>
-            </div>
-            <div class="small muted" id="drop-status">No more emails or WhatsApp to them; their waiting drafts are rejected and Leads_Final says Dropped.</div>
-          </div>
+        <div class="split2">
+          <div><h3>Due now</h3><ul class="glist rows" id="mc-due"></ul></div>
+          <div><h3>Coming up</h3><ul class="glist rows" id="mc-next"></ul></div>
         </div>
+      </section>
+      <div class="flex2">
+        <section class="card">
+          <div class="head"><h2>Replies and bounces</h2><span class="sm mut">From the last Zoho check</span></div>
+          <ul class="glist rows" id="mc-rb"></ul>
+          <h3 class="gap">Zoho drafts to delete (already sent or dropped)</h3>
+          <ul class="glist rows" id="mc-stale"></ul>
+          <h3 class="gap">Drop a lead</h3>
+          <div class="row nw">
+            <input type="text" id="drop-lead" placeholder="email or domain">
+            <select id="drop-why" aria-label="Why"><option>declined</option><option>bad lead</option><option>bounced</option><option>not a fit</option></select>
+            <button class="tone t-red" id="drop-go">Drop</button>
+          </div>
+          <div class="small muted" id="drop-status">No more emails or WhatsApp to them; their waiting drafts are rejected and Leads_Final says Dropped.</div>
+        </section>
+        <section class="card" id="did-card">
+          <div class="head"><h2>I did it</h2></div>
+          <div class="did-grid" id="did-buttons"></div>
+          <div id="did-form" class="did-form" hidden></div>
+          <div class="small" id="did-status"></div>
+          <p class="sm mut">You send, post and apply yourself. Press once after you did it, and the tracker and targets count it.</p>
+        </section>
       </div>
       <div class="card" id="targets-card">
-        <div class="row between">
+        <div class="head">
           <h2>Targets vs actual <span class="muted small" id="tgt-when"></span></h2>
           <button class="tone t-indigo" id="tgt-refresh" data-runs="1" title="Sends what you logged to the tracker, then reads its Dashboard tab. Never deletes rows.">Update and read the tracker</button>
         </div>
         <div class="small muted" id="tgt-info"></div>
         <div class="scrollbox" id="tgt-table"></div>
       </div>
-      <div class="card" id="did-card">
-        <div class="row between">
-          <h2>I did it</h2>
-          <span class="muted small">You send, post and apply yourself. Press here after you did it, so the tracker and the counts stay right.</span>
-        </div>
-        <div class="row" id="did-buttons"></div>
-        <div id="did-form" class="did-form" hidden></div>
-        <div class="small" id="did-status"></div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <div class="row between"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
-          <ul class="glist scrollbox" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
-        </div>
-        <div class="card" id="work-side">
-          <h2>Import leads</h2>
-          <p class="muted small">A Lead Studio CSV export (or any CSV with Company, Email, Website, Country). Only new leads are added to Leads_Final; duplicates, suppressed addresses and people you already emailed are skipped. Canada and personal addresses are added on Hold. Nothing is sent.</p>
-          <div class="row">
-            <input type="file" id="leads-file" accept=".csv,text/csv" hidden>
-            <button class="tone t-indigo" id="leads-pick" data-runs="1">Choose CSV and import</button>
-            <span class="small" id="leads-status"></span>
-          </div>
-          <div class="small muted" id="leads-last"></div>
-          <h2 class="gap">WhatsApp today</h2>
-          <p class="muted small">Second touch only: email 1 went out 3+ days ago, no reply, a published WhatsApp number, not Canada, India, Pakistan or Bangladesh, max 3 a day. The morning plan drafts these; open each from Drafts, send it yourself in WhatsApp, then press I sent it.</p>
-          <div class="row"><button class="tone t-indigo" id="wa-refresh" data-runs="1">Work out today's list</button><span class="small" id="wa-status"></span></div>
-          <ul class="glist" id="wa-list"></ul>
-        </div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <div class="row between"><h2>SEO and client work this week</h2><span class="muted small" id="seo-sum"></span></div>
-          <p class="muted small">Your own SEO and client tasks (press SEO task done or Client work done above), plus website drafts the team put on a site as unpublished drafts. All go to SEO_Client_Work.</p>
-          <ul class="glist scrollbox short" id="seo-list"></ul>
-        </div>
-        <div class="card">
-          <div class="row between"><h2>Client hunt</h2><span class="muted small" id="hunt-sum"></span></div>
-          <p class="muted small">Bids, DMs and marketplace steps you logged (Bid or DM above). Follow-ups due today or earlier come first. All go to Client_Hunt.</p>
-          <ul class="glist scrollbox short" id="hunt-list"></ul>
-        </div>
-      </div>
       <div class="card" id="jobs-card">
-        <div class="row between">
+        <div class="head">
           <h2>Jobs</h2>
           <div class="row">
             <button class="tone t-indigo" id="jobs-find" data-runs="1" title="lead-growth searches job boards (read only), writes today's list and drafts applications. It never applies.">Find jobs now</button>
@@ -311,6 +276,38 @@
         <ul class="glist scrollbox" id="jobs-apps"></ul>
         <h3 class="gap">Found by the team (last 7 days)</h3>
         <ul class="glist scrollbox short" id="jobs-found"></ul>
+      </div>
+      <div class="grid3">
+        <section class="card">
+          <div class="head"><h2>SEO and client work</h2><span class="muted small" id="seo-sum"></span></div>
+          <p class="muted small">Your own SEO and client tasks (press SEO task done or Client work done), plus website drafts the team put on a site as unpublished drafts. All go to SEO_Client_Work.</p>
+          <ul class="glist rows" id="seo-list"></ul>
+        </section>
+        <section class="card">
+          <div class="head"><h2>Client hunt</h2><span class="muted small" id="hunt-sum"></span></div>
+          <p class="muted small">Bids, DMs and marketplace steps you logged (Bid or DM). Follow-ups due today or earlier come first. All go to Client_Hunt.</p>
+          <ul class="glist rows" id="hunt-list"></ul>
+        </section>
+        <section class="card" id="work-side">
+          <h2>Import leads</h2>
+          <p class="muted small">A Lead Studio CSV export (or any CSV with Company, Email, Website, Country). Only new leads are added to Leads_Final; duplicates, suppressed addresses and people you already emailed are skipped. Canada and personal addresses are added on Hold. Nothing is sent.</p>
+          <div class="row">
+            <input type="file" id="leads-file" accept=".csv,text/csv" hidden>
+            <button class="tone t-indigo" id="leads-pick" data-runs="1">Choose CSV and import</button>
+            <span class="small" id="leads-status"></span>
+          </div>
+          <div class="small muted" id="leads-last"></div>
+          <div class="rule-top">
+            <h2>WhatsApp today</h2>
+            <p class="muted small">Second touch only: email 1 went out 3+ days ago, no reply, a published WhatsApp number, not Canada, India, Pakistan or Bangladesh, max 3 a day. The morning plan drafts these; open each from Review, send it yourself in WhatsApp, then press I sent it.</p>
+            <div class="row"><button class="tone t-indigo" id="wa-refresh" data-runs="1">Work out today's list</button><span class="small" id="wa-status"></span></div>
+            <ul class="glist rows" id="wa-list"></ul>
+          </div>
+        </section>
+        <section class="card">
+          <div class="head"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
+          <ul class="glist rows" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
+        </section>
       </div>
     </section>
 
