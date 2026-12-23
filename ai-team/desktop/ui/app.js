@@ -1617,6 +1617,33 @@
   }
   workLoaders.push(loadSeoHunt);
 
+
+  // Targets vs actual: the tracker's Dashboard tab (its formulas count the work tabs against Weekly_KPI's TARGET rows).
+  async function loadTargetsActual() {
+    const d = await invoke("dashboard");
+    const box = $("tgt-table");
+    if (!d || !Array.isArray(d.rows) || !d.rows.length) {
+      $("tgt-when").textContent = ""; $("tgt-info").textContent = "Not read yet. Press Update and read the tracker (the plans do it after each tracker update).";
+      box.replaceChildren(); return;
+    }
+    const i = d.info || {};
+    $("tgt-when").textContent = "read " + d.read_at;
+    const loggedToday = workEntries.filter((e) => e.date === localDay()).length;
+    $("tgt-info").textContent = `Week ${i["This week"] || ""} (${i["Week starts"] || ""} to ${i["Week ends"] || ""}), ${i["Share of week gone"] || "?"} of the week gone.` +
+      (loggedToday ? ` You logged ${loggedToday} thing(s) here today; they count once the tracker is updated.` : "");
+    const head = ["Stream", "Measure", "Today", "This week", "Week target", "Status", "This month", "Month target"].map((h) => el("div", { class: "h", text: h }));
+    const cells = [];
+    for (const r of d.rows) {
+      const cls = r.week_status === "Behind" ? "bad-text" : r.week_status === "On track" || r.week_status === "Done" ? "ok-text" : "";
+      cells.push(el("div", { text: r.stream }), el("div", { class: "small", text: r.measure }), el("div", { text: r.today || "" }), el("div", { text: r.week || "" }),
+        el("div", { text: r.week_target || "" }), el("div", { class: cls, text: r.week_status || "" }), el("div", { text: r.month || "" }),
+        el("div", { text: (r.month_target || "") + (r.month_done ? " (" + r.month_done + ")" : "") }));
+    }
+    box.replaceChildren(el("div", { class: "tgt-grid" }, ...head, ...cells));
+  }
+  workLoaders.unshift(loadTargetsActual);
+  $("tgt-refresh").addEventListener("click", () => { runScript("push-tracker", "update the tracker"); runScript("read-dashboard", "read the Dashboard tab (reads only)"); });
+
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };
   function draftDidButton(d) {

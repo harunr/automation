@@ -278,3 +278,13 @@ WhatsApp is never the first touch, and you send every message yourself from What
   "Draft on site (unpublished, publish it yourself)").
 - **Client hunt**: your Bid or DM presses this week; any with a Next date of today or earlier shows first as a
   follow-up due. Each press is a Client_Hunt row.
+
+## Targets vs actual (Work tab)
+
+The tracker's **Dashboard** tab counts your work tabs (Outreach_Log, Applications, Content_Calendar,
+LinkedIn_Requests, Client_Hunt, SEO_Client_Work, Leads_Final) for today, this week and this month against the TARGET
+rows in Weekly_KPI. `scripts\read-dashboard.ps1` reads it (read only) after every tracker update in the morning,
+midday, evening and night plans, saves `state\dashboard.json` and writes `outbox\reports\<today>-targets.md`.
+
+The Work tab's first card shows that table; a measure behind its week target is red. **Update and read the tracker**
+sends what you logged and reads the numbers again. Targets come only from Weekly_KPI; the app never makes one up.
