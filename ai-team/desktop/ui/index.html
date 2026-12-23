@@ -16,6 +16,7 @@
       <button class="tab active" data-view="command" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5M12 18h7"></path></svg><span class="tl">Command</span><span class="nbadge zero">0</span></button>
       <button class="tab" data-view="work" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"></path></svg><span class="tl">Work</span><span class="nbadge zero">0</span></button>
       <button class="tab" data-view="drafts" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l3-8h10l3 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"></path></svg><span class="tl">Review</span><span class="pill nbadge" id="pending-count">0</span></button>
+      <button class="tab" data-view="projects" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="tl">Projects</span><span class="nbadge zero">0</span></button>
       <button class="tab" data-view="team" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 4 5-4 5-4-5zM6 13l3 4-3 4-3-4zM18 13l3 4-3 4-3-4z"></path></svg><span class="tl">Team</span><span class="nbadge zero">0</span></button>
       <button class="tab" data-view="logs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg><span class="tl">Logs</span><span class="nbadge zero">0</span></button>
       <button class="tab" data-view="settings" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span class="tl">Settings</span><span class="nbadge zero">0</span></button>
@@ -405,6 +406,31 @@
     </section>
 
     <!-- Team: one view per lead, with its workers -->
+    <section class="view" id="view-projects" hidden>
+      <div id="pj-list-view">
+        <div class="row page-title"><h1>Projects</h1><p class="mut">Add a site, and the team works it from audit to report. You approve each step.</p><span class="sp"></span><button class="primary" id="pj-add-toggle" type="button" aria-expanded="false">Add project</button></div>
+        <section class="card pj-new" id="pj-new" hidden>
+          <h2>New project</h2>
+          <div class="pj-form">
+            <label class="lab">Short name<input type="text" id="pj-id" placeholder="markupmarvel" spellcheck="false"></label>
+            <label class="lab">Website<input type="text" id="pj-url" placeholder="https://" spellcheck="false"></label>
+            <label class="lab">Type<select id="pj-kind"><option value="own">Own</option><option value="client">Client</option></select></label>
+            <label class="lab">Playbook<select id="pj-book"><option>SEO growth</option><option>Store launch</option><option>Amazon selling</option><option>Client hunt</option><option>Web build</option><option>Research</option></select></label>
+          </div>
+          <label class="lab">Goal<input type="text" id="pj-goal" placeholder="What should be true in 90 days?"></label>
+          <div class="row"><button class="primary" id="pj-make" type="button" data-runs="1">Start intake</button><span class="sm mut" id="pj-make-note">Intake reads the site (read only) and makes a setup proposal. You approve it in Settings &gt; Targets before any work.</span></div>
+        </section>
+        <div class="seg" role="group" aria-label="Project type" id="pj-seg">
+          <button type="button" data-t="all" aria-pressed="true">All <span class="num dim" id="pj-n-all">0</span></button>
+          <button type="button" data-t="you" aria-pressed="false">Needs approval <span class="num dim" id="pj-n-you">0</span></button>
+          <button type="button" data-t="own" aria-pressed="false">Own <span class="num dim" id="pj-n-own">0</span></button>
+          <button type="button" data-t="client" aria-pressed="false">Client <span class="num dim" id="pj-n-client">0</span></button>
+        </div>
+        <div class="pj-grid" id="pj-cards"></div>
+      </div>
+      <div id="pj-page" hidden></div>
+    </section>
+
     <section class="view" id="view-team" hidden>
       <div class="row page-title"><h1>Team</h1><p class="mut">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p></div>
       <div class="team-grid" id="leadlist"></div>

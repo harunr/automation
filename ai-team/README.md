@@ -240,6 +240,15 @@ what to change. Nothing is switched on until you press **Approve setup**: that a
 Live mode stays your own edit. Website plans run for every site whose `schedule` lists them, each with the lead its
 `leads` names (`schedule.json` uses `"target": "*"`).
 
+## 5b3. Projects (a site with a goal, from audit to report)
+
+The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, stage and gaps are saved in `config\projects.json`.
+
+- **Add project:** give a short name, the website, own or client, a playbook and the goal. Intake reads the site, read only, and makes a setup proposal. You approve it in Settings > Targets before any work.
+- **Run the audit:** the playbook's lead reads the site, read only, and writes `outbox\reports\<date>-<project>-gaps.md` with one gap per line (`- [P1] gap | days | lead-name`). **Import gaps from the audit** adds them to the gap list. You can also add, re-prioritise and tick gaps yourself.
+- **Start** on a gap runs its lead on that gap. It drafts only, and every change comes to Review first.
+- **Pause project** stops its scheduled runs (`"paused": true` in targets.json).
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

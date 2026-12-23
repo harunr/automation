@@ -1808,6 +1808,9 @@ struct TargetInfo {
     key_set: bool,
     posts: Option<u64>,
     snapshot_at: String,
+    /// own or client (from onboarding), and which lead does what there.
+    owner: String,
+    leads: serde_json::Value,
 }
 
 fn target_id_ok(id: &str) -> bool {
@@ -1849,6 +1852,8 @@ fn list_targets_in(t: &Path) -> Vec<TargetInfo> {
             key_set,
             posts,
             snapshot_at,
+            owner: jstr(cfg, "owner"),
+            leads: cfg.get("leads").cloned().filter(|x| x.is_object()).unwrap_or_else(|| serde_json::json!({})),
         });
     }
     out
@@ -2807,6 +2812,185 @@ fn set_schedule(app: AppHandle, state: State<AppState>, runs: Vec<RunTime>) -> R
     Ok(())
 }
 
+// ---------- Projects (Projects.dc.html): a target plus its goal, playbook, stage and gap list ----------
+// Saved in config\\projects.json, one entry per target id. Nothing here runs anything by itself.
+
+const PLAYBOOKS: &[&str] = &["SEO growth", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"];
+const GAP_STATUSES: &[&str] = &["pending", "running", "review", "done", "blocked"];
+
+#[derive(Deserialize, Serialize, Clone)]
+struct Gap {
+    id: String,
+    title: String,
+    priority: String,
+    days: u32,
+    lead: String,
+    status: String,
+}
+
+fn projects_path(t: &Path) -> PathBuf {
+    t.join("config").join("projects.json")
+}
+
+fn gap_ok(g: &Gap) -> bool {
+    todo_id_ok(&g.id)
+        && !g.title.trim().is_empty()
+        && g.title.chars().count() <= 200
+        && !g.title.chars().any(|c| c.is_control())
+        && TODO_PRIORITIES.contains(&g.priority.as_str())
+        && g.days <= 365
+        && GAP_STATUSES.contains(&g.status.as_str())
+        && (g.lead.starts_with("lead-") && g.lead.len() <= 40 && g.lead.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+}
+
+/// Every project's goal, playbook, kind, stage and gaps (config\\projects.json), by target id.
+#[tauri::command]
+fn get_projects(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&projects_path(&team(&app, &state)));
+    if v.is_object() { v } else { serde_json::json!({}) }
+}
+
+#[tauri::command]
+fn set_project(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    goal: Option<String>,
+    playbook: Option<String>,
+    kind: Option<String>,
+    stage: Option<u32>,
+    url: Option<String>,
+) -> Result<serde_json::Value, String> {
+    if !target_id_ok(&id) {
+        return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
+    }
+    let goal = goal.map(|g| g.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string());
+    if goal.as_ref().map(|g| g.chars().count() > 300).unwrap_or(false)
+        || playbook.as_deref().map(|p| !PLAYBOOKS.contains(&p)).unwrap_or(false)
+        || kind.as_deref().map(|k| !["own", "client"].contains(&k)).unwrap_or(false)
+        || stage.map(|x| x > 5).unwrap_or(false)
+        || url.as_deref().map(|u| !u.is_empty() && !web_url_ok(u)).unwrap_or(false)
+    {
+        return Err("Check the goal (300 characters at most), playbook, type and stage.".into());
+    }
+    let t = team(&app, &state);
+    let p = projects_path(&t);
+    let mut v = read_json_bom(&p);
+    if !v.is_object() {
+        v = serde_json::json!({});
+    }
+    let all = v.as_object_mut().unwrap();
+    let e = all.entry(id.clone()).or_insert_with(|| serde_json::json!({ "created": today(), "stage": 0, "gaps": [] }));
+    let o = e.as_object_mut().ok_or("Bad project.")?;
+    let mut what = vec![];
+    if let Some(g) = goal { o.insert("goal".into(), serde_json::json!(g)); what.push("goal".to_string()); }
+    if let Some(x) = playbook { what.push(format!("playbook {x}")); o.insert("playbook".into(), serde_json::json!(x)); }
+    if let Some(x) = kind { what.push(format!("{x}")); o.insert("kind".into(), serde_json::json!(x)); }
+    if let Some(x) = url { if !x.is_empty() { o.insert("url".into(), serde_json::json!(x)); } }
+    if let Some(x) = stage {
+        what.push(format!("stage {x}"));
+        o.insert("stage".into(), serde_json::json!(x));
+        let mut dates = o.get("stage_dates").cloned().filter(|d| d.is_object()).unwrap_or_else(|| serde_json::json!({}));
+        dates.as_object_mut().unwrap().insert(x.to_string(), serde_json::json!(today()));
+        o.insert("stage_dates".into(), dates);
+    }
+    let out = e.clone();
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", "project_set"), ("Target", id.as_str()), ("Note", &what.join(", "))]);
+    Ok(out)
+}
+
+/// Replaces a project's gap list (you add, edit or tick gaps on the project page).
+#[tauri::command]
+fn set_gaps(app: AppHandle, state: State<AppState>, id: String, gaps: Vec<Gap>) -> Result<(), String> {
+    if !target_id_ok(&id) || gaps.len() > 300 {
+        return Err("Bad project.".into());
+    }
+    if let Some(g) = gaps.iter().find(|g| !gap_ok(g)) {
+        return Err(format!("Check this gap: {}", g.title.chars().take(60).collect::<String>()));
+    }
+    let t = team(&app, &state);
+    let p = projects_path(&t);
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("Save the project first.")?;
+    e.insert("gaps".into(), serde_json::to_value(&gaps).map_err(|e| e.to_string())?);
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", "project_gaps"), ("Target", id.as_str()), ("Note", &format!("{} gap(s)", gaps.len()))]);
+    Ok(())
+}
+
+/// Reads gaps from the newest audit report for this project (outbox\\reports\\*-<id>-gaps.md), lines like
+/// "- [P1] Homepage images have no size | 1 | lead-developer", and adds the new ones (same title = same gap).
+#[tauri::command]
+fn import_gaps(app: AppHandle, state: State<AppState>, id: String) -> Result<serde_json::Value, String> {
+    if !target_id_ok(&id) {
+        return Err("Bad project.".into());
+    }
+    let t = team(&app, &state);
+    let dir = t.join("outbox").join("reports");
+    let suffix = format!("-{id}-gaps.md");
+    let mut files: Vec<String> = fs::read_dir(&dir).map_err(|_| "No reports yet. Run the audit first.".to_string())?
+        .filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(&suffix)).collect();
+    files.sort();
+    let name = files.pop().ok_or(format!("No audit report for {id} yet (outbox\\reports\\<date>{suffix}). Run the audit first."))?;
+    let text = String::from_utf8_lossy(&fs::read(dir.join(&name)).map_err(|e| e.to_string())?).to_string();
+    let found = parse_gaps(&text);
+    let p = projects_path(&t);
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("Save the project first.")?;
+    let mut gaps: Vec<Gap> = e.get("gaps").cloned().and_then(|g| serde_json::from_value(g).ok()).unwrap_or_default();
+    let mut added = 0;
+    for g in found {
+        if gaps.len() >= 300 { break; }
+        if gaps.iter().any(|x| x.title.eq_ignore_ascii_case(&g.title)) { continue; }
+        let mut g = g;
+        g.id = format!("gap-{}-{}", gaps.len() + 1, chrono::Local::now().format("%H%M%S"));
+        gaps.push(g);
+        added += 1;
+    }
+    e.insert("gaps".into(), serde_json::to_value(&gaps).map_err(|e| e.to_string())?);
+    if e.get("stage").and_then(|x| x.as_u64()).unwrap_or(0) < 2 && added > 0 {
+        e.insert("stage".into(), serde_json::json!(2));
+    }
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", "project_gaps"), ("Target", id.as_str()), ("File", name.as_str()), ("Note", &format!("{added} gap(s) imported"))]);
+    Ok(serde_json::json!({ "report": name, "added": added, "total": gaps.len() }))
+}
+
+fn parse_gaps(text: &str) -> Vec<Gap> {
+    let mut out = vec![];
+    for line in text.lines() {
+        let l = line.trim();
+        let Some(rest) = l.strip_prefix("- [") else { continue };
+        let Some((pri, rest)) = rest.split_once(']') else { continue };
+        let pri = pri.trim().to_uppercase();
+        if !TODO_PRIORITIES.contains(&pri.as_str()) { continue; }
+        let parts: Vec<&str> = rest.split('|').map(|x| x.trim()).collect();
+        let title: String = parts.first().copied().unwrap_or("").chars().filter(|c| !c.is_control()).take(200).collect();
+        if title.is_empty() { continue; }
+        let days = parts.get(1).and_then(|d| d.trim_end_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().ok()).unwrap_or(1).min(365);
+        let lead = parts.get(2).map(|x| x.to_string()).filter(|x| x.starts_with("lead-") && x.len() <= 40 && x.chars().all(|c| c.is_ascii_lowercase() || c == '-')).unwrap_or_else(|| "lead-engineer".into());
+        out.push(Gap { id: "gap-x".into(), title, priority: pri, days, lead, status: "pending".into() });
+    }
+    out
+}
+
+/// Pauses or resumes one target (config\\targets.json "paused"). A paused project gets no scheduled runs.
+#[tauri::command]
+fn set_target_paused(app: AppHandle, state: State<AppState>, id: String, paused: bool) -> Result<(), String> {
+    if !target_id_ok(&id) {
+        return Err("Bad target.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("config").join("targets.json");
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("That target is not in config\\targets.json.")?;
+    e.insert("paused".into(), serde_json::json!(paused));
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", if paused { "target_paused" } else { "target_resumed" }), ("Target", id.as_str())]);
+    Ok(())
+}
+
 /// Every item you marked Done (key -> date, title, source). Kept 60 days.
 #[tauri::command]
 fn done_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
@@ -3711,6 +3895,11 @@ pub fn run() {
             todo_today,
             todo_set,
             connections_status,
+            get_projects,
+            set_project,
+            set_gaps,
+            import_gaps,
+            set_target_paused,
             get_schedule,
             set_schedule,
             set_root,
@@ -3794,6 +3983,17 @@ mod tests {
         assert!(hhmm_ok("07:30") && hhmm_ok("23:59") && hhmm_ok("00:00"));
         assert!(DAY_CODES.len() == 7 && DAY_CODES.contains(&"Sat"));
         assert!(!hhmm_ok("24:00") && !hhmm_ok("7:30") && !hhmm_ok("07:60") && !hhmm_ok("ab:cd"));
+    }
+
+    #[test]
+    fn gaps_parse() {
+        let g = parse_gaps("# Gaps\n- [P1] Homepage images have no size | 1 | lead-developer\n- [p2] 14 directory listings | 5 days | lead-seo\n- [P9] bad\n- [P3] No lead given\n");
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[0].lead, "lead-developer");
+        assert_eq!(g[1].priority, "P2");
+        assert_eq!(g[1].days, 5);
+        assert_eq!(g[2].lead, "lead-engineer");
+        assert!(PLAYBOOKS.contains(&"SEO growth"));
     }
 
     #[test]
