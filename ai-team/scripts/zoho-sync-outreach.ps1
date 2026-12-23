@@ -82,6 +82,25 @@ foreach ($m in ($msgs | Sort-Object ts)) {
   $domain = ($email -split '@')[1]
   if ($ownDomains -contains $domain -or $skip -contains $email -or $skip -contains "@$domain" -or $skip -contains $domain) { continue }
   $date = [DateTimeOffset]::FromUnixTimeMilliseconds($m.ts).ToOffset($dhaka).ToString('yyyy-MM-dd')
+  $todayDhaka = [DateTimeOffset]::UtcNow.ToOffset($dhaka).ToString('yyyy-MM-dd')
+  if ($date -gt $todayDhaka) { $date = $todayDhaka }   # a sent mail is never dated in the future
+  # A row for this address dated after this mail was written ahead of the send (the planned date, not the real one):
+  # it becomes this mail's row with the real date, instead of a new step.
+  $ahead = @($rows | Where-Object { $_.email -eq $email -and $_.date -gt $date })
+  if ($ahead.Count -gt 0) {
+    $fix = $ahead[0]
+    $lines = [System.Collections.Generic.List[string]](Get-Content $log -Encoding UTF8)
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+      $cc = $lines[$k].Trim().Trim('|').Split('|') | ForEach-Object { $_.Trim() }
+      if ($cc.Count -ge 5 -and $cc[0] -eq $fix.date -and $cc[2].ToLower() -eq $email -and $cc[3] -eq "$($fix.step)") {
+        $lines[$k] = "| $date | $($cc[1]) | $($cc[2]) | $($cc[3]) | $($cc[4]) |"; break
+      }
+    }
+    Set-Content -Path $log -Encoding UTF8 -Value $lines
+    Write-Log 'outreach' "Row for $email dated $($fix.date) (ahead of the send) corrected to $date"
+    $fix.date = $date
+    continue
+  }
   $earlier = @($rows | Where-Object { $_.email -eq $email })
   # Already logged by hand (same day, same address): leave it.
   if (@($earlier | Where-Object { $_.date -eq $date }).Count -gt 0) { continue }
