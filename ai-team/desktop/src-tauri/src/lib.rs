@@ -4092,6 +4092,52 @@ fn parse_check_line(line: &str) -> Option<SelfCheck> {
     Some(c)
 }
 
+/// Phone remote: runs remote-sync.ps1 (today's to-do and % to Outcomora, and what you sent from the phone onto the
+/// to-do) and returns its REMOTE line: { on, pulled, run_now: [to-do ids to run now], reported, error }.
+/// It runs outside the run queue and does nothing without OUTCOMORA_URL and AGENT_TOKEN.
+#[tauri::command]
+async fn remote_sync(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let r = root(&app, &state);
+    if !looks_like_repo(&r) {
+        return Err("The automation folder is not set.".into());
+    }
+    let t = r.join("ai-team");
+    if paused_all(&t) || !(env_has_value(&t, "OUTCOMORA_URL").1 && env_has_value(&t, "AGENT_TOKEN").1) {
+        return Ok(serde_json::json!({ "on": false, "pulled": 0, "run_now": [], "reported": 0 }));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = powershell(&r, "remote-sync", &["-Quiet".to_string()]).spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
+        let out = child.stdout.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut s = String::new();
+            let _ = BufReader::new(out).read_to_string(&mut s);
+            s
+        });
+        let start = std::time::Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if start.elapsed().as_secs() > 90 => { let _ = child.kill(); break; }
+                Ok(None) => thread::sleep(std::time::Duration::from_millis(200)),
+                Err(_) => break,
+            }
+        }
+        Ok(parse_remote_line(&reader.join().unwrap_or_default()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn parse_remote_line(text: &str) -> serde_json::Value {
+    let v = text.lines().rev().find_map(|l| l.trim().strip_prefix("REMOTE: ").and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok()));
+    let mut v = v.filter(|x| x.is_object()).unwrap_or_else(|| serde_json::json!({ "on": true, "pulled": 0, "run_now": [], "reported": 0, "error": "no answer from remote-sync" }));
+    // Only to-do ids it just added may be run: rc-<letters, digits, ->.
+    let ids: Vec<serde_json::Value> = v.get("run_now").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str())
+        .filter(|x| x.starts_with("rc-") && todo_id_ok(x)).map(|x| serde_json::json!(x)).collect()).unwrap_or_default();
+    v["run_now"] = serde_json::json!(ids);
+    v
+}
+
 /// Runs scripts\self-test.ps1 (read only: power plan, Windows Update active hours, scheduled tasks, disk,
 /// git branch, Pause all, today's plans) and returns its CHECK lines. Stops it after SELF_TEST_SECS seconds.
 #[tauri::command]
@@ -4178,6 +4224,7 @@ pub fn run() {
             project_sources,
             hunt_found,
             list_prs,
+            remote_sync,
             open_pr,
             merge_pr,
             open_project_folder,
@@ -4474,6 +4521,10 @@ mod tests {
         assert!(repo_ok("harunr/outcomora") && !repo_ok("harunr") && !repo_ok("a/b/c") && !repo_ok("a/b c"));
         assert!(repo_path_ok("D:\\sites\\outcomora") && repo_path_ok("/home/x/repo"));
         assert!(!repo_path_ok("sites\\x") && !repo_path_ok("D:\\a\\..\\b") && !repo_path_ok("D:\\a\"b"));
+        let rv = parse_remote_line("Phone remote: 1\nREMOTE: {\"on\":true,\"pulled\":2,\"run_now\":[\"rc-abc123\",\"x; rm\",\"plan-1\"],\"reported\":0}\n");
+        assert_eq!(rv["pulled"], 2);
+        assert_eq!(rv["run_now"], serde_json::json!(["rc-abc123"]));
+        assert_eq!(parse_remote_line("junk")["error"], "no answer from remote-sync");
         let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
         let rep = root.join("outbox").join("reports");
         fs::create_dir_all(&rep).unwrap();

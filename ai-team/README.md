@@ -314,6 +314,17 @@ clone on this PC) under Project details.
 **Needs setup (once):** Git for Windows signed in to GitHub, and the GitHub CLI (`winget install GitHub.cli`, then
 `gh auth login`). Without gh the branch is still pushed and the app gives you the link to open the PR yourself.
 
+## 5b8. Phone remote (Outcomora)
+With `OUTCOMORA_URL` and `AGENT_TOKEN` in `config\.env`, the app runs `scripts\remote-sync.ps1` about every 5 minutes
+(and each session run does at its end). It sends today's to-do (Morning, Midday, Evening) and the day, week and month %
+to Outcomora, and takes what you typed in Outcomora's **Phone remote** card (Automation page, owner only): **Add to
+today's to-do** puts it on today's to-do for its lead's session; **Run it now** also starts it in the app's queue. Each
+shows its status back on the phone (running, ready for review, done, failed). A phone item only ever becomes a lead's task
+that drafts: it never runs a script, sends or posts, and Pause all stops it. Approvals on the phone work as before when
+Settings > Approvals is set to Outcomora.
+**Needs setup:** the Outcomora side is its own PR (harunr/outcomora, Phone remote). Merging it deploys Outcomora on
+Vercel; until then remote-sync finds no commands and the app goes on as before.
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

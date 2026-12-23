@@ -101,6 +101,8 @@ if ($n -gt 0 -or $rev -gt 0) {
 }
 # Night: the end-of-day summary, and open P1 work carried to tomorrow.
 if ($Plan -eq 'night') { try { & "$PSScriptRoot\todo-eod.ps1" } catch { Write-Log 'runner' "todo-eod failed: $_" } }
+# Phone remote: today's to-do and % to Outcomora, and what you sent from the phone onto the to-do (needs OUTCOMORA_URL).
+if (@('morning', 'midday', 'evening', 'night') -contains $Plan) { try { & "$PSScriptRoot\remote-sync.ps1" -Quiet | Out-Null } catch { Write-Log 'runner' "remote-sync failed: $_" } }
 Write-Audit 'plan_end' '' '' '' '' "$Plan, drafts today $n"
 Save-PlanRun $(if (Test-PausedAll) { 'stopped' } else { 'done' })
 Exit-Lock $planLock
