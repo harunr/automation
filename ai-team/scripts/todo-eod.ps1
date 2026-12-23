@@ -30,7 +30,7 @@ try {
     foreach ($c in $carry) {
       if ($ids.ContainsKey("$($c.id)")) { continue }
       $list.Add([pscustomobject][ordered]@{ id = "$($c.id)"; title = "$($c.title)"; detail = "$($c.detail)"; lead = "$($c.lead)"; session = "$($c.session)"; priority = "$($c.priority)"
-        status = 'pending'; source = 'carry'; key = "$($c.key)"; done_key = "$($c.done_key)"; task = "$($c.task)"; target = ''; at = ''; note = "Carried from $Today$(if ($c.note) { ': ' + $c.note })"; drafts = 0; updated = (Get-Date).ToString('s') })
+        status = 'pending'; source = 'carry'; key = "$($c.key)"; done_key = "$($c.done_key)"; task = "$($c.task)"; target = "$($c.target)"; at = ''; note = "Carried from $Today$(if ($c.note) { ': ' + $c.note })"; drafts = 0; updated = (Get-Date).ToString('s') })
     }
     $n.items = [object[]]$list.ToArray()
     Save-Todo $n $tomorrow

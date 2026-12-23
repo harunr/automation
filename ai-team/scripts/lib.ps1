@@ -567,6 +567,35 @@ function Set-TodoItem([string]$Id, [hashtable]$Data, [string]$Date = $Today) {
     Save-Todo $t $Date
   } catch { Write-Log 'todo' "to-do item $Id not updated: $_" } finally { Exit-Lock $lk }
 }
+# Projects (config\projects.json, edited by the app's project page). A to-do item for a gap has key "gap|<project>|<gap id>".
+function Get-Projects {
+  $f = Join-Path $Team 'config\projects.json'
+  if (-not (Test-Path $f)) { return $null }
+  try { return (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Write-Log 'todo' "projects.json not read: $_"; return $null }
+}
+# Moves one gap along when its to-do item runs (running, review, blocked). A gap you set to done stays done.
+function Set-ProjectGap([string]$Project, [string]$GapId, [string]$Status) {
+  if ($Project -notmatch '^[a-z0-9][a-z0-9-]{0,40}$' -or $GapId -notmatch '^[a-z0-9-]{1,80}$' -or @('running', 'review', 'blocked') -notcontains $Status) { return }
+  $f = Join-Path $Team 'config\projects.json'
+  $lk = Enter-Lock 'projects' 1
+  try {
+    $p = Get-Projects
+    if (-not $p -or -not $p.$Project) { return }
+    $g = @($p.$Project.gaps | Where-Object { $_ -and "$($_.id)" -eq $GapId })[0]
+    if (-not $g -or "$($g.status)" -eq 'done') { return }
+    $g.status = $Status
+    $tmp = "$f.tmp"
+    [IO.File]::WriteAllText($tmp, ($p | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+    Move-Item -Force $tmp $f
+  } catch { Write-Log 'todo' "gap $GapId of $Project not updated: $_" } finally { Exit-Lock $lk }
+}
+function Set-GapFromTodo([string]$TodoId, [string]$Status) {
+  $t = Read-Todo
+  if (-not $t) { return }
+  $it = @($t.items | Where-Object { $_ -and $_.id -eq $TodoId })[0]
+  if (-not $it -or "$($it.key)" -notmatch '^gap\|([a-z0-9-]+)\|([a-z0-9-]+)$') { return }
+  Set-ProjectGap $Matches[1] $Matches[2] $Status
+}
 function Get-TodoRules {
   $f = Join-Path $Team 'config\todo-rules.json'
   try { $r = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }

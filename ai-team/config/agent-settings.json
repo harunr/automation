@@ -27,7 +27,10 @@
       "Agent(worker-growth-jobscout)",
       "Agent(worker-marketing-writer)",
       "Agent(worker-seo-brief)",
-      "Agent(worker-seo-page-check)"
+      "Agent(worker-seo-page-check)",
+      "Agent(worker-seo-technical)",
+      "Agent(worker-seo-authority)",
+      "Agent(worker-seo-citations)"
     ],
     "deny": [
       "Read(./ai-team/config/.env)",
