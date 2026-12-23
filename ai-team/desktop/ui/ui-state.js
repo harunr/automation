@@ -297,3 +297,17 @@
     if (sel && !sel.dataset.segWired) { sel.dataset.segWired = "1"; sel.addEventListener("change", draw); draw(); }
   });
 })();
+
+// ---------- Top bar engine status (Topbar.dc.html) ----------
+(() => {
+  "use strict";
+  window.wtEngines = (rows) => {
+    const box = document.getElementById("top-engines"); if (!box) return;
+    box.replaceChildren(...(rows || []).map((r) => {
+      const s = document.createElement("span"); s.className = "eng" + (r.idle ? " idle" : "") + (r.st === "working" ? " on" : ""); s.title = r.title || "";
+      const b = document.createElement("b"); b.textContent = r.name;
+      s.append(b, document.createTextNode(" " + r.st));
+      return s;
+    }));
+  };
+})();
