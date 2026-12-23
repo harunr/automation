@@ -89,3 +89,53 @@ try {
 $h = Get-HoursConfig
 if (Test-PausedAll) { Out-Check 'Pause all' 'bad' 'ON: nothing runs. Press Resume all at the top' } else { Out-Check 'Pause all' 'ok' 'off' }
 Out-Check 'Days off' 'ok' "$(if (@($h.days_off).Count) { @($h.days_off) -join ', ' } else { 'none' }); quiet hours $(if ($h.quiet_start) { "$($h.quiet_start)-$($h.quiet_end)" } else { 'off' })"
+
+# Today's plans: which ran, and whether one was run twice (a second run makes second drafts).
+try {
+  $rf = Join-Path $Team 'state\plan-runs.json'
+  $today = if (Test-Path $rf) { (Get-Content $rf -Raw -Encoding UTF8 | ConvertFrom-Json).$Today } else { $null }
+  if (-not $today) { Out-Check "Today's plans" 'ok' 'none ran yet today' }
+  else {
+    $parts = @(); $lvl = 'ok'
+    foreach ($q in $today.PSObject.Properties) {
+      $parts += "$($q.Name) $($q.Value.status) $($q.Value.started)$(if ($q.Value.forced) { ' (run again by you)' })"
+      if ("$($q.Value.status)" -eq 'running') {
+        try { if (((Get-Date) - [datetime]::ParseExact("$Today $($q.Value.started)", 'yyyy-MM-dd HH:mm', $null)).TotalHours -gt 3) { $lvl = 'warn'; $parts[-1] += ' (stuck over 3 hours: check Logs)' } } catch {}
+      }
+    }
+    Out-Check "Today's plans" $lvl ($parts -join '; ')
+  }
+} catch { Out-Check "Today's plans" 'warn' 'could not read state\plan-runs.json' }
+
+# Last result of each scheduled task (0 = fine; 267011 = has not run yet).
+try {
+  $badRuns = @()
+  foreach ($t in @(Get-ScheduledTask -TaskPath '\WebtrickerAI\' -ErrorAction Stop)) {
+    $i = $t | Get-ScheduledTaskInfo
+    if ($i.LastTaskResult -ne 0 -and $i.LastTaskResult -ne 267011 -and $i.LastTaskResult -ne 267009) { $badRuns += "$($t.TaskName) ($($i.LastTaskResult), $($i.LastRunTime.ToString('MMM d HH:mm')))" }
+  }
+  if ($badRuns.Count) { Out-Check 'Scheduled run results' 'warn' "last run ended with an error: $($badRuns -join ', '). Open Logs for that day" }
+  else { Out-Check 'Scheduled run results' 'ok' 'every task that ran ended fine' }
+} catch {}
+
+# Guards that stop double emails (PR #25).
+try {
+  $ra = Get-Content (Join-Path $PSScriptRoot 'run-agent.ps1') -Raw
+  if ($ra -match 'duplicate_recipient') { Out-Check 'Double-email guard' 'ok' 'on: a second email to one address is flagged, and Zoho gets one per address in 3 days' }
+  else { Out-Check 'Double-email guard' 'warn' 'not in this version yet (PR #25): approve follow-ups one by one, never two to one address' }
+} catch {}
+
+# Parts that have never run on this PC yet, from the audit log. Each is a one-time check you can do.
+try {
+  $audit = Join-Path $Team 'logs\audit.csv'
+  $acts = @{}
+  if (Test-Path $audit) { foreach ($r in (Import-Csv $audit -Encoding UTF8)) { $acts["$($r.Action)"] = $true } }
+  $todo = @()
+  if (-not $acts['engine_fallback']) { $todo += 'engine fallback (Settings > Engines: switch the first engine off, run one small task, switch it back on)' }
+  if (-not $acts['handoff']) { $todo += 'hand-off (Command: lead-engineer with a target, a task that needs two leads)' }
+  if (-not $acts['target_inspected']) { $todo += 'site check (Settings > Targets > Add a site > Check site)' }
+  if (-not (Test-Path (Join-Path $Team 'state\tracker-batches.jsonl'))) { $todo += 'tracker update (Settings > Tracker > Update tracker now)' }
+  if (-not $acts['backup']) { $todo += 'backup (Settings > Backups > Back up now)' }
+  if ($todo.Count) { Out-Check 'Not tried on this PC yet' 'warn' ($todo -join '; ') }
+  else { Out-Check 'Not tried on this PC yet' 'ok' 'fallback, hand-off, site check, tracker update and backup have all run here' }
+} catch {}

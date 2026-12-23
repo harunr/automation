@@ -208,3 +208,9 @@ text and the runner turns it into drafts.
 - Moving from Claude Pro to Max needs no change here: log in again once (Today > Log in Claude for the AI team).
   The Claude Code CLI must stay installed (`npm install -g @anthropic-ai/claude-code`); you never need to open it.
 Without a saved list the app keeps the old order (FreeLLMAPI for public work, then Claude, then Gemini).
+
+## Plans run once a day
+`run-plan.ps1` records each plan's run in `state\plan-runs.json`. A second run of the same plan on the same day is
+skipped (a second run makes second drafts for the same people). The app asks before it runs a plan again
+(`-Force`). Self-test shows today's plans, the last result of each scheduled task, whether the double-email
+guard is in, and which parts (engine fallback, hand-off, site check, tracker update, backup) have never run on this PC.

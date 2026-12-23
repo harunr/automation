@@ -840,7 +840,10 @@ if (-not $result) {
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
 }
-if ($tried.Count -gt 0) { Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" 'progress' }
+if ($tried.Count -gt 0) {
+  Send-Alert "Webtricker AI: $Agent ran on $used after: $($tried -join '; ')" 'progress'
+  Write-Audit 'engine_fallback' $Agent $used $Target '' (Get-Short1 ($tried -join '; ') 180)
+}
 Say "Done on $used. Log: $($result.log)"
 Say "PHASE: done on $used"
 Write-Log 'runner' "$Agent ok on $used"
