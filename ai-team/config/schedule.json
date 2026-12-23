@@ -27,7 +27,8 @@
     "after": [
       "push-drafts.ps1",
       "zoho-make-drafts.ps1",
-      "push-tracker.ps1"
+      "push-tracker.ps1",
+      "read-dashboard.ps1"
     ]
   },
   "midday": {
@@ -47,7 +48,8 @@
     "after": [
       "push-drafts.ps1",
       "zoho-make-drafts.ps1",
-      "push-tracker.ps1"
+      "push-tracker.ps1",
+      "read-dashboard.ps1"
     ]
   },
   "evening": {
@@ -64,7 +66,8 @@
     ],
     "after": [
       "push-drafts.ps1",
-      "push-tracker.ps1"
+      "push-tracker.ps1",
+      "read-dashboard.ps1"
     ]
   },
   "night": {
@@ -84,7 +87,8 @@
     "after": [
       "push-metrics.ps1",
       "zoho-make-drafts.ps1",
-      "push-tracker.ps1"
+      "push-tracker.ps1",
+      "read-dashboard.ps1"
     ]
   },
   "weekly_sunday": {

@@ -197,6 +197,14 @@
 
     <!-- Drafts -->
     <section class="view" id="view-work" hidden>
+      <div class="card" id="targets-card">
+        <div class="row between">
+          <h2>Targets vs actual <span class="muted small" id="tgt-when"></span></h2>
+          <button class="tone t-indigo" id="tgt-refresh" data-runs="1" title="Sends what you logged to the tracker, then reads its Dashboard tab. Never deletes rows.">Update and read the tracker</button>
+        </div>
+        <div class="small muted" id="tgt-info"></div>
+        <div class="scrollbox" id="tgt-table"></div>
+      </div>
       <div class="card" id="did-card">
         <div class="row between">
           <h2>I did it</h2>

@@ -43,6 +43,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
     ("whatsapp-candidates", "Work out today's WhatsApp list: email 1 sent 3+ days ago, no reply, a published WhatsApp number, max 3 (reads only)"),
+    ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
@@ -2940,6 +2941,12 @@ fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<
     out
 }
 
+/// The tracker's Dashboard numbers as last read by scripts\read-dashboard.ps1 (state\dashboard.json).
+#[tauri::command]
+fn dashboard(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    read_json_bom(&team(&app, &state).join("state").join("dashboard.json"))
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -3424,7 +3431,8 @@ pub fn run() {
             open_link,
             whatsapp_list,
             save_jobs,
-            jobs_found
+            jobs_found,
+            dashboard
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
