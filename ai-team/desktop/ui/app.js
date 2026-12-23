@@ -1503,7 +1503,7 @@
         el("span", { class: "sp" }),
         el("span", { class: "pr " + p.toLowerCase(), title: "Priority " + p }, el("i"), el("i"), el("i"), el("span", { text: " " + p }))),
       el("h3", { text: i.title }),
-      i.note ? el("p", { class: "sm mut", text: i.note }) : i.source === "carry" ? el("p", { class: "sm mut", text: "Carried from yesterday" }) : null,
+      i.note ? el("p", { class: "sm mut", text: i.note }) : i.source === "carry" ? el("p", { class: "sm mut", text: "Carried from yesterday" }) : i.source === "remote" ? el("p", { class: "sm mut", text: "Sent from your phone" }) : i.source === "gap" ? el("p", { class: "sm mut", text: i.detail || "From an approved project plan" }) : null,
       el("div", { class: "row" }, el("span", { class: "st-chip " + sc, text: sl }), el("span", { class: "sp" }), mark, act, at ? el("span", { class: "xs dim num", text: at }) : null));
     return card;
   }
@@ -1968,6 +1968,25 @@
   loadGlance();
   setInterval(loadGlance, 60000);
   setInterval(loadTodo, 60000);
+  // Phone remote (Outcomora): every 5 minutes send today's to-do and %, and take what you sent from the phone.
+  // A "run now" from the phone is queued here like Start now; it drafts only.
+  let remoteBusy = false;
+  async function remoteTick() {
+    if (remoteBusy) return;
+    remoteBusy = true;
+    try {
+      const r = await invoke("remote_sync");
+      if (!r || !r.on) return;
+      if (r.pulled) {
+        await loadTodo();
+        const items = (todoData && Array.isArray(todoData.items)) ? todoData.items : [];
+        for (const id of r.run_now || []) { const i = items.find((x) => x.id === id && x.status === "pending"); if (i) startTodo(i); }
+        if (window.wtToast) window.wtToast("ok", `${r.pulled} item(s) from your phone`, (r.run_now || []).length ? "Run now items are in the queue; the rest are on today's to-do." : "They are on today's to-do.");
+      }
+    } catch (_) { /* try again next time */ } finally { remoteBusy = false; }
+  }
+  setTimeout(remoteTick, 20000);
+  setInterval(remoteTick, 300000);
 
   async function loadToday() {
     loadPlan();
