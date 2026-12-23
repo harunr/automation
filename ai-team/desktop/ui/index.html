@@ -335,7 +335,7 @@
     </section>
 
     <section class="view" id="view-drafts" hidden>
-      <div class="row review-title"><h1>Review</h1><p class="mut">Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve &amp; send.</p></div>
+      <div class="row review-title"><h1>Review</h1><p class="mut" id="review-sub">Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve &amp; send.</p></div>
       <div class="row review-bar">
         <div class="seg" role="group" aria-label="Status" id="draft-seg"></div>
         <label class="sr" for="draft-filter">Status</label>
@@ -495,6 +495,10 @@
               </select>
               <button id="save-approvals" class="tone t-teal">Save</button>
             </div>
+            <h2>When you approve an email</h2>
+            <label class="inline"><input type="radio" name="approve-mode" value="draft"> Make it a Zoho draft. You send it from Zoho.</label>
+            <label class="inline"><input type="radio" name="approve-mode" value="send"> Send it for me from Zoho, 10 seconds after I press Approve and send. Undo stops it. The daily cap and the suppression list still apply.</label>
+            <p class="muted small">Only the email you approve is sent, one by one. Posts, job applications and website drafts are never sent or published by the app.</p>
             <h2>Approval mode</h2>
             <p class="muted" id="mode-text"></p>
           </div>
