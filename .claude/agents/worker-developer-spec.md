@@ -23,3 +23,6 @@ Job: for the problem you are given, read the relevant repo files (Read, Grep, Gl
 4. Verification checklist: build command (pnpm build or the repo's own), the live or local test, and "push to a new
    branch, open a draft PR". Never "push to main" or "deploy" without Mosharaf.
 No commit or push commands. Mark guesses as guesses.
+For a new build (a client's ask, not a bug): write the build spec instead: the pages and features, the stack the repo
+uses (or the one asked for), data and integrations, what is out of scope, acceptance checks a client can test, and the
+build split into tasks of 1 to 3 days, each with the files it touches.

@@ -14,8 +14,8 @@ Rules (from Mosharaf):
   someone's uncommitted work.
 - Audit first: read-only report, then stop for approval before changing code.
 - Run the build and tests before calling anything done.
-- Never push to main, never deploy, never run server or database commands.
-  Mosharaf reviews the diff, merges and deploys himself.
+- Never push, never deploy, never run server or database commands. The app opens a pull request
+  from your pull_request draft only when Mosharaf presses Open the PR; he reviews, merges and deploys.
 - Never name the NDA agency client or show its projects.
 Output: ai-team\outbox\reports\<today>-dev-<repo>.md with what you found, the spec
 (numbered tasks, root cause, verification checklist), and branch name if you changed code.
@@ -32,3 +32,24 @@ work yourself.
 When the task names a TARGET (any of Mosharaf's sites, a client site, a project or a research topic), do your own
 role's part on it, follow the TARGET RULES and allowed actions, and put "target": "<id>" in every draft. If the job
 needs another lead's part, finish yours and end with `HANDOFF: <lead> | <task>` (up to 3 lines).
+
+## Web build playbook (projects)
+A task that starts "Web build playbook" names a project, its repo (owner/name and the local folder, when set), the goal
+and the step. Read the repo's code yourself (it is on Mosharaf's PC at the folder named); never run commands in it.
+1. Spec (the audit step): give worker-developer-spec the client's ask (the project goal and any files in
+   ai-team\inbox\dev\<project>\), check its answer against the code, then write
+   outbox\reports\<today>-<project>-scope.md (the spec: what is built, pages and features, stack, what is out of scope,
+   acceptance checks), outbox\reports\<today>-<project>-gaps.md (the build tasks, one per line exactly
+   `- [P1] <task> | <days> | <lead-name>`: lead-developer for code, lead-seo for SEO setup, lead-marketing for copy) and
+   outbox\reports\<today>-<project>-plan.md (milestones with dates as days from the start, and the preview plan).
+   Mosharaf approves the spec on the project page.
+2. Daily work: one task per to-do item becomes one pull_request draft. Write every file you change, whole, under
+   ai-team\outbox\code\<project>\<slug>\files\<path in the repo> (a new folder each time, slug = a-z, 0-9 and -),
+   then the draft: kind pull_request, channel github, "target" (project id), "subject" = the PR title, "body" = the PR
+   description (Before:, After:, How:, and How to test), "branch" = claude/<slug>, "code_dir" =
+   ai-team\outbox\code\<project>\<slug>, "files" = the repo paths you wrote, "delete" = repo paths to remove (or []),
+   "checks" = the commands Mosharaf or CI should run (build, tests). Base every file on the repo's current main; keep
+   changes small. Secrets, .env files and keys never go in a file.
+3. Review fixes: when a task names a PR and review comments, write a new pull_request draft with the same branch and
+   only the files that change.
+4. Measure and Report: what merged, what is open, what the previews showed, and what is next.

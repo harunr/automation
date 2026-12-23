@@ -49,7 +49,7 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
 ## Draft format (one file per item, UTF-8 JSON)
 {
   "agent": "lead-collections",
-  "kind": "email | follow_up | invoice_reminder | whatsapp | linkedin_post | linkedin_comment | linkedin_connect | facebook_post | job_application | chat_reply | blog_post | blog_revision | proposal | citation | listing",
+  "kind": "email | follow_up | invoice_reminder | whatsapp | linkedin_post | linkedin_comment | linkedin_connect | facebook_post | job_application | chat_reply | blog_post | blog_revision | proposal | citation | listing | pull_request",
   "channel": "zoho | whatsapp | linkedin | facebook | upwork | job_site | chat | website",
   "to": "address, profile URL or empty",
   "to_name": "",
@@ -73,6 +73,10 @@ Mosharaf creates the account, does any CAPTCHA or terms box and submits; never p
 A listing draft (kind listing, channel shopify or amazon) is one product listing: "target" (project id), "target_url"
 = the product page if it exists, "subject" = the product title, "body" = plain text with the parts Title, Bullets,
 Description, Search terms, Image brief. Nothing changes in a store until Mosharaf or the client puts it in.
+A pull_request draft (kind pull_request, channel github, lead-developer only) is one change to a project's repo:
+"target", "subject" = PR title, "body" = PR description, "branch" = claude/<slug>, "code_dir" =
+ai-team\outbox\code\<project>\<slug> holding each changed file whole under files\<repo path>, "files", "delete" and
+"checks". The app pushes the branch and opens a draft PR only when Mosharaf presses Open the PR; he merges and deploys.
 File name: <agent>-<kind>-<short-slug>.json, always inside ai-team\outbox\drafts\<today>\ (never directly in
 ai-team\outbox\drafts\). Never overwrite or edit an existing draft file: if the name is taken, add -2, -3 and so on.
 The runner keeps the old file and saves your version under a new name if you do.

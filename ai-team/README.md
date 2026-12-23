@@ -297,6 +297,23 @@ week** on the project page) and products export; Amazon Seller Central Business 
 Jungle Scout (paid) for Amazon sales estimates, without which the research gives no unit or revenue figures. A Shopify
 Admin API key and Amazon SP-API registration would make it automatic later; neither is set up yet.
 
+## 5b7. Web build playbook (spec, PRs, previews)
+For a project with the **Web build** playbook, set **GitHub repo** (owner/name) and **Local folder of the repo** (a git
+clone on this PC) under Project details.
+1. **Spec:** Run the audit. lead-developer and worker-developer-spec read the code and the client's ask (files in
+   `ai-team\inbox\dev\<project>\`) and write the spec (scope), the build tasks (gaps) and the milestones (plan).
+   Import the tasks and press **Approve the plan**.
+2. **Daily work:** each task becomes a **pull_request** draft in Review: the PR title and description, the branch
+   `claude/<slug>`, the files it changes (written whole under `ai-team\outbox\code\<project>\<slug>\files\`) and the
+   checks to run. Approve it, then **Open the PR**: the app makes the branch from origin/main in a separate worktree
+   (your own working copy is not touched), commits, pushes the branch with your git sign-in and opens a draft PR with
+   the GitHub CLI. Paths outside the repo, `.git` and secrets files (`.env`, keys) are refused.
+3. **Preview and merge:** the host's preview link (Vercel, Netlify) shows on the PR; **PR #n on GitHub** opens it.
+   **Merge** merges it on GitHub after you confirm. A repo that deploys from main goes live then; any other
+   production deploy stays yours.
+**Needs setup (once):** Git for Windows signed in to GitHub, and the GitHub CLI (`winget install GitHub.cli`, then
+`gh auth login`). Without gh the branch is still pushed and the app gives you the link to open the PR yourself.
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines
