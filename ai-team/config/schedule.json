@@ -3,7 +3,8 @@
     "before": [
       "sync-90d.ps1",
       "zoho-fetch-inbox.ps1",
-      "zoho-sync-outreach.ps1"
+      "zoho-sync-outreach.ps1",
+      "whatsapp-candidates.ps1"
     ],
     "agents": [
       {
@@ -12,7 +13,7 @@
       },
       {
         "agent": "lead-collections",
-        "task": "Draft today's cold email and follow-up steps."
+        "task": "Draft today's cold email and follow-up steps, and WhatsApp second-touch messages for the people in state\\whatsapp-candidates.json (none if it is empty)."
       },
       {
         "agent": "lead-marketing",

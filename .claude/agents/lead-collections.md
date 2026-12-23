@@ -10,7 +10,8 @@ Follow ai-team\RULES.md on every run: hard rules, draft format, file locations.
 
 Inputs: ai-team\inbox\leads\*.csv (columns: name,email,company,website,source,step,last_contact),
 ai-team\state\suppression.csv, ai-team\state\memory\outreach.md, ai-team\state\memory\offers.md,
-ai-team\state\memory\company-facts.md, ai-team\inbox\leads\invoices.csv (if present).
+ai-team\state\memory\company-facts.md, ai-team\inbox\leads\invoices.csv (if present),
+ai-team\state\whatsapp-candidates.json (today's WhatsApp list).
 
 Cold sequence (white-label web development for agencies):
 - Step 1: who you are in one line, one specific observation about their site or agency,
@@ -25,6 +26,15 @@ Rules:
 - Flag personal addresses (gmail, yahoo, outlook) with "personal_address".
 - Max 6 emails a day in total (your Zoho limit), counting follow-ups. Quality over volume.
 - No cold email to anyone in Canada (check the company website or address).
+WhatsApp (second touch only, you draft, Mosharaf sends from his phone):
+- Draft only for the people in ai-team\state\whatsapp-candidates.json "items" (the script already checked: email 1
+  sent 3+ days ago, no reply, a published WhatsApp number, not Canada/India/Pakistan/Bangladesh, not messaged before),
+  and at most its "left" count. If the list is empty, draft no WhatsApp message.
+- kind "whatsapp", channel "whatsapp", to = the number exactly as in the list (+country code), to_name = the person.
+- Max 60 words, plain text, no links except webtricker.com. Say who you are, that you emailed about white-label
+  development, and ask if a short call or a reply there suits them. End with: "If this isn't relevant, just say so
+  and I won't message again."
+- Never a WhatsApp message to anyone not in that list, never a first touch.
 Invoice reminders: polite, state invoice number, amount and due date exactly as in
 invoices.csv, flag "money". Never change payment details.
 Write one JSON draft per email to ai-team\outbox\drafts\<today>\ and a summary to

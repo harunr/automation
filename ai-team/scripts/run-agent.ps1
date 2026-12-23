@@ -745,6 +745,17 @@ $script:secondVersions = @{}
 # An agent must not change it: a row it writes ahead of the send (with the planned date) shifts every date after it.
 $outreachFile = Join-Path $Team 'state\memory\outreach.md'
 $outreachBefore = if (Test-Path $outreachFile) { [IO.File]::ReadAllBytes($outreachFile) } else { $null }
+# Today's WhatsApp list (whatsapp-candidates.ps1): a whatsapp draft must be for a number on it, once, within "left".
+function Get-WhatsAppList {
+  $h = @{ nums = @{}; left = 0; used = @{}; count = 0 }
+  $f = Join-Path $Team 'state\whatsapp-candidates.json'
+  if (-not (Test-Path $f)) { return $h }
+  try { $w = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $h }
+  if ("$($w.date)" -ne $Today) { return $h }
+  $h.left = [int]$w.left
+  foreach ($i in @($w.items)) { $h.nums[("$($i.whatsapp)" -replace '\D', '')] = $true }
+  return $h
+}
 # Email drafts that already exist for an address (not rejected, last 7 days): a second one is flagged duplicate_recipient.
 function Get-OpenEmailDrafts {
   $status = @{}
@@ -814,7 +825,7 @@ if ($null -ne $outreachBefore -and (Test-Path $outreachFile)) {
     Write-Audit 'outreach_edit_blocked' $Agent '' $Target (Split-Path $keep -Leaf) ''
   }
 }
-$openEmail = $null
+$openEmail = $null; $waList = $null
 
 $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
   Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
@@ -863,6 +874,24 @@ if ($newDrafts.Count) {
         [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
         Say "FLAG: $(Split-Path $p -Leaf) marked duplicate_recipient ($dupNote)."
         Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'duplicate_recipient'
+      }
+      # WhatsApp: never a first touch, only the people on today's list, max its "left" count.
+      if ("$($d.kind)" -eq 'whatsapp') {
+        if ($null -eq $waList) { $waList = Get-WhatsAppList }
+        $num = "$($d.to)" -replace '\D', ''
+        $waNote = ''
+        if (-not $num -or -not $waList.nums.ContainsKey($num)) { $waNote = "not on today's WhatsApp list (state\whatsapp-candidates.json)" }
+        elseif ($waList.used.ContainsKey($num)) { $waNote = 'a second WhatsApp draft to this number; approve only one' }
+        else { $waList.count++; if ($waList.count -gt $waList.left) { $waNote = "over today's WhatsApp limit ($($waList.left) left)" } }
+        if ($num) { $waList.used[$num] = $true }
+        if ($waNote) {
+          $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+          $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'whatsapp_check' | Select-Object -Unique) -Force
+          $d | Add-Member -NotePropertyName whatsapp_note -NotePropertyValue $waNote -Force
+          [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+          Say "FLAG: $(Split-Path $p -Leaf) marked whatsapp_check ($waNote)."
+          Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'whatsapp_check'
+        }
       }
       if ($why.Count) {
         $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }

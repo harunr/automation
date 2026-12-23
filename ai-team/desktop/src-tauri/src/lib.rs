@@ -42,6 +42,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
+    ("whatsapp-candidates", "Work out today's WhatsApp list: email 1 sent 3+ days ago, no reply, a published WhatsApp number, max 3 (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
@@ -188,6 +189,9 @@ struct Draft {
     slug: String,
     seo_title: String,
     seo_description: String,
+    /// What the runner noticed (duplicate_note, whatsapp_note, risk_notes), shown under the draft.
+    note: String,
+    target_url: String,
 }
 
 #[derive(Serialize)]
@@ -847,6 +851,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
+                    note: ["duplicate_note", "whatsapp_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    target_url: jstr(&v, "target_url"),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -868,6 +874,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: String::new(),
                     seo_title: String::new(),
                     seo_description: String::new(),
+                    note: String::new(),
+                    target_url: String::new(),
                 }),
             }
         }
@@ -2844,6 +2852,48 @@ fn leads_summary(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     serde_json::json!({ "last": last, "total": total })
 }
 
+// ---------- open a link in your browser (WhatsApp chats, job pages) on your press ----------
+
+/// Only https links, no spaces, quotes or control characters, at most 3000 characters (a WhatsApp link carries the text).
+fn open_link_ok(url: &str) -> bool {
+    url.starts_with("https://")
+        && url.len() <= 3000
+        && url[8..].split(['/', '?', '#']).next().map(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).unwrap_or(false)
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '\'' || c == '`' || c == '<' || c == '>')
+}
+
+/// Opens one https link with your default browser or app (WhatsApp opens wa.me links). Nothing is sent: in WhatsApp
+/// you read the message and press Send yourself.
+#[tauri::command]
+fn open_link(app: AppHandle, state: State<AppState>, url: String) -> Result<(), String> {
+    if !open_link_ok(&url) {
+        return Err("Only https links can be opened.".into());
+    }
+    let host: String = url[8..].split(['/', '?', '#']).next().unwrap_or("").chars().take(80).collect();
+    write_audit(&team(&app, &state), &[("Action", "link_opened"), ("File", host.as_str()), ("Note", "by you in the app")]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| format!("Could not open the link: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("xdg-open").arg(&url).spawn().map_err(|e| format!("Could not open the link: {e}"))?;
+        Ok(())
+    }
+}
+
+/// Today's WhatsApp list (state\whatsapp-candidates.json from scripts\whatsapp-candidates.ps1).
+#[tauri::command]
+fn whatsapp_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    read_json_bom(&team(&app, &state).join("state").join("whatsapp-candidates.json"))
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -3324,7 +3374,9 @@ pub fn run() {
             work_log,
             remove_work,
             import_leads,
-            leads_summary
+            leads_summary,
+            open_link,
+            whatsapp_list
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -3342,6 +3394,18 @@ mod tests {
         assert!(!safe_name("a\\b.json"));
         assert!(!safe_name(".."));
         assert!(!safe_name(""));
+    }
+
+    #[test]
+    fn only_https_links_open() {
+        assert!(open_link_ok("https://wa.me/4915112345678?text=Hi%20there"));
+        assert!(open_link_ok("https://www.upwork.com/jobs/~01"));
+        assert!(!open_link_ok("http://wa.me/1"));
+        assert!(!open_link_ok("https://wa.me/1 & calc"));
+        assert!(!open_link_ok("file:///C:/x"));
+        assert!(!open_link_ok("https://evil\"x"));
+        assert!(!open_link_ok("https:///x"));
+        assert!(!open_link_ok("https://a_b.com/"));
     }
 
     #[test]

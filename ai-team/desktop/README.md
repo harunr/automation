@@ -245,3 +245,17 @@ Phone and WhatsApp columns are kept) and runs `scripts\leads-import.ps1` on it. 
 - New rows get an ID like `L261223-01`, Status "New (app import)", Next action "Mail 1" and Date added, and go to
   Leads_Final at the next tracker update (rule `lead-added`, mode `append_only`: a lead already there is never changed).
 - A report of every row is saved in `state\leads\import-<time>.csv`; the Work tab shows the last import's counts.
+
+## WhatsApp second touch (Work tab and Drafts)
+
+WhatsApp is never the first touch, and you send every message yourself from WhatsApp.
+
+- `scripts\whatsapp-candidates.ps1` (first step of the morning plan, or Work tab > Work out today's list) writes
+  `state\whatsapp-candidates.json`: leads whose email 1 went out 3+ days ago (outreach.md), with no reply in
+  `inbox\mail`, a published WhatsApp number (the WhatsApp column of Leads_Final or of an imported list, never a plain
+  phone number), not in Canada, India, Pakistan or Bangladesh, not suppressed, not messaged on WhatsApp before.
+  At most 3 a day, minus the ones you logged today; none on days off.
+- lead-collections drafts kind `whatsapp` only for that list. The runner flags any other WhatsApp draft
+  `whatsapp_check` (not on the list, a second one to the same number, or over the day's limit).
+- On a WhatsApp draft: **Open in WhatsApp** opens `https://wa.me/<number>?text=...` with the text filled in; nothing is
+  sent until you press Send in WhatsApp. Then **I sent it** logs it (Outreach_Log, Channel = WhatsApp, next date +3 days).
