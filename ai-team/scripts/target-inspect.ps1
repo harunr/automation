@@ -121,7 +121,7 @@ if ($agentApi -ne 'none') {
   $notes.Add($why)
 }
 $entry.leads = [ordered]@{ new_post = 'lead-marketing'; refresh = 'lead-seo'; audit = 'lead-seo'; fix = 'lead-developer' }
-if ($is.shopify -or $is.woocommerce) { $entry.leads.offers = 'lead-growth'; $notes.Add('Store: lead-growth can draft offer and product-page copy; lead-data-ads reads sales numbers from exports you give it.') }
+if ($is.shopify -or $is.woocommerce) { $entry.leads.offers = 'lead-ecommerce'; $notes.Add('Store: lead-ecommerce drafts listings, product research and store fixes; it reads sales numbers only from exports you save in ai-team\inbox\ecommerce\<id>\.') }
 if ($Owner -eq 'client') { $entry.leads.replies = 'lead-communication'; $notes.Add('Client site: private, so only Claude login and Private OK engines work on it. Add the client''s own NDA list to its rules.md.') }
 $entry.schedule = @()
 if (@('agent-api', 'wordpress') -contains $entry.adapter) { $entry.schedule = @('website_new_post', 'website_refresh') }

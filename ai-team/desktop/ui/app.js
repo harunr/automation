@@ -467,7 +467,7 @@
   // One view per lead: what it does, its workers, its drafts, runs and reports. Read-only, plus
   // "Give a task" (fills the Command tab) and Pause / Resume.
   const LEAD_TONE = { engineer: "t-indigo", collections: "t-green", communication: "t-blue", "data-ads": "t-amber",
-    developer: "t-slate", growth: "t-violet", marketing: "t-rose", seo: "t-teal" };
+    developer: "t-slate", growth: "t-violet", marketing: "t-rose", seo: "t-teal", ecommerce: "t-orange" };
   let team = [], teamPick = null;
   const shortOf = (a) => a.replace(/^lead-/, "").replace(/^worker-/, "");
   function toneOf(lead) { return LEAD_TONE[shortOf(lead)] || "t-teal"; }
@@ -1643,7 +1643,7 @@
     ["Daily work", "Leads work the gaps one by one. Every change comes to Review first."],
     ["Measure", "Compare clicks, positions and enquiries with the start."],
     ["Report", "One page for you: what changed, what it brought, what is next."]];
-  const BOOK_LEAD = { "SEO growth": "lead-seo", "Business growth": "lead-growth", Marketing: "lead-marketing", "Store launch": "lead-marketing", "Amazon selling": "lead-growth", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
+  const BOOK_LEAD = { "SEO growth": "lead-seo", "Business growth": "lead-growth", Marketing: "lead-marketing", "Store launch": "lead-ecommerce", "Amazon selling": "lead-ecommerce", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
   const GAP_CHIP = { pending: ["s-pending", "Pending"], running: ["s-running", "Running"], review: ["s-ready", "Ready for review"], done: ["s-done", "Done"], blocked: ["s-blocked", "Blocked"] };
   let pj = { targets: [], meta: {}, proposals: [], drafts: [] }, pjFilter = "all", pjOpen = null, pjStageView = null;
   async function loadProjectsData() {
@@ -1702,6 +1702,19 @@
       el("span", { class: "grow", text: s.label }), el("span", { class: "st-chip " + (s.found ? "s-done" : "s-needs"), text: s.found ? "Export " + s.date : "Needs setup" }))),
       el("div", { class: "row pj-folder" }, el("span", { class: "xs mut grow", text: "Save exports in " + d.folder }),
         el("button", { class: "txt s", type: "button", text: "Open the folder", onclick: async () => { const path = await call("open_project_folder", { id: p.id }); if (window.wtToast) window.wtToast("ok", "Folder ready", path); } })));
+    const sbox = $("pj-sales"), ssub = $("pj-sales-sub");
+    if (sbox) {
+      const sw = (d.sales_weeks || []).slice(-8);
+      if (!sw.length) { ssub.textContent = "Needs setup"; sbox.replaceChildren(el("div", { class: "empty", text: `No orders export yet. In Shopify admin press Orders > Export (all orders, CSV) and save it in ${d.folder}, then open this page again.` })); }
+      else {
+        const cur = sw[sw.length - 1].currency || "";
+        const src = (d.sources || []).find((x) => x.key === "orders");
+        ssub.textContent = `Last ${sw.length} week(s), from your orders export${src && src.date ? " of " + src.date : ""}`;
+        sbox.replaceChildren(weekChart(sw.map((x) => ({ week: x.week, v: x.orders, tip: `${x.orders} order(s), ${x.revenue.toLocaleString()} ${cur} revenue (refunds left out)` })), "orders", "var(--l-eco)"),
+          el("div", { class: "row sm mut pj-clicks-sum" }, el("span", {}, "Latest week: ", el("span", { class: "b ink num", text: String(sw[sw.length - 1].orders) }), " orders"),
+            el("span", {}, el("span", { class: "b ink num", text: sw[sw.length - 1].revenue.toLocaleString() + (cur ? " " + cur : "") }), " revenue")));
+      }
+    }
     const box = $("pj-clicks"), sub = $("pj-clicks-sub");
     if (!box) return;
     const w = (d.gsc_weeks || []).slice(-8);
@@ -1715,29 +1728,36 @@
     box.replaceChildren(clicksChart(w));
   }
   function clicksChart(w) {
-    const NS = "http://www.w3.org/2000/svg";
-    const mk = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); if (text != null) n.textContent = text; return n; };
-    const max = Math.max(1, ...w.map((x) => x.clicks));
-    const top = Math.ceil(max / 3) * 3 || 3;
-    const X = (i) => (w.length === 1 ? 395 : 70 + (i * 651) / (w.length - 1)), Y = (v) => 170 - (v / top) * 150;
-    const day = (iso) => { const [y, m, dd] = iso.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
-    const first = w[0], last = w[w.length - 1];
-    const svg = mk("svg", { viewBox: "0 0 760 200", width: "100%", role: "img", "aria-label": `Weekly clicks from search went from ${first.clicks} to ${last.clicks} over ${w.length} week(s).` });
-    const grid = mk("g", { stroke: "var(--line)" }); grid.appendChild(mk("path", { d: "M40 170H750M40 120H750M40 70H750M40 20H750" })); svg.appendChild(grid);
-    const ax = mk("g", { fill: "var(--ink3)", "font-size": 12 });
-    [0, 1, 2, 3].forEach((k) => ax.appendChild(mk("text", { x: 30, y: 174 - k * 50, "text-anchor": "end" }, String(Math.round((top * k) / 3)))));
-    svg.appendChild(ax);
-    svg.appendChild(mk("path", { d: "M" + w.map((x, i) => `${X(i).toFixed(1)} ${Y(x.clicks).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--l-seo)", "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" }));
-    w.forEach((x, i) => { const c = mk("circle", { cx: X(i).toFixed(1), cy: Y(x.clicks).toFixed(1), r: i === w.length - 1 ? 5 : 3, fill: "var(--l-seo)" }); c.appendChild(mk("title", {}, `Week of ${day(x.week)}: ${x.clicks} clicks, ${x.impressions} impressions${x.position != null ? ", average position " + x.position : ""}${x.days < 7 ? " (" + x.days + " day(s) in the export)" : ""}`)); svg.appendChild(c); });
-    svg.appendChild(mk("text", { x: X(w.length - 1).toFixed(1), y: Math.max(14, Y(last.clicks) - 13).toFixed(1), "text-anchor": "middle", fill: "var(--ink)", "font-size": 14, "font-weight": 650 }, String(last.clicks)));
-    const lab = mk("g", { fill: "var(--ink3)", "font-size": 12, "text-anchor": "middle" });
-    w.forEach((x, i) => { if (w.length <= 5 || i % 2 === (w.length - 1) % 2) lab.appendChild(mk("text", { x: X(i).toFixed(1), y: 192 }, day(x.week))); });
-    svg.appendChild(lab);
+    const chart = weekChart(w.map((x) => ({ week: x.week, v: x.clicks, tip: `${x.clicks} clicks, ${x.impressions} impressions${x.position != null ? ", average position " + x.position : ""}${x.days < 7 ? " (" + x.days + " day(s) in the export)" : ""}` })), "clicks from search", "var(--l-seo)");
+    const last = w[w.length - 1];
     const sum = el("div", { class: "row sm mut pj-clicks-sum" },
       el("span", {}, "Latest week: ", el("span", { class: "b ink num", text: String(last.clicks) }), " clicks"),
       el("span", {}, el("span", { class: "b ink num", text: last.impressions.toLocaleString() }), " impressions"),
       last.position != null ? el("span", {}, "Average position ", el("span", { class: "b ink num", text: String(last.position) })) : null);
-    return el("div", { class: "col" }, svg, sum);
+    return el("div", { class: "col" }, chart, sum);
+  }
+  // A line of weekly values (the design's ProjectPage chart). pts: [{ week, v, tip }].
+  function weekChart(pts, what, color) {
+    const w = pts;
+    const NS = "http://www.w3.org/2000/svg";
+    const mk = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); if (text != null) n.textContent = text; return n; };
+    const max = Math.max(1, ...w.map((x) => x.v));
+    const top = Math.ceil(max / 3) * 3 || 3;
+    const X = (i) => (w.length === 1 ? 395 : 70 + (i * 651) / (w.length - 1)), Y = (v) => 170 - (v / top) * 150;
+    const day = (iso) => { const [y, m, dd] = iso.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+    const first = w[0], last = w[w.length - 1];
+    const svg = mk("svg", { viewBox: "0 0 760 200", width: "100%", role: "img", "aria-label": `Weekly ${what} went from ${first.v} to ${last.v} over ${w.length} week(s).` });
+    const grid = mk("g", { stroke: "var(--line)" }); grid.appendChild(mk("path", { d: "M40 170H750M40 120H750M40 70H750M40 20H750" })); svg.appendChild(grid);
+    const ax = mk("g", { fill: "var(--ink3)", "font-size": 12 });
+    [0, 1, 2, 3].forEach((k) => ax.appendChild(mk("text", { x: 30, y: 174 - k * 50, "text-anchor": "end" }, String(Math.round((top * k) / 3)))));
+    svg.appendChild(ax);
+    svg.appendChild(mk("path", { d: "M" + w.map((x, i) => `${X(i).toFixed(1)} ${Y(x.v).toFixed(1)}`).join(" "), fill: "none", stroke: color, "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    w.forEach((x, i) => { const c = mk("circle", { cx: X(i).toFixed(1), cy: Y(x.v).toFixed(1), r: i === w.length - 1 ? 5 : 3, fill: color }); c.appendChild(mk("title", {}, `Week of ${day(x.week)}: ${x.tip}`)); svg.appendChild(c); });
+    svg.appendChild(mk("text", { x: X(w.length - 1).toFixed(1), y: Math.max(14, Y(last.v) - 13).toFixed(1), "text-anchor": "middle", fill: "var(--ink)", "font-size": 14, "font-weight": 650 }, String(last.v)));
+    const lab = mk("g", { fill: "var(--ink3)", "font-size": 12, "text-anchor": "middle" });
+    w.forEach((x, i) => { if (w.length <= 5 || i % 2 === (w.length - 1) % 2) lab.appendChild(mk("text", { x: X(i).toFixed(1), y: 192 }, day(x.week))); });
+    svg.appendChild(lab);
+    return svg;
   }
   function renderProjectPage() {
     const p = pjList().find((x) => x.id === pjOpen);
@@ -1769,6 +1789,10 @@
         measure: `Follow your Marketing playbook step 3: from the exports write ${R("measure")}: posts, reach and leads against the plan.`,
         report: `Follow your Marketing playbook step 4: write ${R("report")}, one page: what we did, what changed (numbers with their source), what is next.` },
     };
+    for (const [bk, nm] of [["Store launch", "Store launch"], ["Amazon selling", "Amazon selling"]]) BOOK_TEXT[bk] = { name: nm, folder: "ecommerce",
+      audit: `Follow your ${nm} playbook step 1: products and niche with worker-ecommerce-products, the ${bk === "Store launch" ? "store with worker-ecommerce-store" : "listings with worker-ecommerce-listings"}, and the numbers in the exports, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (6 to 12 months, with an ad test and a budget proposal).`,
+      measure: `Follow your ${nm} playbook step 3: write ${R("measure")}: orders, revenue, units, stock left and days of stock from the newest exports; flag products under 14 days of stock.`,
+      report: `Follow your ${nm} playbook step 4: write ${R("report")}, one page the client can read: what we did, what changed (numbers with their source), what is next. No other client's name.` };
     const known = BOOK_TEXT[p.m.playbook || ""];
     const bookTask = (step, what) => `${known.name} playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Exports are in ai-team\\inbox\\${known.folder}\\${p.id}\\; where one is missing write needs setup, never a guessed number. Read only; change nothing on the site. End with the DONE line.`;
     const measureTask = known ? bookTask("Measure (weekly)", known.measure)
@@ -1838,8 +1862,10 @@
     const stepCard = el("section", { class: "card col pj-step" }, el("h2", { text: STAGES[view][0] }), el("p", { class: "mut", text: STAGES[view][1] }),
       view === 3 && !approved ? el("p", { class: "sm mut", text: "The plan is not approved yet, so these gaps are not on the daily to-do." }) : null,
       stepActs[view] ? el("div", { class: "row pj-step-acts" }, ...stepActs[view].filter(Boolean)) : null);
+    const shop = (p.m.playbook || "") === "Store launch";
+    const salesCard = shop ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Sales by week" }), el("span", { class: "sm mut", id: "pj-sales-sub", text: "Reading..." })), el("div", { id: "pj-sales" })) : null;
     const clicksCard = seo ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Clicks from search" }), el("span", { class: "sm mut", id: "pj-clicks-sub", text: "Reading..." })), el("div", { id: "pj-clicks" })) : null;
-    const stageCard = el("div", { class: "col pj-stack" }, view !== 3 || !approved ? stepCard : null, view === 3 || p.gaps.length ? gapsCard : null, clicksCard);
+    const stageCard = el("div", { class: "col pj-stack" }, view !== 3 || !approved ? stepCard : null, view === 3 || p.gaps.length ? gapsCard : null, clicksCard, salesCard);
     const pend = p.pending[0];
     const page = [
       el("div", { class: "row sm crumb" }, el("button", { class: "txt s", type: "button", text: "Projects", onclick: () => { pjOpen = null; loadProjects(); } }), el("span", { class: "dim", text: "/" }), el("span", { class: "mut", text: p.name })),
@@ -2375,7 +2401,7 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
   function draftDidButton(d) {
     const m = DRAFT_DID[d.kind];
     if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;

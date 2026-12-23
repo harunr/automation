@@ -10,7 +10,8 @@
     "worker-seo-authority",
     "worker-seo-citations",
     "worker-marketing-research",
-    "worker-marketing-ads"
+    "worker-marketing-ads",
+    "worker-ecommerce-products"
   ],
   "private": [
     "lead-engineer",
@@ -26,6 +27,9 @@
     "worker-developer-spec",
     "worker-engineer-checker",
     "worker-growth-jobscout",
-    "worker-growth-clienthunter"
+    "worker-growth-clienthunter",
+    "lead-ecommerce",
+    "worker-ecommerce-store",
+    "worker-ecommerce-listings"
   ]
 }

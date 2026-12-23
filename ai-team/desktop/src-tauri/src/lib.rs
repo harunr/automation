@@ -3025,6 +3025,12 @@ const SEO_SOURCES: &[(&str, &str, &[&str], &str)] = &[
 const GROWTH_SOURCES: &[(&str, &str, &[&str], &str)] = &[
     ("numbers", "Revenue, clients and pipeline figures", &["revenue", "sales", "pipeline", "clients", "kpi", "numbers"], "Save a CSV or note with monthly revenue, clients, prices and pipeline. The plan's targets start from it; without it they are work targets."),
 ];
+const ECOMMERCE_SOURCES: &[(&str, &str, &[&str], &str)] = &[
+    ("orders", "Shopify orders export", &["orders"], "Shopify admin > Orders > Export > all orders, CSV, into the folder (it draws Sales by week). A Shopify Admin API key would make it automatic later: needs setup."),
+    ("products", "Shopify products or inventory export", &["products", "inventory"], "Shopify admin > Products > Export, CSV (stock and prices for the stock watch)."),
+    ("amazon", "Amazon Seller Central reports", &["businessreport", "business-report", "amazon", "fba", "asin"], "Seller Central > Reports > Business Reports and Inventory, CSV. Listing changes by API need SP-API developer registration: needs setup."),
+    ("research", "Helium 10 or Jungle Scout (paid)", &["helium", "jungle", "blackbox", "cerebro", "xray"], "Paid tool for Amazon sales estimates. Without it the research gives no unit or revenue figures."),
+];
 const MARKETING_SOURCES: &[(&str, &str, &[&str], &str)] = &[
     ("social", "LinkedIn or Facebook Page insights", &["linkedin", "facebook", "meta", "insights", "page"], "LinkedIn Page > Analytics > Export, or Meta Business Suite > Insights > Export, into the folder."),
     ("ads", "Ad results (optional)", &["ads", "campaign", "google-ads"], "Only once an ad test runs: export the campaign report into the folder."),
@@ -3062,6 +3068,36 @@ fn gsc_weeks(text: &str) -> Vec<serde_json::Value> {
     })).collect()
 }
 
+/// Shopify "orders_export.csv": orders and revenue by week (Monday start), one row per order (its first line item row
+/// carries Total; later rows of the same order have it empty). Cancelled or refunded orders are left out of revenue.
+fn shopify_weeks(text: &str) -> Vec<serde_json::Value> {
+    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let Ok(h) = rdr.headers().cloned() else { return vec![] };
+    let col = |name: &str| h.iter().position(|x| x.trim().eq_ignore_ascii_case(name));
+    let (Some(cn), Some(ct), Some(cc)) = (col("Name"), col("Total"), col("Created at")) else { return vec![] };
+    let (cf, ccur) = (col("Financial Status"), col("Currency"));
+    let mut seen = std::collections::HashSet::new();
+    let mut weeks: std::collections::BTreeMap<String, (u32, f64)> = std::collections::BTreeMap::new();
+    let mut currency = String::new();
+    for r in rdr.records().flatten() {
+        let name = r.get(cn).unwrap_or("").trim().to_string();
+        let total = r.get(ct).unwrap_or("").trim().replace(',', "");
+        if name.is_empty() || total.is_empty() || !seen.insert(name) { continue; }
+        let Some(d) = r.get(cc).and_then(|x| x.trim().get(..10)).and_then(|x| chrono::NaiveDate::parse_from_str(x, "%Y-%m-%d").ok()) else { continue };
+        let Ok(t) = total.parse::<f64>() else { continue };
+        if currency.is_empty() { currency = ccur.and_then(|i| r.get(i)).unwrap_or("").trim().chars().take(5).collect(); }
+        let st = cf.and_then(|i| r.get(i)).unwrap_or("").trim().to_lowercase();
+        use chrono::Datelike;
+        let start = d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
+        let e = weeks.entry(start.format("%Y-%m-%d").to_string()).or_insert((0, 0.0));
+        e.0 += 1;
+        if !["refunded", "voided"].contains(&st.as_str()) { e.1 += t; }
+    }
+    let all: Vec<_> = weeks.into_iter().collect();
+    let skip = all.len().saturating_sub(16);
+    all.into_iter().skip(skip).map(|(w, (n, rev))| serde_json::json!({ "week": w, "orders": n, "revenue": (rev * 100.0).round() / 100.0, "currency": currency })).collect()
+}
+
 /// For one project: the folder for its exports, which data sources are there or still need setup, the newest
 /// playbook reports (scope, gaps, plan, measure, report) and Search Console clicks by week. Read only.
 #[tauri::command]
@@ -3077,7 +3113,7 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
     let mut files: Vec<(String, PathBuf)> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok())
         .filter(|e| e.path().is_file()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect()).unwrap_or_default();
     files.sort_by(|a, b| file_day(&b.1).cmp(&file_day(&a.1)).then(a.0.cmp(&b.0)));
-    let list: &[(&str, &str, &[&str], &str)] = match area { "seo" => SEO_SOURCES, "growth" => GROWTH_SOURCES, "marketing" => MARKETING_SOURCES, _ => &[] };
+    let list: &[(&str, &str, &[&str], &str)] = match area { "seo" => SEO_SOURCES, "growth" => GROWTH_SOURCES, "marketing" => MARKETING_SOURCES, "ecommerce" => ECOMMERCE_SOURCES, _ => &[] };
     let sources: Vec<serde_json::Value> = if !list.is_empty() {
         list.iter().map(|(key, label, words, needs)| {
             let hit = files.iter().find(|(n, _)| { let l = n.to_lowercase(); words.iter().any(|w| l.contains(w)) });
@@ -3086,6 +3122,8 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
     } else { vec![] };
     let weeks = files.iter().find(|(n, _)| n.to_lowercase().starts_with("dates") && n.to_lowercase().ends_with(".csv"))
         .and_then(|(_, p)| fs::read(p).ok()).map(|b| gsc_weeks(&String::from_utf8_lossy(&b))).unwrap_or_default();
+    let sales = files.iter().find(|(n, _)| { let l = n.to_lowercase(); l.contains("orders") && l.ends_with(".csv") })
+        .and_then(|(_, p)| fs::read(p).ok()).map(|b| shopify_weeks(&String::from_utf8_lossy(&b))).unwrap_or_default();
     let rdir = t.join("outbox").join("reports");
     let mut names: Vec<String> = fs::read_dir(&rdir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
     names.sort();
@@ -3103,6 +3141,7 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
         "sources": sources,
         "reports": reports,
         "gsc_weeks": weeks,
+        "sales_weeks": sales,
     }))
 }
 
@@ -4348,6 +4387,13 @@ mod tests {
         assert_eq!(w[0]["position"], 19.1);
         assert_eq!(w[1]["week"], "2026-12-21");
         assert!(gsc_weeks("Query,Clicks\na,1\n").is_empty());
+        let orders = "Name,Email,Financial Status,Currency,Total,Lineitem name,Created at\n#1001,a@x.com,paid,USD,50.00,Mug,2026-12-14 10:00:00 +0600\n#1001,a@x.com,,,,Cap,2026-12-14 10:00:00 +0600\n#1002,b@x.com,refunded,USD,20.00,Mug,2026-12-15 09:00:00 +0600\n#1003,c@x.com,paid,USD,\"1,000.50\",Lamp,2026-12-22 09:00:00 +0600\n";
+        let sw = shopify_weeks(orders);
+        assert_eq!(sw.len(), 2);
+        assert_eq!(sw[0]["orders"], 2);
+        assert_eq!(sw[0]["revenue"], 50.0);
+        assert_eq!(sw[1]["revenue"], 1000.5);
+        assert_eq!(sw[1]["currency"], "USD");
         let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
         let rep = root.join("outbox").join("reports");
         fs::create_dir_all(&rep).unwrap();

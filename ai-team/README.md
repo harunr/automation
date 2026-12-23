@@ -284,6 +284,19 @@ page and the listing text, and **I submitted it** logs it as SEO work.
   from them); LinkedIn or Facebook Page insights exports in `ai-team\inbox\marketing\<project>\`. Web research needs a
   Claude run; on a run that cannot search the web the lead says so and stops instead of guessing.
 
+## 5b6. Ecommerce lead (Amazon and Shopify)
+The new **lead-ecommerce** has three sub-agents: worker-ecommerce-products (niche and product research, supplier
+shortlist), worker-ecommerce-store (a Shopify test store or a store audit, with a product CSV ready to import) and
+worker-ecommerce-listings (Amazon and Shopify listings, ad test plans). Projects with the **Store launch** (Shopify) or
+**Amazon selling** playbook now belong to it, with the same audit, Approve the plan, daily gaps, weekly measure (orders,
+revenue, stock, days of stock) and monthly report. It drafts listings (kind listing), supplier quote requests and
+reports; **I put it live** on an approved listing logs it as client work. Buying stock, paying suppliers, ad spend,
+seller accounts, identity checks and brand registry stay yours or the client's.
+**Needs setup (per project, in `ai-team\inbox\ecommerce\<project>\`):** Shopify orders export (draws **Sales by
+week** on the project page) and products export; Amazon Seller Central Business Reports and inventory; Helium 10 or
+Jungle Scout (paid) for Amazon sales estimates, without which the research gives no unit or revenue figures. A Shopify
+Admin API key and Amazon SP-API registration would make it automatic later; neither is set up yet.
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

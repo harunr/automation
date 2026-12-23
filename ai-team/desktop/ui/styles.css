@@ -42,7 +42,7 @@ button.tone.solid { background: var(--tone); border-color: var(--tone); color: #
 button.tone.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 85%, #000); }
 @media (prefers-color-scheme: dark) { button.tone.solid { color: #0f1418; } }
 .t-green { --tone: var(--green); } .t-red { --tone: var(--red); } .t-blue { --tone: var(--blue); } .t-violet { --tone: var(--violet); }
-.t-amber { --tone: var(--amber); } .t-slate { --tone: var(--slate); } .t-rose { --tone: var(--rose); } .t-indigo { --tone: var(--indigo); } .t-teal { --tone: var(--teal); }
+.t-amber { --tone: var(--amber); } .t-slate { --tone: var(--slate); } .t-rose { --tone: var(--rose); } .t-indigo { --tone: var(--indigo); } .t-teal { --tone: var(--teal); } .t-orange { --tone: var(--l-eco); }
 button.tone svg { vertical-align: -2px; }
 button.ok { color: var(--ok-t); } button.bad { color: var(--danger); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }

@@ -33,7 +33,11 @@
       "Agent(worker-seo-citations)",
       "Agent(worker-growth-clienthunter)",
       "Agent(worker-marketing-research)",
-      "Agent(worker-marketing-ads)"
+      "Agent(worker-marketing-ads)",
+      "Agent(lead-ecommerce)",
+      "Agent(worker-ecommerce-products)",
+      "Agent(worker-ecommerce-store)",
+      "Agent(worker-ecommerce-listings)"
     ],
     "deny": [
       "Read(./ai-team/config/.env)",
