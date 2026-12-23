@@ -59,7 +59,7 @@ try {
   if (-not (Test-Path -LiteralPath $AudioFile)) { throw "The recording file is missing." }
 
   # Word list that helps Whisper spell names right. VOICE_PROMPT=off turns it off.
-  $script:Hint = 'Webtricker, MarkupMarvel, Outcomora, Zoho, LinkedIn, Upwork, Clutch, white-label, Next.js, WordPress, Shopify, SEO, lead-engineer, lead-marketing, lead-seo, lead-collections, lead-growth, lead-communication.'
+  $script:Hint = 'Webtricker, MarkupMarvel, Outcomora, Zoho, LinkedIn, Upwork, Clutch, white-label, Next.js, WordPress, Shopify, SEO, lead-engineer, lead-marketing, lead-seo, lead-collections, lead-growth, lead-communication, lead-ecommerce.'
   if ($env:VOICE_PROMPT -eq 'off') { $script:Hint = '' }
   elseif ($env:VOICE_PROMPT) { $script:Hint = $env:VOICE_PROMPT }
 
