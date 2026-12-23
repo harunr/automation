@@ -269,3 +269,12 @@ WhatsApp is never the first touch, and you send every message yourself from What
 - **Applications (last 14 days)**: each job_application draft with Open (the job page, after you confirm),
   I applied (logs it: Applications tab, Status "Applied <date> (you)") and Skip (rejects the draft).
 - Drafts that mention India or Pakistan (or their main cities, or IST) are flagged `region_check`.
+
+## SEO, client work and client hunt (Work tab)
+
+- **SEO and client work this week**: your SEO task done / Client work done presses (with hours), plus every website
+  draft the team put on a site as an unpublished draft. push-tracker adds one SEO_Client_Work row per site draft
+  (event `site_draft`: Type SEO for your own sites, Client work when the target's owner is client; Status
+  "Draft on site (unpublished, publish it yourself)").
+- **Client hunt**: your Bid or DM presses this week; any with a Next date of today or earlier shows first as a
+  follow-up due. Each press is a Client_Hunt row.
