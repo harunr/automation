@@ -2778,10 +2778,27 @@ struct RunTime {
 }
 
 
+/// The runs as todo-rules.json has them, with your changes from Settings > Schedule on top
+/// (config\\schedule-local.json, git-ignored, so a git pull never clashes with them).
+fn schedule_runs(t: &Path) -> Vec<serde_json::Value> {
+    let v = read_json_bom(&t.join("config").join("todo-rules.json"));
+    let mut runs = v.get("runs").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let local = read_json_bom(&t.join("config").join("schedule-local.json"));
+    for o in local.as_array().cloned().unwrap_or_default() {
+        if let Some(r) = runs.iter_mut().find(|r| jstr(r, "plan") == jstr(&o, "plan")) {
+            if let (Some(ro), Some(oo)) = (r.as_object_mut(), o.as_object()) {
+                for k in ["on", "time", "days"] {
+                    if let Some(x) = oo.get(k) { ro.insert(k.into(), x.clone()); }
+                }
+            }
+        }
+    }
+    runs
+}
+
 #[tauri::command]
 fn get_schedule(app: AppHandle, state: State<AppState>) -> serde_json::Value {
-    let v = read_json_bom(&team(&app, &state).join("config").join("todo-rules.json"));
-    v.get("runs").cloned().filter(|x| x.is_array()).unwrap_or_else(|| serde_json::json!([]))
+    serde_json::Value::Array(schedule_runs(&team(&app, &state)))
 }
 
 #[tauri::command]
@@ -2790,24 +2807,19 @@ fn set_schedule(app: AppHandle, state: State<AppState>, runs: Vec<RunTime>) -> R
         return Err("Bad schedule.".into());
     }
     let t = team(&app, &state);
-    let p = t.join("config").join("todo-rules.json");
-    let mut v = read_json_bom(&p);
-    let old = v.get("runs").and_then(|x| x.as_array()).cloned().ok_or("config\\todo-rules.json has no runs list.")?;
+    let known = schedule_runs(&t);
     let mut out = vec![];
     for r in &runs {
         if !PLANS.contains(&r.plan.as_str()) || r.time.is_empty() || !hhmm_ok(&r.time) || r.days.is_empty() || r.days.iter().any(|d| !DAY_CODES.contains(&d.as_str())) {
             return Err(format!("Check the time and days of {}.", r.plan));
         }
-        let mut e = old.iter().find(|x| jstr(x, "plan") == r.plan).cloned().ok_or(format!("{} is not in the schedule.", r.plan))?;
-        let o = e.as_object_mut().ok_or("Bad schedule.")?;
-        o.insert("on".into(), serde_json::json!(r.on));
-        o.insert("time".into(), serde_json::json!(r.time));
+        if !known.iter().any(|x| jstr(x, "plan") == r.plan) {
+            return Err(format!("{} is not in the schedule.", r.plan));
+        }
         let days: Vec<&str> = DAY_CODES.iter().copied().filter(|d| r.days.iter().any(|x| x == d)).collect();
-        o.insert("days".into(), serde_json::json!(days));
-        out.push(e);
+        out.push(serde_json::json!({ "plan": r.plan, "on": r.on, "time": r.time, "days": days }));
     }
-    v.as_object_mut().ok_or("Bad config.")?.insert("runs".into(), serde_json::Value::Array(out));
-    write_json_atomic(&p, &v)?;
+    write_json_atomic(&t.join("config").join("schedule-local.json"), &serde_json::Value::Array(out))?;
     write_audit(&t, &[("Action", "schedule_saved"), ("Note", &runs.iter().map(|r| format!("{} {} {}", r.plan, if r.on { &r.time } else { "off" }, r.days.join(","))).collect::<Vec<_>>().join("; "))]);
     Ok(())
 }

@@ -569,5 +569,17 @@ function Set-TodoItem([string]$Id, [hashtable]$Data, [string]$Date = $Today) {
 }
 function Get-TodoRules {
   $f = Join-Path $Team 'config\todo-rules.json'
-  try { return (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+  try { $r = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+  # Settings > Schedule saves your times, days and on/off in config\schedule-local.json (git-ignored); they win.
+  $lf = Join-Path $Team 'config\schedule-local.json'
+  if (Test-Path $lf) {
+    try {
+      foreach ($o in @(Get-Content $lf -Raw -Encoding UTF8 | ConvertFrom-Json)) {
+        $run = @($r.runs | Where-Object { $_.plan -eq $o.plan })[0]
+        if (-not $run) { continue }
+        foreach ($k in 'on', 'time', 'days') { if ($null -ne $o.$k) { Set-TodoField $run $k $o.$k } }
+      }
+    } catch { Write-Log 'todo' "schedule-local.json not read: $_" }
+  }
+  return $r
 }
