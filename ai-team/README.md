@@ -267,6 +267,23 @@ GA4 and Bing Webmaster exports; Ahrefs or Semrush is optional. Without an export
 instead of a number. Citations: you create directory accounts, do CAPTCHAs and submit; a citation draft has the submit
 page and the listing text, and **I submitted it** logs it as SEO work.
 
+## 5b5. Growth and marketing playbooks, client hunt and market research
+- **Client hunt (daily, midday run):** lead-growth's new worker-growth-clienthunter looks for agencies that outsource
+  and public posts asking for our services (read only, no India or Pakistan, Canada marked "no cold email"), writes
+  `outbox\reports\<date>-client-hunt.csv` and drafts replies for the top 3. Work tab > Client hunt > **Found by the
+  team** lists them: Open the post, do the bid or DM yourself, then **Bid or DM** logs it. **Find prospects now** runs it
+  at once.
+- **Market research (weekly, Sunday run):** lead-marketing's worker-marketing-research reads current sources on the
+  problems businesses hit with sites built by AI tools and no-code builders and writes
+  `outbox\reports\<date>-market-research.md` with sourced findings and up to 3 offer ideas. An offer becomes real only
+  when you add it to `state\memory\offers.md`.
+- **Business growth** and **Marketing** playbooks on the Projects tab work like SEO growth: audit (scope, gaps,
+  plan), Approve the plan, daily gaps on the to-do, weekly measure, monthly report. worker-marketing-ads writes ad test
+  plans with a budget proposal; launching ads and every spend stay yours.
+- **Needs setup:** revenue, clients and pipeline figures in `ai-team\inbox\growth\<project>\` (growth targets start
+  from them); LinkedIn or Facebook Page insights exports in `ai-team\inbox\marketing\<project>\`. Web research needs a
+  Claude run; on a run that cannot search the web the lead says so and stops instead of guessing.
+
 ## 5c. Leads work together (hand-offs and boards)
 Give one lead a job on a target (for example lead-engineer: "Plan and draft a post about white-label Next.js
 builds for agencies, and an outreach email that links to it"). Any lead may end its answer with up to 3 lines

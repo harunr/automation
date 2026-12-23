@@ -42,6 +42,10 @@
         "task": "Triage new mail since the morning run and draft replies."
       },
       {
+        "agent": "lead-growth",
+        "task": "Client hunt: find today's client prospects with worker-growth-clienthunter, write outbox\\reports\\<today>-client-hunt.csv and draft replies for the top 3 (Mosharaf posts them himself). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop."
+      },
+      {
         "agent": "lead-engineer",
         "task": "Review new drafts since the morning run."
       }
@@ -99,6 +103,10 @@
       {
         "agent": "lead-seo",
         "task": "Write this week's SEO reports for webtricker.com, markupmarvel.com and outcomora.com."
+      },
+      {
+        "agent": "lead-marketing",
+        "task": "Market research: this week's problems businesses hit with sites built by AI tools and no-code builders, with sources, and up to 3 offer ideas (outbox\\reports\\<today>-market-research.md). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop."
       },
       {
         "agent": "lead-marketing",

@@ -47,7 +47,7 @@ bullet per claim ending with (source: <URL>, read <date>), ## Not clear yet. Ope
 number or name you did not read on that page. A claim you cannot source stays out.
 
 ## SEO growth playbook (projects)
-A task that starts "SEO playbook" names a project id, its site, goal and step. Data for the project lives in
+A task that starts "SEO playbook" or "SEO growth playbook" names a project id, its site, goal and step. Data for the project lives in
 ai-team\inbox\seo\<project>\ (Search Console, GA4, Bing Webmaster, Ahrefs or Semrush exports Mosharaf saves there).
 If a source is missing, write "needs setup: <source>" where its numbers would go. Never guess a number.
 Steps:

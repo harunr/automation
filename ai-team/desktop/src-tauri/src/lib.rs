@@ -2827,7 +2827,7 @@ fn set_schedule(app: AppHandle, state: State<AppState>, runs: Vec<RunTime>) -> R
 // ---------- Projects (Projects.dc.html): a target plus its goal, playbook, stage and gap list ----------
 // Saved in config\\projects.json, one entry per target id. Nothing here runs anything by itself.
 
-const PLAYBOOKS: &[&str] = &["SEO growth", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"];
+const PLAYBOOKS: &[&str] = &["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"];
 const GAP_STATUSES: &[&str] = &["pending", "running", "review", "done", "blocked"];
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -3006,7 +3006,8 @@ fn parse_gaps(text: &str) -> Vec<Gap> {
 fn playbook_area(playbook: &str) -> &'static str {
     match playbook {
         "Store launch" | "Amazon selling" => "ecommerce",
-        "Client hunt" => "growth",
+        "Client hunt" | "Business growth" => "growth",
+        "Marketing" => "marketing",
         "Web build" => "dev",
         "Research" => "research",
         _ => "seo",
@@ -3019,6 +3020,14 @@ const SEO_SOURCES: &[(&str, &str, &[&str], &str)] = &[
     ("ga4", "Google Analytics 4", &["ga4", "analytics"], "GA4 > Reports > Share > Download CSV into the folder."),
     ("bing", "Bing Webmaster", &["bing"], "Bing Webmaster Tools > Search Performance > Export into the folder."),
     ("backlinks", "Ahrefs or Semrush (optional, paid)", &["ahrefs", "semrush", "backlink"], "Optional: connect the Ahrefs tools or save a backlink export. Search Console Links covers the basics."),
+];
+
+const GROWTH_SOURCES: &[(&str, &str, &[&str], &str)] = &[
+    ("numbers", "Revenue, clients and pipeline figures", &["revenue", "sales", "pipeline", "clients", "kpi", "numbers"], "Save a CSV or note with monthly revenue, clients, prices and pipeline. The plan's targets start from it; without it they are work targets."),
+];
+const MARKETING_SOURCES: &[(&str, &str, &[&str], &str)] = &[
+    ("social", "LinkedIn or Facebook Page insights", &["linkedin", "facebook", "meta", "insights", "page"], "LinkedIn Page > Analytics > Export, or Meta Business Suite > Insights > Export, into the folder."),
+    ("ads", "Ad results (optional)", &["ads", "campaign", "google-ads"], "Only once an ad test runs: export the campaign report into the folder."),
 ];
 
 fn file_day(p: &Path) -> String {
@@ -3068,8 +3077,9 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
     let mut files: Vec<(String, PathBuf)> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok())
         .filter(|e| e.path().is_file()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect()).unwrap_or_default();
     files.sort_by(|a, b| file_day(&b.1).cmp(&file_day(&a.1)).then(a.0.cmp(&b.0)));
-    let sources: Vec<serde_json::Value> = if area == "seo" {
-        SEO_SOURCES.iter().map(|(key, label, words, needs)| {
+    let list: &[(&str, &str, &[&str], &str)] = match area { "seo" => SEO_SOURCES, "growth" => GROWTH_SOURCES, "marketing" => MARKETING_SOURCES, _ => &[] };
+    let sources: Vec<serde_json::Value> = if !list.is_empty() {
+        list.iter().map(|(key, label, words, needs)| {
             let hit = files.iter().find(|(n, _)| { let l = n.to_lowercase(); words.iter().any(|w| l.contains(w)) });
             serde_json::json!({ "key": key, "label": label, "found": hit.is_some(), "file": hit.map(|h| h.0.clone()), "date": hit.map(|h| file_day(&h.1)), "needs": needs })
         }).collect()
@@ -3489,18 +3499,29 @@ fn save_jobs(app: AppHandle, state: State<AppState>, text: String) -> Result<Str
 /// Jobs the team found (outbox\reports\<date>-jobs.csv), newest day first, last `days` days.
 #[tauri::command]
 fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
-    let dir = team(&app, &state).join("outbox").join("reports");
+    report_rows(&team(&app, &state), "jobs", &["title", "company", "platform", "link", "location", "posted", "fit_note"], days)
+}
+
+/// Prospects the client hunt found (outbox\reports\<date>-client-hunt.csv from lead-growth), newest first.
+#[tauri::command]
+fn hunt_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
+    report_rows(&team(&app, &state), "client-hunt", &["name", "company", "platform", "link", "country", "need", "fit_note"], days)
+}
+
+/// Rows of outbox\reports\<date>-<name>.csv for the last days (default 7), only the named columns plus match (0 to 100).
+fn report_rows(t: &Path, name: &str, cols: &[&str], days: Option<u32>) -> Vec<serde_json::Value> {
+    let dir = t.join("outbox").join("reports");
     let now = chrono::Local::now().date_naive();
     let mut out = vec![];
     for i in 0..days.unwrap_or(7).clamp(1, 31) as i64 {
         let d = (now - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
-        let Ok(mut rdr) = csv::ReaderBuilder::new().flexible(true).from_path(dir.join(format!("{d}-jobs.csv"))) else { continue };
+        let Ok(mut rdr) = csv::ReaderBuilder::new().flexible(true).from_path(dir.join(format!("{d}-{name}.csv"))) else { continue };
         let headers: Vec<String> = rdr.headers().map(|h| h.iter().map(|x| x.trim().to_lowercase()).collect()).unwrap_or_default();
         for rec in rdr.records().flatten().take(50) {
             let mut o = serde_json::Map::new();
             o.insert("date".into(), serde_json::Value::String(d.clone()));
             for (h, v) in headers.iter().zip(rec.iter()) {
-                if ["title", "company", "platform", "link", "location", "posted", "fit_note"].contains(&h.as_str()) {
+                if cols.contains(&h.as_str()) {
                     o.insert(h.clone(), serde_json::Value::String(v.chars().take(300).collect()));
                 }
                 // match: 0 to 100 from lead-growth (how many of the posting's must-haves we cover); anything else is left out.
@@ -4042,6 +4063,7 @@ pub fn run() {
             set_gaps,
             import_gaps,
             project_sources,
+            hunt_found,
             open_project_folder,
             set_target_paused,
             get_schedule,
@@ -4326,6 +4348,15 @@ mod tests {
         assert_eq!(w[0]["position"], 19.1);
         assert_eq!(w[1]["week"], "2026-12-21");
         assert!(gsc_weeks("Query,Clicks\na,1\n").is_empty());
+        let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
+        let rep = root.join("outbox").join("reports");
+        fs::create_dir_all(&rep).unwrap();
+        fs::write(rep.join(format!("{}-client-hunt.csv", today())), "name,company,platform,link,country,need,fit_note,match,secret\nAna,Acme,Reddit,https://r.example/x,US,Shopify fix,ok,85%,zzz\n").unwrap();
+        let r = report_rows(&root, "client-hunt", &["name", "company", "platform", "link", "country", "need", "fit_note"], None);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0]["match"], 85);
+        assert!(r[0].get("secret").is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

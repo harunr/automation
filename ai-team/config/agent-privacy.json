@@ -8,7 +8,9 @@
     "worker-seo-brief",
     "worker-seo-technical",
     "worker-seo-authority",
-    "worker-seo-citations"
+    "worker-seo-citations",
+    "worker-marketing-research",
+    "worker-marketing-ads"
   ],
   "private": [
     "lead-engineer",
@@ -23,6 +25,7 @@
     "worker-data-ads-counter",
     "worker-developer-spec",
     "worker-engineer-checker",
-    "worker-growth-jobscout"
+    "worker-growth-jobscout",
+    "worker-growth-clienthunter"
   ]
 }
