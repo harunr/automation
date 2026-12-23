@@ -2623,6 +2623,205 @@ fn list_progress(app: AppHandle, state: State<AppState>, days: Option<u32>) -> V
     out
 }
 
+// ---------- "I did it": work you did yourself (sent, posted, applied, connected, bids, SEO and client work) ----------
+//
+// Each press adds one line to state\work-log.jsonl (for the Work tab's counts) and queues one tracker event in
+// state\tracker-queue.jsonl, which push-tracker.ps1 sends by the rules in config\tracker-rules.json (only to tabs you
+// approved). Nothing here sends, posts or applies: you did that yourself; this only records it.
+
+/// Kinds you can log, and the tracker event each one queues.
+const WORK_KINDS: &[(&str, &str)] = &[
+    ("whatsapp", "work_whatsapp"),
+    ("applied", "work_applied"),
+    ("posted", "work_posted"),
+    ("connected", "work_connected"),
+    ("hunt", "work_hunt"),
+    ("seo", "work_seo"),
+    ("client_work", "work_seo"),
+    ("lead", "work_lead"),
+];
+/// Fields a work entry may carry (anything else is dropped).
+const WORK_FIELDS: &[&str] = &[
+    "name", "email", "phone", "company", "role", "platform", "link", "hook", "url", "site", "task", "type", "status",
+    "hours", "notes", "touch", "action", "next_date", "next_action", "lead", "draft", "country", "website", "source",
+];
+
+fn work_kind_event(kind: &str) -> Option<&'static str> {
+    WORK_KINDS.iter().find(|(k, _)| *k == kind).map(|(_, e)| *e)
+}
+
+/// One line of text, at most 500 characters, no control characters.
+fn work_text(v: &serde_json::Value) -> String {
+    let s = match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(500).collect()
+}
+
+fn work_id_ok(id: &str) -> bool {
+    id.starts_with('w') && (8..=40).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Builds the entry for one press: today (or a date up to 30 days back), the kind's own defaults, cleaned fields.
+fn build_work_entry(kind: &str, fields: &serde_json::Value, now: chrono::DateTime<chrono::Local>, id: String) -> Result<serde_json::Value, String> {
+    let event = work_kind_event(kind).ok_or("Unknown kind of work.")?;
+    let mut f = serde_json::Map::new();
+    if let Some(o) = fields.as_object() {
+        for (k, v) in o {
+            if WORK_FIELDS.contains(&k.as_str()) {
+                let t = work_text(v);
+                if !t.is_empty() {
+                    f.insert(k.clone(), serde_json::Value::String(t));
+                }
+            }
+        }
+    }
+    let today_s = now.format("%Y-%m-%d").to_string();
+    let date = fields.get("date").map(work_text).filter(|d| valid_date(d)).unwrap_or_else(|| today_s.clone());
+    let back = (now.date_naive() - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
+    if date > today_s || date < back {
+        return Err("The date must be today or up to 30 days back.".into());
+    }
+    let need: &[&str] = match kind {
+        "whatsapp" => &["name"],
+        "applied" => &["company"],
+        "posted" => &["platform"],
+        "connected" => &["url"],
+        "hunt" => &["platform", "lead"],
+        "seo" | "client_work" => &["site", "task"],
+        "lead" => &["company"],
+        _ => &[],
+    };
+    for n in need {
+        if !f.contains_key(*n) && !(kind == "posted" && f.contains_key("draft")) {
+            return Err(format!("Fill in {n}."));
+        }
+    }
+    if kind == "connected" && !jstr(&serde_json::Value::Object(f.clone()), "url").starts_with("https://") {
+        return Err("The LinkedIn profile link must start with https://".into());
+    }
+    let d0 = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| e.to_string())?;
+    let put = |f: &mut serde_json::Map<String, serde_json::Value>, k: &str, v: String| {
+        f.entry(k.to_string()).or_insert(serde_json::Value::String(v));
+    };
+    match kind {
+        "whatsapp" => {
+            put(&mut f, "touch", "1".into());
+            put(&mut f, "next_action", "Wait for reply on WhatsApp".into());
+            put(&mut f, "next_date", (d0 + chrono::Duration::days(3)).format("%Y-%m-%d").to_string());
+        }
+        "applied" => {
+            put(&mut f, "role", "(see link)".into());
+            put(&mut f, "follow_up", (d0 + chrono::Duration::days(7)).format("%Y-%m-%d").to_string());
+        }
+        "hunt" => {
+            put(&mut f, "action", "Bid or DM".into());
+            put(&mut f, "status", "Sent (you)".into());
+        }
+        "seo" => put(&mut f, "type", "SEO".into()),
+        "client_work" => {
+            f.insert("type".into(), serde_json::Value::String("Client work".into()));
+        }
+        _ => {}
+    }
+    put(&mut f, "status", "Done".into());
+    f.insert("date".into(), serde_json::Value::String(date.clone()));
+    Ok(serde_json::json!({ "id": id, "date": date, "at": now.format("%H:%M").to_string(), "kind": kind, "event": event, "fields": f }))
+}
+
+fn work_log_path(t: &Path) -> PathBuf {
+    t.join("state").join("work-log.jsonl")
+}
+
+fn append_line(p: &Path, v: &serde_json::Value) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(d) = p.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(p).map_err(|e| e.to_string())?;
+    writeln!(f, "{v}").map_err(|e| e.to_string())
+}
+
+/// Entries of the work log from the last `days` days (removed ones left out), oldest first.
+fn read_work_log(t: &Path, days: i64) -> Vec<serde_json::Value> {
+    let Ok(text) = fs::read_to_string(work_log_path(t)) else { return vec![] };
+    let cutoff = (chrono::Local::now().date_naive() - chrono::Duration::days(days.max(1) - 1)).format("%Y-%m-%d").to_string();
+    let mut removed = std::collections::HashSet::new();
+    let mut out = vec![];
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim_start_matches('\u{feff}')) else { continue };
+        if let Some(r) = v.get("removed").and_then(|x| x.as_str()) {
+            removed.insert(r.to_string());
+        } else if jstr(&v, "date") >= cutoff {
+            out.push(v);
+        }
+    }
+    out.retain(|v| !removed.contains(&jstr(v, "id")));
+    out
+}
+
+/// Records one thing you did yourself and queues its tracker update.
+#[tauri::command]
+fn log_work(app: AppHandle, state: State<AppState>, kind: String, fields: serde_json::Value) -> Result<serde_json::Value, String> {
+    let t = team(&app, &state);
+    let now = chrono::Local::now();
+    let id = format!("w{}-{:04x}", now.format("%Y%m%d%H%M%S"), (now.timestamp_subsec_nanos() ^ std::process::id()) & 0xffff);
+    let entry = build_work_entry(&kind, &fields, now, id.clone())?;
+    append_line(&work_log_path(&t), &entry)?;
+    let q = serde_json::json!({ "event": entry["event"], "key": format!("work|{id}"), "date": entry["date"], "fields": entry["fields"] });
+    append_line(&t.join("state").join("tracker-queue.jsonl"), &q)?;
+    let what: String = ["name", "company", "lead", "task", "url", "platform"]
+        .iter()
+        .map(|k| jstr(&entry["fields"], k))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(120)
+        .collect();
+    write_audit(&t, &[("Action", "work_logged"), ("File", kind.as_str()), ("Note", &what)]);
+    Ok(entry)
+}
+
+/// The work you logged in the last `days` days (default 31), newest first.
+#[tauri::command]
+fn work_log(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
+    let mut v = read_work_log(&team(&app, &state), days.unwrap_or(31).clamp(1, 120) as i64);
+    v.reverse();
+    v
+}
+
+/// Takes back one entry pressed by mistake. Returns true when its tracker update had not been sent yet (it is now
+/// dropped); false when it was already sent (undo that batch in Settings > Tracker if the row should go back).
+#[tauri::command]
+fn remove_work(app: AppHandle, state: State<AppState>, id: String) -> Result<bool, String> {
+    if !work_id_ok(&id) {
+        return Err("Bad entry.".into());
+    }
+    let t = team(&app, &state);
+    append_line(&work_log_path(&t), &serde_json::json!({ "removed": id, "at": chrono::Local::now().format("%Y-%m-%d %H:%M").to_string() }))?;
+    let key = format!("work|{id}");
+    let sync = read_json_bom(&t.join("state").join("tracker-sync.json"));
+    let sent = sync
+        .get("rule_sent")
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().any(|k| k.as_str().map(|s| s.ends_with(&format!("|{key}"))).unwrap_or(false)))
+        .unwrap_or(false);
+    let qp = t.join("state").join("tracker-queue.jsonl");
+    if let Ok(text) = fs::read_to_string(&qp) {
+        let kept: Vec<&str> = text
+            .lines()
+            .filter(|l| serde_json::from_str::<serde_json::Value>(l).map(|v| jstr(&v, "key") != key).unwrap_or(true))
+            .collect();
+        let tmp = qp.with_extension("jsonl.tmp");
+        fs::write(&tmp, kept.join("\n") + if kept.is_empty() { "" } else { "\n" }).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, &qp).map_err(|e| e.to_string())?;
+    }
+    write_audit(&t, &[("Action", "work_removed"), ("File", id.as_str()), ("Note", if sent { "already in the tracker" } else { "before the tracker update" })]);
+    Ok(!sent)
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -3098,7 +3297,10 @@ pub fn run() {
             mark_done,
             save_progress,
             list_progress,
-            plan_runs_today
+            plan_runs_today,
+            log_work,
+            work_log,
+            remove_work
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -3116,6 +3318,29 @@ mod tests {
         assert!(!safe_name("a\\b.json"));
         assert!(!safe_name(".."));
         assert!(!safe_name(""));
+    }
+
+    #[test]
+    fn work_entries_are_checked() {
+        let now = chrono::Local::now();
+        let id = "w20261223120000-abcd".to_string();
+        let e = build_work_entry("applied", &serde_json::json!({ "company": "Acme\nCo", "evil": "x", "link": "https://a.b" }), now, id.clone()).unwrap();
+        assert_eq!(e["event"], "work_applied");
+        assert_eq!(e["fields"]["company"], "Acme Co");
+        assert!(e["fields"].get("evil").is_none());
+        assert_eq!(e["fields"]["role"], "(see link)");
+        assert!(build_work_entry("applied", &serde_json::json!({}), now, id.clone()).is_err());
+        assert!(build_work_entry("bogus", &serde_json::json!({ "company": "x" }), now, id.clone()).is_err());
+        let tomorrow = (now.date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        assert!(build_work_entry("applied", &serde_json::json!({ "company": "x", "date": tomorrow }), now, id.clone()).is_err());
+        let w = build_work_entry("whatsapp", &serde_json::json!({ "name": "Ann" }), now, id.clone()).unwrap();
+        assert_eq!(w["fields"]["touch"], "1");
+        assert!(!jstr(&w["fields"], "next_date").is_empty());
+        assert!(build_work_entry("connected", &serde_json::json!({ "url": "javascript:x" }), now, id.clone()).is_err());
+        let c = build_work_entry("client_work", &serde_json::json!({ "site": "s", "task": "t", "type": "SEO" }), now, id).unwrap();
+        assert_eq!(c["fields"]["type"], "Client work");
+        assert!(work_id_ok("w20261223120000-abcd"));
+        assert!(!work_id_ok("../x"));
     }
 
     #[test]

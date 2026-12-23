@@ -7,7 +7,13 @@
     "post_approved": "A LinkedIn or Facebook post draft you approved",
     "connect_approved": "A LinkedIn connection note you approved",
     "kpi_day": "One finished day's KPI numbers (night run)",
-    "plan_done": "A Plan_3_6M milestone you marked Done in the app"
+    "plan_done": "A Plan_3_6M milestone you marked Done in the app",
+    "work_whatsapp": "A WhatsApp message you sent yourself (Work tab > I did it, or Sent on a WhatsApp draft)",
+    "work_applied": "A job you applied to yourself (Work tab > I did it, or I applied on a job draft)",
+    "work_posted": "A post you published yourself (Work tab > I did it, or I posted on a post draft)",
+    "work_connected": "A LinkedIn connection request you sent yourself",
+    "work_hunt": "A marketplace bid, DM or other client-hunt step you did yourself",
+    "work_seo": "An SEO or client work task you did (Type SEO or Client work)"
   },
   "rules": [
     {
@@ -82,6 +88,44 @@
       "what": "Sets Done? when you press Done on a Plan_3_6M item in Today",
       "match": { "Gate / milestone": "{e.title}" },
       "set": { "Done?": "Done {e.date} (app)" }
+    },
+    {
+      "id": "whatsapp-log", "event": "work_whatsapp", "tab": "Outreach_Log", "mode": "append_if_missing",
+      "what": "One row per WhatsApp message you sent (Channel = WhatsApp)",
+      "lookup": { "tab": "Leads_Final", "match": { "Email": "{e.email}" }, "get": { "ID": "ID", "Company": "Company" } },
+      "match": { "Lead ID": "{ID} {Company}", "Channel": "WhatsApp", "Touch #": "{e.touch}" },
+      "set": { "Sent date": "{e.date}", "Next action": "{e.next_action}", "Next date": "{e.next_date}" },
+      "if_not_found": { "match": { "Lead ID": "NEW {e.name} ({e.company})", "Channel": "WhatsApp", "Touch #": "{e.touch}" } }
+    },
+    {
+      "id": "applied", "event": "work_applied", "tab": "Applications", "mode": "append_if_missing",
+      "what": "Marks the job applied (adds the row if it is not there)",
+      "match": { "Company": "{e.company}", "Role": "{e.role}" },
+      "set": { "Date": "{e.date}", "Platform": "{e.platform}", "Link": "{e.link}", "Status": "Applied {e.date} (you)", "Follow-up date": "{e.follow_up}" }
+    },
+    {
+      "id": "posted", "event": "work_posted", "tab": "Content_Calendar", "mode": "append_if_missing",
+      "what": "Marks the post published (found by Platform and Hook)",
+      "match": { "Platform": "{e.platform}", "Hook": "{e.hook}" },
+      "set": { "Date": "{e.date}", "Status": "Posted {e.date} (you)", "Link": "{e.link}" }
+    },
+    {
+      "id": "connected", "event": "work_connected", "tab": "LinkedIn_Requests", "mode": "append_if_missing",
+      "what": "Marks the connection request sent (found by LinkedIn URL)",
+      "match": { "LinkedIn URL": "{e.url}" },
+      "set": { "Contact": "{e.name}", "Company": "{e.company}", "Status": "Sent {e.date} (you)", "Date": "{e.date}" }
+    },
+    {
+      "id": "client-hunt", "event": "work_hunt", "tab": "Client_Hunt", "mode": "append_if_missing",
+      "what": "One row per bid, DM or client-hunt step you did",
+      "match": { "Date": "{e.date}", "Platform": "{e.platform}", "Lead or job": "{e.lead}" },
+      "set": { "Link": "{e.link}", "Action": "{e.action}", "Status": "{e.status}", "Next date": "{e.next_date}", "Notes": "{e.notes}" }
+    },
+    {
+      "id": "seo-client-work", "event": "work_seo", "tab": "SEO_Client_Work", "mode": "append_if_missing",
+      "what": "One row per SEO or client task you did",
+      "match": { "Date": "{e.date}", "Site or client": "{e.site}", "Task": "{e.task}" },
+      "set": { "Type": "{e.type}", "Link or PR": "{e.link}", "Status": "{e.status}", "Hours": "{e.hours}", "Notes": "{e.notes}" }
     }
   ]
 }

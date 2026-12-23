@@ -2,7 +2,7 @@
 # (ai-team\integrations\tracker-append.gs).
 #  1. Adds new rows at the bottom of its own three "AI ..." tabs (outreach log, decisions, daily KPIs), as before.
 #  2. Updates your own tabs (Outreach_Log, Leads_Final, Send_Queue, Replies_To_Handle, Applications, Content_Calendar,
-#     LinkedIn_Requests, Weekly_KPI, Plan_3_6M) by the rules in config\tracker-rules.json, but only the tabs you
+#     LinkedIn_Requests, Weekly_KPI, Plan_3_6M, SEO_Client_Work, Client_Hunt) by the rules in config\tracker-rules.json, but only the tabs you
 #     approved once in the app (Settings > Tracker), and only events from the day you approved a tab onwards.
 #     Rows are found by their key columns (for example Email); rows are never deleted; formula cells are never
 #     overwritten; every written cell goes to the "AI Change Log" tab with its old value, so a batch can be undone.
@@ -185,7 +185,31 @@ foreach ($k in $kpis) {
   }
   Add-Event 'kpi_day' "kpi|$($k.date)" "$($k.date)" $f
 }
-# Events the app queued (Done on a Plan_3_6M item): state\tracker-queue.jsonl
+# "I did it" on a draft (Work tab or Drafts): the same company, role, hook and link the approved-draft rules wrote,
+# so the press updates that row instead of adding a second one.
+function Add-DraftFields($F, [string]$Day, [string]$File) {
+  $d = $null
+  try { $d = Get-Content (Join-Path $Team "outbox\drafts\$Day\$File") -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return }
+  if (-not $d) { return }
+  $to = "$($d.to)"; $toName = "$($d.to_name)"
+  $link = if ($d.target_url) { "$($d.target_url)" } elseif ($to -match '^https?://') { $to } else { '' }
+  switch ("$($d.kind)") {
+    'job_application' {
+      $F['company'] = if ($toName) { $toName } elseif ($to -and $to -notmatch '^https?://') { $to } else { '(see link)' }
+      $F['role'] = Get-Short1 "$($d.subject)" 120
+      if (-not $F['platform']) { $F['platform'] = "$($d.channel)" }
+    }
+    { $_ -in 'linkedin_post', 'facebook_post' } {
+      $hook = "$(@("$($d.body)" -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1))".Trim()
+      $F['hook'] = Get-Short1 $hook 100
+      $F['platform'] = if ("$($d.kind)" -eq 'facebook_post') { 'Facebook' } else { 'LinkedIn' }
+    }
+    'linkedin_connect' { if ($to -match '^https?://') { $F['url'] = $to }; if (-not $F['name']) { $F['name'] = $toName } }
+    default { if (-not $F['name'] -and $toName) { $F['name'] = $toName } }
+  }
+  if (-not $F['link'] -and $link) { $F['link'] = $link }
+}
+# Events the app queued (Done on a Plan_3_6M item, Work tab > I did it): state\tracker-queue.jsonl
 $queueFile = Join-Path $stateDir 'tracker-queue.jsonl'
 if (Test-Path $queueFile) {
   foreach ($line in Get-Content $queueFile -Encoding UTF8) {
@@ -193,6 +217,7 @@ if (Test-Path $queueFile) {
     try { $q = $line | ConvertFrom-Json } catch { continue }
     if (-not $q.event -or -not $q.key) { continue }
     $f = @{}; foreach ($p in $q.fields.PSObject.Properties) { $f[$p.Name] = "$($p.Value)" }
+    if ("$($q.event)" -like 'work_*' -and "$($f['draft'])" -match '^(\d{4}-\d{2}-\d{2})\|([A-Za-z0-9._-]+\.json)$') { Add-DraftFields $f $Matches[1] $Matches[2] }
     Add-Event "$($q.event)" "$($q.key)" "$($q.date)" $f
   }
 }

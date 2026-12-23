@@ -15,6 +15,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
       <button class="tab" data-view="today" role="tab" aria-selected="false">Today</button>
+      <button class="tab" data-view="work" role="tab" aria-selected="false">Work</button>
       <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
       <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
       <button class="tab" data-view="team" role="tab" aria-selected="false">Team</button>
@@ -195,6 +196,25 @@
     </section>
 
     <!-- Drafts -->
+    <section class="view" id="view-work" hidden>
+      <div class="card" id="did-card">
+        <div class="row between">
+          <h2>I did it</h2>
+          <span class="muted small">You send, post and apply yourself. Press here after you did it, so the tracker and the counts stay right.</span>
+        </div>
+        <div class="row" id="did-buttons"></div>
+        <div id="did-form" class="did-form" hidden></div>
+        <div class="small" id="did-status"></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="row between"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
+          <ul class="glist scrollbox" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
+        </div>
+        <div class="card" id="work-side"></div>
+      </div>
+    </section>
+
     <section class="view" id="view-drafts" hidden>
       <div class="row between">
         <div class="row">

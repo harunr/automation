@@ -16,7 +16,8 @@
  *
  * What it does:
  * - append: adds new rows at the bottom of its own three tabs "AI Outreach Log", "AI Decisions", "AI Daily KPIs".
- * - read: returns the rows of the tabs in READ_TABS (Plan_3_6M, Weekly_KPI). Changes nothing.
+ * - read: returns the rows of the tabs in READ_TABS (Plan_3_6M, Weekly_KPI, Dashboard, Leads_Final). Changes nothing.
+ *   With columns: [names] it returns only those columns (by header name), up to 3000 rows.
  * - schema: returns each tab's name and header row, so the app can propose a column mapping. Changes nothing.
  * - update: changes that the app sends after you approved its mapping (Settings > Tracker): it finds the row by
  *   the given columns (for example Email), writes only the listed columns that exist in the header, and adds a row
@@ -25,9 +26,9 @@
  *   (old and new value), so it can be undone.
  * - undo: puts back the old value of each cell of one batch, if nobody changed that cell since.
  */
-var READ_TABS = ['Plan_3_6M', 'Weekly_KPI'];
+var READ_TABS = ['Plan_3_6M', 'Weekly_KPI', 'Dashboard', 'Leads_Final'];
 var EDIT_TABS = ['Outreach_Log', 'Leads_Final', 'Send_Queue', 'Replies_To_Handle', 'Applications', 'Content_Calendar',
-  'LinkedIn_Requests', 'Weekly_KPI', 'Plan_3_6M'];
+  'LinkedIn_Requests', 'Weekly_KPI', 'Plan_3_6M', 'SEO_Client_Work', 'Client_Hunt'];
 var LOG_TAB = 'AI Change Log';
 var LOG_HEADER = ['Batch', 'Time', 'Tab', 'Row', 'Match', 'Column', 'Old', 'New', 'Status', 'Source'];
 var TABS = {
@@ -44,7 +45,7 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     var secret = PropertiesService.getScriptProperties().getProperty('TRACKER_SECRET');
     if (!secret || body.secret !== secret) return out_({ ok: false, error: 'bad secret' });
-    if (body.action === 'read') return read_(body.tab);
+    if (body.action === 'read') return read_(body.tab, body.columns);
     if (body.action === 'schema') return schema_();
     if (body.action === 'update') return update_(body.batch, body.changes || []);
     if (body.action === 'undo') return undo_(body.batch);
@@ -163,7 +164,9 @@ function update_(batch, changes) {
       var d = data(c.tab);
       if (!d) { results.push({ n: n, status: 'tab not found' }); return; }
       var fill = {}, found0 = false;
-      if (c.lookup && c.lookup.tab) {
+      // A lookup with an empty value (for example no email) finds nothing, instead of the first empty row.
+      var lookupEmpty = c.lookup && Object.keys(c.lookup.match || {}).some(function (k) { return String(c.lookup.match[k]).trim() === ''; });
+      if (c.lookup && c.lookup.tab && !lookupEmpty) {
         var ld = data(c.lookup.tab);
         if (ld) {
           var lr = findRow_(ld.values, ld.header, c.lookup.match || {});
@@ -256,11 +259,19 @@ function book_() {
   return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
 }
 
-// Rows of one allowed tab as text (first 300 rows, 12 columns). Read-only.
-function read_(tab) {
+// Rows of one allowed tab as text (first 300 rows, 12 columns), or only the named columns (up to 3000 rows).
+// Read-only.
+function read_(tab, columns) {
   if (READ_TABS.indexOf(tab) < 0) return out_({ ok: false, error: 'tab not readable' });
   var sh = book_().getSheetByName(tab);
   if (!sh) return out_({ ok: false, error: 'tab not found: ' + tab });
+  if (columns && columns.length) {
+    var last = Math.min(sh.getLastRow(), 3000), width = sh.getLastColumn();
+    if (last < 1 || width < 1) return out_({ ok: true, tab: tab, rows: [] });
+    var all = sh.getRange(1, 1, last, width).getDisplayValues();
+    var idx = columns.slice(0, 20).map(function (c) { return all[0].indexOf(String(c)); });
+    return out_({ ok: true, tab: tab, rows: all.map(function (r) { return idx.map(function (i) { return i >= 0 ? r[i] : ''; }); }) });
+  }
   var rows = Math.min(sh.getLastRow(), 300), cols = Math.min(sh.getLastColumn(), 12);
   if (rows < 1 || cols < 1) return out_({ ok: true, tab: tab, rows: [] });
   return out_({ ok: true, tab: tab, rows: sh.getRange(1, 1, rows, cols).getDisplayValues() });
