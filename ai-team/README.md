@@ -195,7 +195,7 @@ tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop
 
 ## 5a. Change the schedule from the app
 
-Settings > Schedule lists every run with its time, its days and an on/off switch. Press **Save schedule**, then **Save to Task Scheduler**: that runs `scripts\register-tasks.ps1` as you (no admin) with the new times and days, and disables the runs you switched off. A run that is switched off is also skipped when Task Scheduler starts it; **Run now** in the app still runs it. The times live in `config\todo-rules.json` ("runs"), so Today's to-do puts each run's jobs in the matching session.
+Settings > Schedule lists every run with its time, its days and an on/off switch. Press **Save schedule**, then **Save to Task Scheduler**: that runs `scripts\register-tasks.ps1` as you (no admin) with the new times and days, and disables the runs you switched off. A run that is switched off is also skipped when Task Scheduler starts it; **Run now** in the app still runs it. The defaults live in `config\todo-rules.json` ("runs") and your changes in `config\schedule-local.json` (git-ignored, so `git pull` never clashes with them). Today's to-do puts each run's jobs in the session of its time.
 
 Settings > Connections shows whether Zoho, the tracker, Outcomora, Telegram, voice and the Claude login are set up, and which key is missing. Values are never shown. The Logs tab lists every run, approval and change with how long each run took, and you can search and load older entries.
 
