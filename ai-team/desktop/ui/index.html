@@ -340,215 +340,221 @@
 
     <!-- Logs -->
     <section class="view" id="view-logs" hidden>
+      <div class="row page-title"><h1>Logs</h1><p class="mut">Every run, approval and change. Pick a day, then a run; Audit log shows every step.</p></div>
+      <div class="row logs-bar">
+        <label class="sr" for="log-date">Day</label>
+        <input type="date" id="log-date">
+        <button id="refresh-logs">Refresh</button>
+        <span class="sp"></span>
+        <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
+      </div>
       <div class="grid-logs">
-        <div class="card">
-          <div class="row">
-            <input type="date" id="log-date">
-            <button id="refresh-logs">Refresh</button>
-            <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
-          </div>
+        <section class="card loglist-card">
+          <h2>Runs that day</h2>
           <ul class="loglist" id="loglist"></ul>
-        </div>
-        <div class="card">
+        </section>
+        <section class="card log-view">
           <h2 id="log-name">Pick a log</h2>
           <pre class="output tall" id="log-text"></pre>
           <div id="audit-view" hidden>
             <div class="row"><input type="text" id="audit-filter" class="grow" placeholder="Filter: lead, target, action (draft_made, email_sent, site_push...), file" spellcheck="false"><span class="muted small" id="audit-count"></span></div>
-            <div class="audit-wrap"><table class="audit"><thead><tr><th>Time</th><th>Action</th><th>Lead</th><th>Engine</th><th>Target</th><th>File</th><th>Note</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+            <div class="audit-wrap"><table class="audit t"><thead><tr><th>Time</th><th>Action</th><th>Lead</th><th>Engine</th><th>Target</th><th>File</th><th>Note</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           </div>
-        </div>
+        </section>
       </div>
     </section>
 
     <!-- Team: one view per lead, with its workers -->
     <section class="view" id="view-team" hidden>
-      <div class="grid-team">
-        <div class="card">
-          <h2>Leads</h2>
-          <div class="leadlist" id="leadlist"></div>
-          <p class="muted small">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p>
-        </div>
-        <div>
-          <div class="card" id="leadpanel"><div class="empty">Pick a lead.</div></div>
-          <div class="card" id="leadviewer" hidden>
-            <div class="row between"><h2 id="leadviewer-name"></h2><button id="leadviewer-close" type="button">Close</button></div>
-            <pre class="output" id="leadviewer-text"></pre>
-          </div>
-        </div>
+      <div class="row page-title"><h1>Team</h1><p class="mut">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p></div>
+      <div class="team-grid" id="leadlist"></div>
+      <div class="card" id="leadpanel"><div class="empty">Pick a lead.</div></div>
+      <div class="card" id="leadviewer" hidden>
+        <div class="head"><h2 id="leadviewer-name"></h2><button id="leadviewer-close" type="button">Close</button></div>
+        <pre class="output" id="leadviewer-text"></pre>
       </div>
     </section>
 
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
-      <div class="card">
-        <h2>Reliability</h2>
-        <p class="muted"><b>Pause all</b> (top right) stops the run going now and every scheduled run until you press Resume all.
-          Days off: no scheduled run starts. Quiet hours: phone alerts wait and come as one message when they end.
-          Alerts go to your own Telegram chat only, one per problem (the same alert is not repeated for 6 hours).</p>
-        <div class="row wrap" id="days-off"></div>
-        <div class="row wrap">
-          <label class="inline">Quiet hours from <input type="time" id="quiet-start"></label>
-          <label class="inline">to <input type="time" id="quiet-end"></label>
-        </div>
-        <div class="row wrap" id="alert-kinds"></div>
-        <div class="row">
-          <label class="inline"><input type="checkbox" id="autostart"> Start with Windows (opens minimized at sign-in and checks for runs a restart cut off)</label>
-        </div>
-        <div class="row">
-          <button id="save-hours" class="tone t-teal solid">Save</button>
-          <span class="muted small" id="hours-status"></span>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Backups</h2>
-        <p class="muted">Every night at 23:30 (after <code>register-tasks.ps1</code>) the team's own files are zipped: state (memory,
-          boards, notes, targets, sessions), config without <code>.env</code> or any key, approvals and the last 30 days of drafts and
-          reports. The newest 30 are kept; logs older than 60 days move into a monthly zip there. Restore writes a backup's files
-          back after saving what is there now; it never deletes a file and never touches <code>.env</code>.</p>
-        <div class="row">
-          <input type="text" id="backup-dir" class="grow" spellcheck="false" placeholder="D:\automation-backups">
-          <button id="backup-dir-save" class="tone t-teal" type="button">Save folder</button>
-          <button id="backup-now" class="tone t-blue" type="button">Back up now</button>
-        </div>
-        <div class="row"><select id="backup-list" class="grow"></select><button id="backup-restore" class="tone t-amber" type="button">Restore this backup</button></div>
-        <p class="muted small" id="backup-status"></p>
-      </div>
-      <div class="card">
-        <h2>Keys</h2>
-        <p class="muted">Keys can live in Windows Credential Manager instead of plain text in <code>config\.env</code>. Paste a key here and
-          press Save: it goes straight into Credential Manager (this app keeps no copy and never shows it). Runs use it whenever
-          <code>.env</code> has no value for that name, so after saving, delete that line from <code>.env</code> yourself.</p>
-        <div id="key-list" class="engine-list"></div>
-        <div class="row">
-          <input type="text" id="key-name" placeholder="NAME, e.g. GEMINI_API_KEY" spellcheck="false">
-          <input type="password" id="key-value" class="grow" placeholder="paste the key" autocomplete="off" spellcheck="false">
-          <button id="key-save" class="tone t-teal" type="button">Save in Credential Manager</button>
-        </div>
-        <p class="muted small" id="key-status"></p>
-      </div>
-      <div class="card">
-        <h2>Engines / Models</h2>
-        <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
-          over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
-          goes to engines with <b>Private OK</b>. Keys stay in <code>config\.env</code>: give the variable name here, never the key.
-          Your Claude Pro or Max login runs through the Claude Code CLI on this PC; after an upgrade, log in again once.</p>
-        <div id="engine-cli" class="small"></div>
-        <div id="engine-list" class="engine-list"></div>
-        <details class="engine-add">
-          <summary>Add an engine (free model, second key, local model)</summary>
-          <div class="row wrap">
-            <select id="eng-type">
-              <option value="openai-compatible">OpenAI-compatible (OpenRouter, Groq, NVIDIA, FreeLLMAPI, Ollama...)</option>
-              <option value="gemini-key">Gemini API key</option>
-              <option value="antigravity-login">Gemini Pro login (Antigravity)</option>
-              <option value="claude-login">Claude login (Pro/Max)</option>
-            </select>
-            <input id="eng-id" placeholder="name, e.g. openrouter" spellcheck="false">
-            <input id="eng-url" class="grow" placeholder="base URL, e.g. https://openrouter.ai/api/v1" spellcheck="false">
-            <input id="eng-key" placeholder=".env variable, e.g. OPENROUTER_API_KEY" spellcheck="false">
-            <input id="eng-model" placeholder="model name" spellcheck="false">
-            <input id="eng-cap" type="number" min="0" placeholder="daily cap (0 = none)">
-            <button id="eng-add" class="tone t-teal">Add</button>
+      <div class="row page-title"><h1>Settings</h1><p class="mut">Each part saves with its own button. Key values are never shown here.</p></div>
+      <div class="grp">
+        <div class="scol">
+          <div class="card">
+            <h2>Targets</h2>
+            <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
+              <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
+              <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
+              and only when its mode is <b>live</b>. You publish.</p>
+            <div class="row wrap">
+              <input type="text" id="site-url" class="grow" placeholder="Add a site: https://markupmarvel.com (or http://localhost/works/...)" spellcheck="false">
+              <select id="site-owner"><option value="own">My own site</option><option value="client">Client site (private)</option></select>
+              <label class="inline"><input type="checkbox" id="site-review" checked> lead-engineer reviews the proposal</label>
+              <button id="site-check" class="tone t-teal" type="button" title="Looks at the site's public pages only (no login, nothing changed) and proposes a setup for your approval">Check site</button>
+            </div>
+            <div id="proposals"></div>
+            <div id="targets-list" class="muted small">No targets yet.</div>
+            <div class="row">
+              <button id="targets-refresh" class="tone t-blue">Read post lists</button>
+              <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
+              <button id="board-general" class="tone t-violet" type="button" title="Hand-offs from runs without a target">Board (no target)</button>
+            </div>
+            <div id="board-view" hidden>
+              <div class="row between"><h3 id="board-title">Board</h3><button id="board-close" type="button">Close</button></div>
+              <p class="muted small">Leads hand work to each other with HANDOFF lines; the runner runs them next on the same target
+                (at most 3 hops, 6 hand-off runs a day per target, never back to the lead that handed over), then lead-engineer
+                reviews the drafts once. Everything stays a draft.</p>
+              <div class="audit-wrap"><table class="audit"><thead><tr><th>When</th><th>From</th><th>To</th><th>Job</th><th>State</th><th>Files</th></tr></thead><tbody id="board-rows"></tbody></table></div>
+              <h3>Target notes (newest first)</h3>
+              <ul class="glist" id="board-notes"></ul>
+            </div>
           </div>
-        </details>
-        <div class="row">
-          <button id="eng-save" class="tone t-teal solid">Save engine list</button>
-          <span class="muted small" id="eng-status"></span>
+          <div class="card">
+            <h2>Reliability</h2>
+            <p class="muted"><b>Pause all</b> (top right) stops the run going now and every scheduled run until you press Resume all.
+              Days off: no scheduled run starts. Quiet hours: phone alerts wait and come as one message when they end.
+              Alerts go to your own Telegram chat only, one per problem (the same alert is not repeated for 6 hours).</p>
+            <div class="row wrap" id="days-off"></div>
+            <div class="row wrap">
+              <label class="inline">Quiet hours from <input type="time" id="quiet-start"></label>
+              <label class="inline">to <input type="time" id="quiet-end"></label>
+            </div>
+            <div class="row wrap" id="alert-kinds"></div>
+            <div class="row">
+              <label class="inline"><input type="checkbox" id="autostart"> Start with Windows (opens minimized at sign-in and checks for runs a restart cut off)</label>
+            </div>
+            <div class="row">
+              <button id="save-hours" class="tone t-teal solid">Save</button>
+              <span class="muted small" id="hours-status"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Automation folder</h2>
+            <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
+            <div class="row">
+              <input type="text" id="root" class="grow" spellcheck="false">
+              <button id="save-root" class="tone t-teal">Save</button>
+            </div>
+            <p class="small" id="root-status"></p>
+            <h2>AI engine</h2>
+            <p class="muted">Which engine runs agents first, for scheduled runs too. If it fails (usage limit or error), the other one runs the same task.</p>
+            <div class="row">
+              <select id="primary-engine">
+                <option value="claude">Claude Code first</option>
+                <option value="gemini">Gemini CLI first</option>
+              </select>
+              <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
+              <button id="save-engines" class="tone t-teal">Save</button>
+            </div>
+            <div class="row">
+              <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
+              <label class="inline">Stop a run after <input type="number" id="max-min" min="2" max="120" class="num"> minutes</label>
+            </div>
+            <p class="small" id="engines-status"></p>
+            <p class="muted small">Private work (leads, inbox, outreach, clients, private memory) runs only on Claude (your claude.ai login) and Gemini, and on Gemini only with <code>GEMINI_SEND_PRIVATE_FILES=true</code>. Public work (posts, light research, SEO) tries OmniRoute first when <code>OMNIROUTE_BASE_URL</code> is set, to save Claude quota. Which agents are public: <code>ai-team\config\agent-privacy.json</code>.</p>
+            <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
+            <h2>Automation</h2>
+            <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
+            <h2>Gemini</h2>
+            <div class="row">
+              <select id="gemini-auth">
+                <option value="api_key">API key (Gemini CLI, GEMINI_API_KEY)</option>
+                <option value="google_login">My Google AI Pro login (Antigravity CLI, agy)</option>
+              </select>
+              <button id="save-gemini-auth" class="tone t-teal">Save</button>
+            </div>
+            <p class="muted small">Pro login: install Antigravity CLI, press Log in Gemini Pro on the Today screen once. Private work goes there only with <code>AGY_SEND_PRIVATE_FILES=true</code> in .env, which you set after turning off <b>Enable Telemetry</b> in Antigravity (Settings &gt; Account &gt; General).</p>
+            <h2>Approvals</h2>
+            <div class="row">
+              <select id="approvals">
+                <option value="app">Approve in this app (Drafts tab)</option>
+                <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
+              </select>
+              <button id="save-approvals" class="tone t-teal">Save</button>
+            </div>
+            <h2>Approval mode</h2>
+            <p class="muted" id="mode-text"></p>
+          </div>
+        </div>
+        <div class="scol">
+          <div class="card">
+            <h2>Engines / Models</h2>
+            <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
+              over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
+              goes to engines with <b>Private OK</b>. Keys stay in <code>config\.env</code>: give the variable name here, never the key.
+              Your Claude Pro or Max login runs through the Claude Code CLI on this PC; after an upgrade, log in again once.</p>
+            <div id="engine-cli" class="small"></div>
+            <div id="engine-list" class="engine-list"></div>
+            <details class="engine-add">
+              <summary>Add an engine (free model, second key, local model)</summary>
+              <div class="row wrap">
+                <select id="eng-type">
+                  <option value="openai-compatible">OpenAI-compatible (OpenRouter, Groq, NVIDIA, FreeLLMAPI, Ollama...)</option>
+                  <option value="gemini-key">Gemini API key</option>
+                  <option value="antigravity-login">Gemini Pro login (Antigravity)</option>
+                  <option value="claude-login">Claude login (Pro/Max)</option>
+                </select>
+                <input id="eng-id" placeholder="name, e.g. openrouter" spellcheck="false">
+                <input id="eng-url" class="grow" placeholder="base URL, e.g. https://openrouter.ai/api/v1" spellcheck="false">
+                <input id="eng-key" placeholder=".env variable, e.g. OPENROUTER_API_KEY" spellcheck="false">
+                <input id="eng-model" placeholder="model name" spellcheck="false">
+                <input id="eng-cap" type="number" min="0" placeholder="daily cap (0 = none)">
+                <button id="eng-add" class="tone t-teal">Add</button>
+              </div>
+            </details>
+            <div class="row">
+              <button id="eng-save" class="tone t-teal solid">Save engine list</button>
+              <span class="muted small" id="eng-status"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Keys</h2>
+            <p class="muted">Keys can live in Windows Credential Manager instead of plain text in <code>config\.env</code>. Paste a key here and
+              press Save: it goes straight into Credential Manager (this app keeps no copy and never shows it). Runs use it whenever
+              <code>.env</code> has no value for that name, so after saving, delete that line from <code>.env</code> yourself.</p>
+            <div id="key-list" class="engine-list"></div>
+            <div class="row">
+              <input type="text" id="key-name" placeholder="NAME, e.g. GEMINI_API_KEY" spellcheck="false">
+              <input type="password" id="key-value" class="grow" placeholder="paste the key" autocomplete="off" spellcheck="false">
+              <button id="key-save" class="tone t-teal" type="button">Save in Credential Manager</button>
+            </div>
+            <p class="muted small" id="key-status"></p>
+          </div>
         </div>
       </div>
-      <div class="card">
-        <h2>Targets</h2>
-        <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
-          <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
-          <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
-          and only when its mode is <b>live</b>. You publish.</p>
-        <div class="row wrap">
-          <input type="text" id="site-url" class="grow" placeholder="Add a site: https://markupmarvel.com (or http://localhost/works/...)" spellcheck="false">
-          <select id="site-owner"><option value="own">My own site</option><option value="client">Client site (private)</option></select>
-          <label class="inline"><input type="checkbox" id="site-review" checked> lead-engineer reviews the proposal</label>
-          <button id="site-check" class="tone t-teal" type="button" title="Looks at the site's public pages only (no login, nothing changed) and proposes a setup for your approval">Check site</button>
+      <div class="grp">
+        <div class="card" id="tracker-card">
+          <div class="row between">
+            <h2>Tracker (Google Sheets)</h2>
+            <div class="row">
+              <span class="muted small" id="trk-read"></span>
+              <button id="trk-schema" class="tone t-blue" type="button" title="Reads tab names and header rows only. Changes nothing.">Read the sheet's columns</button>
+              <button id="trk-push" class="tone t-amber" type="button" title="Sends what is new now. It also runs by itself after the morning, midday, evening and night runs.">Update tracker now</button>
+            </div>
+          </div>
+          <p class="muted small">Approve each tab once. After that the tracker updates by itself after every run and when you press Done:
+            rows are found by their key columns (for example Email), only the columns listed are written, rows are never deleted,
+            formula cells are never touched, and only events from the day you approve a tab are sent. Every changed cell goes to the
+            <b>AI Change Log</b> tab with its old value, and each batch below can be undone.</p>
+          <div id="trk-tabs" class="scrollbox"></div>
+          <div class="row"><button id="trk-approve-all" class="tone t-green" type="button">Approve all tabs whose columns were all found</button></div>
+          <h3>Changes made (newest first)</h3>
+          <ul class="glist scrollbox short" id="trk-batches"><li class="muted">No changes yet.</li></ul>
         </div>
-        <div id="proposals"></div>
-        <div id="targets-list" class="muted small">No targets yet.</div>
-        <div class="row">
-          <button id="targets-refresh" class="tone t-blue">Read post lists</button>
-          <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
-          <button id="board-general" class="tone t-violet" type="button" title="Hand-offs from runs without a target">Board (no target)</button>
-        </div>
-        <div id="board-view" hidden>
-          <div class="row between"><h3 id="board-title">Board</h3><button id="board-close" type="button">Close</button></div>
-          <p class="muted small">Leads hand work to each other with HANDOFF lines; the runner runs them next on the same target
-            (at most 3 hops, 6 hand-off runs a day per target, never back to the lead that handed over), then lead-engineer
-            reviews the drafts once. Everything stays a draft.</p>
-          <div class="audit-wrap"><table class="audit"><thead><tr><th>When</th><th>From</th><th>To</th><th>Job</th><th>State</th><th>Files</th></tr></thead><tbody id="board-rows"></tbody></table></div>
-          <h3>Target notes (newest first)</h3>
-          <ul class="glist" id="board-notes"></ul>
-        </div>
-      </div>
-      <div class="card" id="tracker-card">
-        <div class="row between">
-          <h2>Tracker (Google Sheets)</h2>
+        <div class="card">
+          <h2>Backups</h2>
+          <p class="muted">Every night at 23:30 (after <code>register-tasks.ps1</code>) the team's own files are zipped: state (memory,
+            boards, notes, targets, sessions), config without <code>.env</code> or any key, approvals and the last 30 days of drafts and
+            reports. The newest 30 are kept; logs older than 60 days move into a monthly zip there. Restore writes a backup's files
+            back after saving what is there now; it never deletes a file and never touches <code>.env</code>.</p>
           <div class="row">
-            <span class="muted small" id="trk-read"></span>
-            <button id="trk-schema" class="tone t-blue" type="button" title="Reads tab names and header rows only. Changes nothing.">Read the sheet's columns</button>
-            <button id="trk-push" class="tone t-amber" type="button" title="Sends what is new now. It also runs by itself after the morning, midday, evening and night runs.">Update tracker now</button>
+            <input type="text" id="backup-dir" class="grow" spellcheck="false" placeholder="D:\automation-backups">
+            <button id="backup-dir-save" class="tone t-teal" type="button">Save folder</button>
+            <button id="backup-now" class="tone t-blue" type="button">Back up now</button>
           </div>
+          <div class="row"><select id="backup-list" class="grow"></select><button id="backup-restore" class="tone t-amber" type="button">Restore this backup</button></div>
+          <p class="muted small" id="backup-status"></p>
         </div>
-        <p class="muted small">Approve each tab once. After that the tracker updates by itself after every run and when you press Done:
-          rows are found by their key columns (for example Email), only the columns listed are written, rows are never deleted,
-          formula cells are never touched, and only events from the day you approve a tab are sent. Every changed cell goes to the
-          <b>AI Change Log</b> tab with its old value, and each batch below can be undone.</p>
-        <div id="trk-tabs" class="scrollbox"></div>
-        <div class="row"><button id="trk-approve-all" class="tone t-green" type="button">Approve all tabs whose columns were all found</button></div>
-        <h3>Changes made (newest first)</h3>
-        <ul class="glist scrollbox short" id="trk-batches"><li class="muted">No changes yet.</li></ul>
-      </div>
-      <div class="card">
-        <h2>Automation folder</h2>
-        <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
-        <div class="row">
-          <input type="text" id="root" class="grow" spellcheck="false">
-          <button id="save-root" class="tone t-teal">Save</button>
-        </div>
-        <p class="small" id="root-status"></p>
-        <h2>AI engine</h2>
-        <p class="muted">Which engine runs agents first, for scheduled runs too. If it fails (usage limit or error), the other one runs the same task.</p>
-        <div class="row">
-          <select id="primary-engine">
-            <option value="claude">Claude Code first</option>
-            <option value="gemini">Gemini CLI first</option>
-          </select>
-          <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
-          <button id="save-engines" class="tone t-teal">Save</button>
-        </div>
-        <div class="row">
-          <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
-          <label class="inline">Stop a run after <input type="number" id="max-min" min="2" max="120" class="num"> minutes</label>
-        </div>
-        <p class="small" id="engines-status"></p>
-        <p class="muted small">Private work (leads, inbox, outreach, clients, private memory) runs only on Claude (your claude.ai login) and Gemini, and on Gemini only with <code>GEMINI_SEND_PRIVATE_FILES=true</code>. Public work (posts, light research, SEO) tries OmniRoute first when <code>OMNIROUTE_BASE_URL</code> is set, to save Claude quota. Which agents are public: <code>ai-team\config\agent-privacy.json</code>.</p>
-        <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
-        <h2>Automation</h2>
-        <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
-        <h2>Gemini</h2>
-        <div class="row">
-          <select id="gemini-auth">
-            <option value="api_key">API key (Gemini CLI, GEMINI_API_KEY)</option>
-            <option value="google_login">My Google AI Pro login (Antigravity CLI, agy)</option>
-          </select>
-          <button id="save-gemini-auth" class="tone t-teal">Save</button>
-        </div>
-        <p class="muted small">Pro login: install Antigravity CLI, press Log in Gemini Pro on the Today screen once. Private work goes there only with <code>AGY_SEND_PRIVATE_FILES=true</code> in .env, which you set after turning off <b>Enable Telemetry</b> in Antigravity (Settings &gt; Account &gt; General).</p>
-        <h2>Approvals</h2>
-        <div class="row">
-          <select id="approvals">
-            <option value="app">Approve in this app (Drafts tab)</option>
-            <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
-          </select>
-          <button id="save-approvals" class="tone t-teal">Save</button>
-        </div>
-        <h2>Approval mode</h2>
-        <p class="muted" id="mode-text"></p>
       </div>
     </section>
   </main>

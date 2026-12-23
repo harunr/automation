@@ -465,12 +465,28 @@
   async function loadTeam() {
     try { team = await invoke("team_overview", { days: 7 }); } catch (e) { banner(String(e)); return; }
     if (!teamPick || !team.some((c) => c.lead.name === teamPick)) teamPick = team.length ? team[0].lead.name : null;
-    $("leadlist").replaceChildren(...team.map((c) => el("button", {
-      class: "leadbtn tone " + toneOf(c.lead.name) + (c.lead.name === teamPick ? " solid" : ""),
-      onclick: () => { teamPick = c.lead.name; $("leadviewer").hidden = true; loadTeam(); } },
-      el("span", { text: shortOf(c.lead.name) }),
-      c.pending ? el("span", { class: "pill", text: String(c.pending), title: "drafts waiting for you" }) : null,
-      c.lead.paused ? el("span", { class: "small", text: "paused" }) : null)));
+    // One card per lead (design): name, what it does, status, workers, last run, and its actions.
+    $("leadlist").replaceChildren(...team.map((c) => {
+      const L = c.lead, last = c.runs && c.runs.length ? c.runs[0] : null;
+      const pick = () => { teamPick = L.name; $("leadviewer").hidden = true; loadTeam(); };
+      const card = el("article", { class: "card tm " + (window.wtLeadClass ? window.wtLeadClass(L.name) : "") + (L.name === teamPick ? " picked" : "") },
+        el("div", { class: "row nw tm-head" },
+          el("span", { class: "rh xl", "aria-hidden": "true" }),
+          el("div", { class: "sp min0" }, el("h2", {}, el("button", { class: "tm-name", type: "button", text: shortOf(L.name), title: "Show details", onclick: pick })),
+            el("p", { class: "sm mut tm-job", text: L.description || "" })),
+          el("span", { class: "st-chip " + (L.paused ? "s-paused" : "s-approved"), text: L.paused ? "Paused" : "Active" })),
+        c.workers.length ? el("div", { class: "row tm-wk" }, ...c.workers.map((w) => el("span", { class: "wk", text: shortOf(w.name).replace(shortOf(L.name) + "-", "") }))) : null,
+        el("div", { class: "tm-last rule" }, el("span", { class: "dim", text: "Last" }), el("span", { class: "mut", text: last ? `${last.date} ${last.name}` : "No runs in the last 7 days" })),
+        el("div", { class: "row tm-act" },
+          el("button", { class: "s", type: "button", text: "Give a task", onclick: () => giveTask(L.name) }),
+          el("button", { class: "s", type: "button", text: L.paused ? "Resume" : "Pause", "aria-pressed": L.paused ? "true" : "false", title: "Paused leads are skipped in scheduled runs",
+            onclick: async () => { info.paused = await call("set_paused", { agent: L.name, paused: !L.paused }); renderAgents(); loadTeam(); } }),
+          el("span", { class: "sp" }),
+          c.pending ? el("button", { class: "txt s b", type: "button", text: `${c.pending} to review`, onclick: () => {
+            $("draft-agent").value = L.name; $("draft-filter").value = "Pending"; document.querySelector('.tab[data-view="drafts"]').click(); } }) : null,
+          el("button", { class: "txt s", type: "button", text: "Details", onclick: pick })));
+      return card;
+    }));
     renderLead(team.find((c) => c.lead.name === teamPick));
   }
   function renderLead(c) {

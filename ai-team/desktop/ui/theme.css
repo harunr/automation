@@ -347,3 +347,37 @@ button.did { width:100%; min-height:44px; justify-content:space-between; text-al
 .rule-top { border-top:1px solid var(--line); padding-top:16px; margin-top:16px; }
 #view-work .row.nw input { flex:1 1 160px; min-width:0; } #view-work .row.nw select { flex:0 0 auto; width:auto; }
 .tgt-grid .h { color:var(--ink2); border-bottom-color:var(--line); }
+
+/* ---------- Team screen (Team.dc.html): a card per lead ---------- */
+.team-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:16px; margin:0 0 24px; }
+.card.tm { display:flex; flex-direction:column; gap:12px; padding:16px; margin:0; }
+.card.tm.picked { border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c), var(--sh1); }
+.tm-head { gap:12px; align-items:flex-start; margin:0; } .min0 { min-width:0; }
+.rh.xl { width:28px; height:40px; }
+.tm-head h2 { margin:0; font-size:18px; line-height:24px; }
+.tm-name { all:unset; cursor:pointer; text-transform:capitalize; font:650 18px/24px Inter,"Segoe UI",sans-serif; color:var(--ink); }
+.tm-name:hover { color:var(--c); } .tm-name:focus-visible { outline:2px solid var(--pri); outline-offset:2px; border-radius:4px; }
+.tm-job { margin:2px 0 0; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.tm-wk { gap:6px; margin:0; }
+.wk { display:inline-flex; align-items:center; height:24px; padding:0 8px; border-radius:6px; background:var(--s2); color:var(--ink2); font:500 12px/16px Inter,"Segoe UI",sans-serif; }
+.tm-last { display:grid; grid-template-columns:44px minmax(0,1fr); gap:8px 12px; padding-top:12px; font-size:13px; line-height:18px; border-top:1px solid var(--line); }
+.tm-act { margin-top:auto; padding-top:4px; gap:8px; }
+#view-team > #leadpanel, #view-team > #leadviewer { margin:0 0 24px; padding:20px; }
+
+/* ---------- Logs screen (Logs.dc.html) ---------- */
+.logs-bar { gap:8px 12px; margin:0 0 16px; align-items:center; } .logs-bar input[type=date] { width:auto; }
+.grid-logs { display:grid; grid-template-columns:minmax(240px,320px) minmax(0,1fr); gap:24px; align-items:start; }
+.grid-logs .card { margin:0; padding:20px; } .grid-logs h2 { margin:0 0 12px; }
+.loglist { max-height:calc(100vh - 300px); margin:0; display:flex; flex-direction:column; gap:2px; }
+.loglist li button { width:100%; min-height:34px; text-align:left; border:0; box-shadow:none; background:transparent; border-radius:6px; padding:6px 10px; font:400 12.5px/18px var(--mono); color:var(--ink); justify-content:flex-start; }
+.loglist li button:hover:not(:disabled) { background:var(--well); transform:none; box-shadow:none; color:var(--ink); }
+.loglist li button.active, .loglist li button.active:hover:not(:disabled) { background:var(--pri-s); color:var(--pri-t); font-weight:600; }
+.log-view .output.tall { min-height:420px; max-height:calc(100vh - 300px); }
+.audit-wrap { overflow:auto; max-height:calc(100vh - 340px); border:1px solid var(--line); border-radius:8px; margin-top:12px; }
+@media (max-width:1000px) { .grid-logs { grid-template-columns:1fr; } }
+
+/* ---------- Settings screen (Settings.dc.html): two columns of cards, tracker and backups below ---------- */
+#view-settings .grp { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr)); gap:24px; align-items:start; margin:0 0 24px; }
+#view-settings .scol { display:flex; flex-direction:column; gap:24px; min-width:0; }
+#view-settings .card { margin:0; padding:20px; min-width:0; }
+#view-settings .card h2 { margin-top:0; } #view-settings .card h2 + h2, #view-settings .card .gap { margin-top:20px; }
