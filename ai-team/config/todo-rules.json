@@ -1,20 +1,117 @@
 {
   "_note": "How todo-build.ps1 makes today's to-do (state\\todo\\<date>.json). Sessions match the design: Morning 07:30 to 12:00, Midday 12:00 to 16:30, Evening 16:30 to 23:00. Edit freely.",
   "sessions": {
-    "morning": { "name": "Morning", "from": "07:30", "to": "12:00" },
-    "midday": { "name": "Midday", "from": "12:00", "to": "16:30" },
-    "evening": { "name": "Evening", "from": "16:30", "to": "23:00" }
+    "morning": {
+      "name": "Morning",
+      "from": "07:30",
+      "to": "12:00"
+    },
+    "midday": {
+      "name": "Midday",
+      "from": "12:00",
+      "to": "16:30"
+    },
+    "evening": {
+      "name": "Evening",
+      "from": "16:30",
+      "to": "23:00"
+    }
   },
-  "_runs_note": "Scheduled runs, as register-tasks.ps1 sets them. Each agent job of a run that is due today becomes a to-do item in that run's session. Days off (Settings) skip them.",
+  "_runs_note": "Scheduled runs: time, days and on/off. Settings > Schedule edits them; Save to Task Scheduler (register-tasks.ps1) puts them in Windows. A run that is off is skipped when its time comes (Run now in the app still runs it). Each agent job of a run due today becomes a to-do item in that run's session. Days off (Settings) skip them.",
   "runs": [
-    { "plan": "morning", "time": "07:30", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"], "session": "morning" },
-    { "plan": "website_new_post", "time": "10:00", "days": ["Tue", "Thu"], "session": "morning" },
-    { "plan": "website_refresh", "time": "10:00", "days": ["Wed"], "session": "morning" },
-    { "plan": "weekly_sunday", "time": "09:30", "days": ["Sun"], "session": "morning" },
-    { "plan": "midday", "time": "13:00", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"], "session": "midday" },
-    { "plan": "weekly_saturday", "time": "18:00", "days": ["Sat"], "session": "evening" },
-    { "plan": "evening", "time": "19:30", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"], "session": "evening" },
-    { "plan": "night", "time": "23:00", "days": ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"], "session": "evening" }
+    {
+      "plan": "morning",
+      "time": "07:30",
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Sat"
+      ],
+      "session": "morning",
+      "on": true
+    },
+    {
+      "plan": "website_new_post",
+      "time": "10:00",
+      "days": [
+        "Tue",
+        "Thu"
+      ],
+      "session": "morning",
+      "on": true
+    },
+    {
+      "plan": "website_refresh",
+      "time": "10:00",
+      "days": [
+        "Wed"
+      ],
+      "session": "morning",
+      "on": true
+    },
+    {
+      "plan": "weekly_sunday",
+      "time": "09:30",
+      "days": [
+        "Sun"
+      ],
+      "session": "morning",
+      "on": true
+    },
+    {
+      "plan": "midday",
+      "time": "13:00",
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Sat"
+      ],
+      "session": "midday",
+      "on": true
+    },
+    {
+      "plan": "weekly_saturday",
+      "time": "18:00",
+      "days": [
+        "Sat"
+      ],
+      "session": "evening",
+      "on": true
+    },
+    {
+      "plan": "evening",
+      "time": "19:30",
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Sat"
+      ],
+      "session": "evening",
+      "on": true
+    },
+    {
+      "plan": "night",
+      "time": "23:00",
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Sat"
+      ],
+      "session": "evening",
+      "on": true
+    }
   ],
   "_lead_session_note": "Which session a plan item (Outcomora 90D, Plan_3_6M) goes to, by the lead that owns it. Not listed = midday.",
   "lead_session": {
@@ -32,5 +129,7 @@
   "p2_days": 3,
   "_work_note": "todo-work.ps1 runs each session's waiting plan items with their lead, P1 first, at most max_per_session a run. The lead researches, plans and drafts only; nothing is sent.",
   "max_per_session": 3,
-  "carry_priorities": ["P1"]
+  "carry_priorities": [
+    "P1"
+  ]
 }

@@ -1548,6 +1548,93 @@
     lastReview = n;
   }
 
+  // ---------- Logs: every run, approval and change, newest first (Logs.dc.html), from logs\audit.csv ----------
+  const ACT_TEXT = { run_start: "Run started", run_done: "Run finished", run_failed: "Run failed", run_retried: "Run tried again", run_interrupted: "Run stopped",
+    plan_start: "Scheduled run started", plan_end: "Scheduled run finished", plan_skipped: "Scheduled run skipped", draft_made: "Draft made", draft_flagged: "Draft flagged",
+    draft_approved: "You approved a draft", draft_rejected: "You rejected a draft", draft_pending: "Draft back to waiting", email_sent: "Email sent", zoho_draft: "Saved in Zoho Drafts",
+    zoho_draft_skipped: "Zoho draft skipped", site_push: "Sent to the site as unpublished", site_push_failed: "Site push failed", handoff: "Handed over", handoff_skipped: "Hand-off skipped",
+    chain_review: "Review of a chain's drafts", engine_fallback: "Moved to the next engine", end_of_day: "End-of-day summary saved", lead_dropped: "Lead dropped", todo_set: "To-do changed",
+    schedule_saved: "Schedule saved", pause_all: "Pause all", work_logged: "You logged work", backup: "Backup made", restore: "Backup restored", key_saved: "Key saved", key_removed: "Key removed" };
+  const ACT_RESULT = { run_done: ["s-done", "Done"], plan_end: ["s-done", "Done"], run_failed: ["s-failed", "Failed"], site_push_failed: ["s-failed", "Failed"], run_interrupted: ["s-paused", "Stopped"],
+    draft_approved: ["s-approved", "Approved"], draft_rejected: ["s-rejected", "Rejected"], email_sent: ["s-sent", "Sent"], zoho_draft: ["s-waiting", "In Zoho"], site_push: ["s-sent", "On site"],
+    draft_made: ["s-ready", "Ready for review"], draft_flagged: ["s-needs", "Check it"], plan_skipped: ["s-paused", "Skipped"], handoff_skipped: ["s-paused", "Skipped"], end_of_day: ["s-done", "Saved"] };
+  const actType = (a) => /^(run_|plan_|handoff|chain_|engine_)/.test(a) ? "runs" : /^draft_/.test(a) ? "approvals" : "changes";
+  let actLimit = 200, actType_ = "all", actTimer = null;
+  const tsOf = (x) => { const d = new Date(x); return isNaN(d) ? null : d; };
+  function took(ms) { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${pad(s % 60)} s`; }
+  async function loadActivity() {
+    let rows = [];
+    try { rows = (await invoke("read_audit", { limit: actLimit, filter: $("act-q").value.trim() || null })) || []; } catch (e) { rows = []; }
+    // A run's start and end share a job id: the end row gets the time it took, the start row shows only while it runs.
+    const startOf = {}, ended = {};
+    for (const r of rows) { if (r.action === "run_start" && r.job) startOf[r.job] = r; if (/^run_(done|failed|interrupted)$/.test(r.action) && r.job) ended[r.job] = r; }
+    const today = info.today;
+    const list = rows.filter((r) => (actType_ === "all" || actType(r.action) === actType_) && !(r.action === "run_start" && r.job && ended[r.job]));
+    $("act-rows").replaceChildren(...list.map((r) => {
+      const d = tsOf(r.time);
+      const when = d ? (r.time.slice(0, 10) === today ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${r.time.slice(5, 10)} ${pad(d.getHours())}:${pad(d.getMinutes())}`) : r.time;
+      const st = startOf[r.job];
+      const dur = st && r.action !== "run_start" && tsOf(st.time) && d ? took(d - tsOf(st.time)) : "";
+      const [sc, sl] = r.action === "run_start" ? ["s-running", "Running"] : ACT_RESULT[r.action] || ["", "Logged"];
+      const who = r.agent ? el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(r.agent) : "") }, /^(lead|worker)-/.test(r.agent) ? el("span", { class: "rh" }) : null, el("span", { text: shortOf(r.agent) }))
+        : el("span", { class: "mut", text: "You or the app" });
+      return el("tr", {},
+        el("td", { class: "num mut", text: when }),
+        el("td", {}, who),
+        el("th", { scope: "row" }, el("span", { text: (ACT_TEXT[r.action] || r.action.replace(/_/g, " ")) + ((r.note || "").replace(/^by you in the app:?\s*/, "") ? ": " + r.note.replace(/^by you in the app:?\s*/, "") : "") }),
+          r.file || r.target ? el("span", { class: "xs dim mono ref", text: [r.target, r.file].filter(Boolean).join(" · ") }) : null),
+        el("td", { class: "mut", text: r.engine || "" }),
+        el("td", { class: "num mut", text: dur }),
+        el("td", {}, el("span", { class: "st-chip " + sc, text: sl })));
+    }));
+    if (!list.length) $("act-rows").replaceChildren(el("tr", {}, el("td", { colspan: "6" }, el("div", { class: "empty", text: $("act-q").value.trim() ? "No entry matches." : "Nothing logged yet." }))));
+    $("act-count").textContent = `${list.length} shown of the newest ${rows.length} entries`;
+    $("act-more").hidden = rows.length < actLimit;
+  }
+  $("act-q").addEventListener("input", () => { clearTimeout(actTimer); actTimer = setTimeout(loadActivity, 300); });
+  $("act-more").addEventListener("click", () => { actLimit = Math.min(actLimit + 200, 2000); loadActivity(); });
+  for (const b of document.querySelectorAll("#act-seg button")) b.addEventListener("click", () => {
+    actType_ = b.dataset.t;
+    for (const x of document.querySelectorAll("#act-seg button")) x.setAttribute("aria-pressed", String(x === b));
+    loadActivity();
+  });
+  document.querySelector('.tab[data-view="logs"]').addEventListener("click", () => loadActivity());
+
+  // ---------- Settings: Connections and Schedule ----------
+  async function loadConnections() {
+    let c = [];
+    try { c = (await invoke("connections_status")) || []; } catch (_) { c = []; }
+    const TEST = { zoho: ["zoho-test", "Test", "Saves one test draft to yourself in Zoho. Nothing is sent."], tracker: ["tracker-schema", "Read tabs", "Reads the tracker's tab names. Changes nothing."] };
+    $("conn-list").replaceChildren(...c.map((x) => el("div", { class: "li" },
+      el("div", { class: "grow" }, el("div", { class: "b", text: x.name }), el("div", { class: "sm mut", text: x.ok ? x.what : "Missing: " + (x.missing || []).join(", ") + " (Settings > Keys)" })),
+      el("span", { class: "st-chip " + (x.ok ? "s-done" : "s-needs"), text: x.ok ? "Connected" : "Needs you" }),
+      TEST[x.id] && x.ok ? el("button", { class: "s", type: "button", "data-runs": "1", text: TEST[x.id][1], title: TEST[x.id][2], onclick: () => runScript(TEST[x.id][0], TEST[x.id][2]).catch(() => {}) }) : null)));
+  }
+  const SCHED_NAME = { morning: "Morning", midday: "Midday", evening: "Evening (job applications)", night: "Night (KPIs, summary, end of day)", weekly_sunday: "Weekly SEO, content and growth",
+    weekly_saturday: "Weekly scorecard", website_new_post: "Website: new post", website_refresh: "Website: refresh an older post" };
+  const DAYS7 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  let sched = [];
+  async function loadSchedule() {
+    try { sched = (await invoke("get_schedule")) || []; } catch (_) { sched = []; }
+    $("sched-list").replaceChildren(...sched.map((r, k) => {
+      const id = "sched-on-" + k;
+      return el("div", { class: "li sched-row" },
+        el("input", { class: "sw", type: "checkbox", id, ...(r.on !== false ? { checked: true } : {}), onchange: (e) => { r.on = e.target.checked; } }),
+        el("label", { for: id, class: "grow" }, el("span", { class: "b", text: SCHED_NAME[r.plan] || r.plan }), el("span", { class: "sm mut block", text: (r.days || []).join(", ") })),
+        el("div", { class: "days", role: "group", "aria-label": "Days" }, ...DAYS7.map((d) => el("button", { class: "day", type: "button", text: d.slice(0, 2), "aria-pressed": String((r.days || []).includes(d)),
+          onclick: (e) => { const on = !(r.days || []).includes(d); r.days = DAYS7.filter((x) => (x === d ? on : (r.days || []).includes(x))); e.currentTarget.setAttribute("aria-pressed", String(on)); } }))),
+        el("input", { type: "time", class: "num", value: r.time || "", "aria-label": "Time", onchange: (e) => { r.time = e.target.value; } }));
+    }));
+  }
+  $("sched-save").addEventListener("click", async () => {
+    try {
+      await invoke("set_schedule", { runs: sched.map((r) => ({ plan: r.plan, on: r.on !== false, time: r.time, days: r.days || [] })) });
+      $("sched-status").textContent = "Saved. Press Save to Task Scheduler so Windows uses the new times.";
+    } catch (e) { $("sched-status").textContent = String(e); throw e; }
+  });
+  $("sched-apply").addEventListener("click", () => runScript("register-tasks", "save the schedule in Task Scheduler").catch(() => {}));
+  document.querySelector('.tab[data-view="settings"]').addEventListener("click", () => { loadConnections(); loadSchedule(); });
+
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();
   setInterval(loadGlance, 60000);

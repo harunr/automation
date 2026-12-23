@@ -36,7 +36,10 @@ try {
   $dow = (Get-Date).ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)
   if (-not (Test-DayOff)) {
     foreach ($r in @($rules.runs)) {
-      if (@($r.days) -notcontains $dow) { continue }
+      if (@($r.days) -notcontains $dow -or $r.on -eq $false) { continue }
+      # The session follows the run's time (Settings > Schedule can move it).
+      $rs = "$($r.session)"
+      if ("$($r.time)" -match '^\d{2}:\d{2}$') { $rs = if ("$($r.time)" -lt '12:00') { 'morning' } elseif ("$($r.time)" -lt '16:30') { 'midday' } else { 'evening' } }
       $p = $sched."$($r.plan)"
       if (-not $p) { continue }
       $n = 0
@@ -44,7 +47,7 @@ try {
         $n++
         $title = "$($a.task)"
         if ("$($a.target)" -eq '*') { $title = "Website: $title" }
-        Add-Todo "run-$($r.plan -replace '_', '-')-$n" $title "Part of the $($r.time) $($r.plan -replace '_', ' ') run" "$($a.agent)" "$($r.session)" 'P2' 'schedule' "$($r.time)" "$($r.plan)|$n" "$($a.task)" "$($a.target)"
+        Add-Todo "run-$($r.plan -replace '_', '-')-$n" $title "Part of the $($r.time) $($r.plan -replace '_', ' ') run" "$($a.agent)" $rs 'P2' 'schedule' "$($r.time)" "$($r.plan)|$n" "$($a.task)" "$($a.target)"
       }
     }
   }

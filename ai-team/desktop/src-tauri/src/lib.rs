@@ -44,6 +44,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
     ("todo-build", "Build today's to-do: scheduled jobs, today's plan and carried P1 work, split into Morning, Midday and Evening (this PC only)"),
     ("todo-work", "Work the current session's waiting to-do items now, P1 first (the leads draft only; nothing is sent)"),
+    ("register-tasks", "Save Settings > Schedule in Windows Task Scheduler (as you, no admin): times, days, and runs you switched off"),
     ("todo-eod", "Save today's end-of-day summary and carry open P1 work to tomorrow (the night run does this at 23:00)"),
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
@@ -653,7 +654,8 @@ fn run_plan(app: AppHandle, state: State<AppState>, plan: String, force: Option<
     if !PLANS.contains(&plan.as_str()) {
         return Err(format!("Unknown plan: {plan}"));
     }
-    let mut args = vec!["-Plan".to_string(), plan.clone()];
+    // -Manual: you pressed Run now, so a run you switched off in Settings > Schedule still runs.
+    let mut args = vec!["-Plan".to_string(), plan.clone(), "-Manual".to_string()];
     if force.unwrap_or(false) {
         args.push("-Force".into());
     }
@@ -2732,6 +2734,79 @@ fn todo_set(
     Ok(out)
 }
 
+// ---------- Connections (Settings): which outside services are set up. Values are never read out. ----------
+
+#[tauri::command]
+fn connections_status(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let t = team(&app, &state);
+    let has = |k: &str| env_has_value(&t, k).1;
+    let list: Vec<(&str, &str, &str, Vec<&str>)> = vec![
+        ("zoho", "Zoho Mail", "Reads Inbox, Sent and Drafts; saves drafts; sends only on your press", vec!["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET", "ZOHO_REFRESH_TOKEN", "ZOHO_ACCOUNT_ID", "ZOHO_FROM_ADDRESS"]),
+        ("tracker", "Google Sheets tracker", "Updates your tracker tabs and reads the Dashboard", vec!["TRACKER_WEBHOOK_URL", "TRACKER_WEBHOOK_SECRET"]),
+        ("outcomora", "Outcomora", "90-day plan, today's tasks and run log", vec!["OUTCOMORA_URL", "AGENT_TOKEN"]),
+        ("telegram", "Telegram alerts", "Blockers, failures and ready for review", vec!["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]),
+        ("voice", "Voice (Whisper)", "Turns what you say into a task", vec!["GROQ_API_KEY"]),
+    ];
+    let mut out: Vec<serde_json::Value> = list
+        .into_iter()
+        .map(|(id, name, what, keys)| {
+            let missing: Vec<&str> = keys.iter().copied().filter(|k| !has(k)).collect();
+            // Voice also works through FreeLLMAPI.
+            let ok = missing.is_empty() || (id == "voice" && has("OMNIROUTE_BASE_URL"));
+            serde_json::json!({ "id": id, "name": name, "what": what, "ok": ok, "missing": if ok { vec![] } else { missing } })
+        })
+        .collect();
+    out.push(serde_json::json!({ "id": "claude", "name": "Claude login", "what": "Claude Code on this PC runs the private work", "ok": claude_cli_found(), "missing": if claude_cli_found() { vec![] } else { vec!["Claude Code CLI"] } }));
+    serde_json::Value::Array(out)
+}
+
+// ---------- Schedule (Settings): config\todo-rules.json "runs". register-tasks.ps1 puts it in Task Scheduler. ----------
+
+const DAY_CODES: &[&str] = &["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+#[derive(Deserialize)]
+struct RunTime {
+    plan: String,
+    on: bool,
+    time: String,
+    days: Vec<String>,
+}
+
+
+#[tauri::command]
+fn get_schedule(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&team(&app, &state).join("config").join("todo-rules.json"));
+    v.get("runs").cloned().filter(|x| x.is_array()).unwrap_or_else(|| serde_json::json!([]))
+}
+
+#[tauri::command]
+fn set_schedule(app: AppHandle, state: State<AppState>, runs: Vec<RunTime>) -> Result<(), String> {
+    if runs.is_empty() || runs.len() > 20 {
+        return Err("Bad schedule.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("config").join("todo-rules.json");
+    let mut v = read_json_bom(&p);
+    let old = v.get("runs").and_then(|x| x.as_array()).cloned().ok_or("config\\todo-rules.json has no runs list.")?;
+    let mut out = vec![];
+    for r in &runs {
+        if !PLANS.contains(&r.plan.as_str()) || r.time.is_empty() || !hhmm_ok(&r.time) || r.days.is_empty() || r.days.iter().any(|d| !DAY_CODES.contains(&d.as_str())) {
+            return Err(format!("Check the time and days of {}.", r.plan));
+        }
+        let mut e = old.iter().find(|x| jstr(x, "plan") == r.plan).cloned().ok_or(format!("{} is not in the schedule.", r.plan))?;
+        let o = e.as_object_mut().ok_or("Bad schedule.")?;
+        o.insert("on".into(), serde_json::json!(r.on));
+        o.insert("time".into(), serde_json::json!(r.time));
+        let days: Vec<&str> = DAY_CODES.iter().copied().filter(|d| r.days.iter().any(|x| x == d)).collect();
+        o.insert("days".into(), serde_json::json!(days));
+        out.push(e);
+    }
+    v.as_object_mut().ok_or("Bad config.")?.insert("runs".into(), serde_json::Value::Array(out));
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", "schedule_saved"), ("Note", &runs.iter().map(|r| format!("{} {} {}", r.plan, if r.on { &r.time } else { "off" }, r.days.join(","))).collect::<Vec<_>>().join("; "))]);
+    Ok(())
+}
+
 /// Every item you marked Done (key -> date, title, source). Kept 60 days.
 #[tauri::command]
 fn done_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
@@ -3635,6 +3710,9 @@ pub fn run() {
             get_info,
             todo_today,
             todo_set,
+            connections_status,
+            get_schedule,
+            set_schedule,
             set_root,
             set_paused,
             set_engines,
@@ -3710,6 +3788,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_times() {
+        assert!(hhmm_ok("07:30") && hhmm_ok("23:59") && hhmm_ok("00:00"));
+        assert!(DAY_CODES.len() == 7 && DAY_CODES.contains(&"Sat"));
+        assert!(!hhmm_ok("24:00") && !hhmm_ok("7:30") && !hhmm_ok("07:60") && !hhmm_ok("ab:cd"));
+    }
 
     #[test]
     fn todo_ids() {

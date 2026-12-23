@@ -1,10 +1,13 @@
-param([Parameter(Mandatory)][ValidateSet('morning','midday','evening','night','weekly_sunday','weekly_saturday','website_new_post','website_refresh')][string]$Plan, [switch]$Force)
+param([Parameter(Mandatory)][ValidateSet('morning','midday','evening','night','weekly_sunday','weekly_saturday','website_new_post','website_refresh')][string]$Plan, [switch]$Force, [switch]$Manual)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 $cfg = Get-Content (Join-Path $Team 'config\schedule.json') -Raw | ConvertFrom-Json
 $p = $cfg.$Plan
 $paused = Get-PausedAgents
 if (Test-PausedAll) { Write-Log 'runner' "$Plan skipped: Pause all is on"; Write-Host "Pause all is on. Press Resume all in the app."; exit 0 }
+# Settings > Schedule can switch a run off. Task Scheduler still starting it (before you saved there) is skipped; Run now in the app (-Manual) still runs.
+$runCfg = @((Get-TodoRules).runs | Where-Object { $_.plan -eq $Plan })[0]
+if ($runCfg -and $runCfg.on -eq $false -and -not $Manual) { Write-Log 'runner' "$Plan skipped: switched off in Settings > Schedule"; Write-Host "$Plan is switched off in Settings > Schedule."; exit 0 }
 if (Test-DayOff) { Write-Log 'runner' "$Plan skipped: $((Get-Date).DayOfWeek) is a day off (Settings > Days off)"; Write-Host 'Day off, nothing runs.'; exit 0 }
 # A plan runs once a day. A second run the same day re-drafts the same emails and posts (on 22 Dec it left a
 # second copy of every follow-up), so it only happens with -Force: the app asks you first.
