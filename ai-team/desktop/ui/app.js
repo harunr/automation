@@ -1397,14 +1397,33 @@
 
   // ---------- self-test (read only) ----------
   async function runSelfTest() {
-    $("selftest").replaceChildren(el("li", { class: "muted", text: "Checking this PC..." }));
+    const btn = $("run-selftest"), status = $("selftest-status");
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = "Checking...";
+    status.textContent = "Checking this PC. This can take up to 2 minutes.";
+    const done = (text) => { btn.disabled = false; btn.textContent = "Run self-test"; status.textContent = text; };
     let list;
-    try { list = await invoke("self_test"); } catch (e) { $("selftest").replaceChildren(el("li", { class: "no", text: String(e) })); return; }
-    if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 60 seconds)." })); return; }
-    $("selftest").replaceChildren(...list.map((c) => el("li", { class: c.level === "ok" ? "ok" : c.level === "warn" ? "warn" : "no", text: c.name + ": " + c.note })));
+    try { list = await invoke("self_test"); } catch (e) { $("selftest").replaceChildren(el("li", { class: "no", text: String(e) })); done("Self-test failed at " + hhmm() + "."); return; }
+    if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 2 minutes)." })); done("No answer at " + hhmm() + "."); return; }
+    // Problems first, so a new warning is never hidden below the fold.
+    const rank = (c) => (c.level === "bad" ? 0 : c.level === "warn" ? 1 : 2);
+    const sorted = list.map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    $("selftest").replaceChildren(...sorted.map((c) => el("li", { class: c.level === "ok" ? "ok" : c.level === "warn" ? "warn" : "no", text: c.name + ": " + c.note })));
     selfBad = list.filter((c) => c.level === "bad");
+    const nWarn = list.filter((c) => c.level === "warn").length;
+    done("Last run " + hhmm() + ": " + list.length + " checks, " + selfBad.length + " problem(s), " + nWarn + " warning(s).");
     loadGlance();
   }
+  function hhmm() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  // Remember the Today's runs box height after you drag it.
+  (function keepRunsHeight() {
+    const box = $("runner-tail"); if (!box) return;
+    const saved = parseInt(localStorage.getItem("runsBoxHeight") || "", 10);
+    if (saved >= 200 && saved <= 1600) box.style.height = saved + "px";
+    if (typeof ResizeObserver === "undefined") return;
+    let t;
+    new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { const h = Math.round(box.getBoundingClientRect().height); if (h >= 200) localStorage.setItem("runsBoxHeight", String(h)); }, 400); }).observe(box);
+  })();
   $("run-selftest").addEventListener("click", runSelfTest);
 
   // ---------- audit log ----------

@@ -53,6 +53,7 @@ const CSV_HEADERS: &[&str] = &[
     "Id", "Date", "Agent", "Kind", "Channel", "To", "Subject", "Body", "Why", "Flags", "Status", "File",
 ];
 const MAX_TASK_CHARS: usize = 2000;
+const SELF_TEST_SECS: u64 = 120;
 
 #[derive(Default)]
 struct AppState {
@@ -2968,7 +2969,7 @@ fn parse_check_line(line: &str) -> Option<SelfCheck> {
 }
 
 /// Runs scripts\self-test.ps1 (read only: power plan, Windows Update active hours, scheduled tasks, disk,
-/// git branch, Pause all) and returns its CHECK lines. Stops it after 60 seconds.
+/// git branch, Pause all, today's plans) and returns its CHECK lines. Stops it after SELF_TEST_SECS seconds.
 #[tauri::command]
 async fn self_test(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<SelfCheck>, String> {
     let r = root(&app, &state);
@@ -2984,11 +2985,13 @@ async fn self_test(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Sel
             s
         });
         let start = std::time::Instant::now();
+        let mut cut = false;
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if start.elapsed().as_secs() > 60 => {
+                Ok(None) if start.elapsed().as_secs() > SELF_TEST_SECS => {
                     let _ = child.kill();
+                    cut = true;
                     break;
                 }
                 Ok(None) => thread::sleep(std::time::Duration::from_millis(200)),
@@ -2996,7 +2999,16 @@ async fn self_test(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Sel
             }
         }
         let text = reader.join().unwrap_or_default();
-        Ok(text.lines().filter_map(parse_check_line).collect())
+        let mut list: Vec<SelfCheck> = text.lines().filter_map(parse_check_line).collect();
+        if cut {
+            // Say so: the checks after the last line shown never ran, so a short list is not "all fine".
+            list.push(SelfCheck {
+                name: "Self-test".into(),
+                level: "warn".into(),
+                note: format!("stopped after {SELF_TEST_SECS} seconds, so the checks after this one did not run. Press Run self-test again"),
+            });
+        }
+        Ok(list)
     })
     .await
     .map_err(|e| e.to_string())?

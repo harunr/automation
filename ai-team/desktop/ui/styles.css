@@ -82,7 +82,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--bg); padding
 .big { font-size: 28px; font-weight: 600; line-height: 1.2; }
 .big.warn:not(:empty) { color: var(--warn); }
 .gap { margin-top: 18px; }
-.output.short { height: 160px; }
+.output.short { height: 460px; min-height: 200px; }
 input.full { width: 100%; }
 .declist, .checks { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12px; }
 .declist li { padding: 4px 0; border-bottom: 1px solid var(--line); }
@@ -193,7 +193,9 @@ table.audit td.mono { font-family: var(--mono); }
 .scrollbox.tall { max-height: 420px; }
 .scrollbox.short { max-height: 220px; }
 .glance-grid .glist { max-height: 210px; overflow: auto; padding-right: 4px; }
-.declist, #checks, #selftest { max-height: 200px; overflow: auto; padding-right: 4px; }
+.declist { max-height: 240px; overflow: auto; padding-right: 4px; }
+#checks, #selftest { max-height: 340px; overflow: auto; padding-right: 4px; }
+#selftest-status { margin: 2px 0 6px; }
 #proposals, #targets-list { max-height: 360px; overflow: auto; }
 .drafts { max-height: calc(100vh - 230px); overflow: auto; padding-right: 4px; }
 #board-notes { max-height: 240px; overflow: auto; }
