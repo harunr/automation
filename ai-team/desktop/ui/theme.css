@@ -253,3 +253,49 @@ button.s { min-height:30px; padding:4px 10px; font-size:13px; }
 .runs-card .row button { min-width:112px; }
 .runs-card .agents { margin:0; }
 @media (max-width:1100px) { .cmd-main, .cmd-side { flex-basis:100%; } }
+
+/* ---------- Today screen (Today.dc.html): hero line and rings, columns of task cards, plan as cards ---------- */
+.mut { color:var(--ink2); } .b { font-weight:600; } .num { font-variant-numeric:tabular-nums; } .sm { font-size:13px; line-height:18px; }
+.head { display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; margin-bottom:12px; }
+.head h2 { margin:0; } .head .row { margin:0; }
+.inset { background:var(--well); border-radius:8px; padding:12px; }
+#view-today > * + * { margin-top:24px; }
+#view-today .card { margin:0; padding:20px; }
+.today-hero { display:flex; flex-wrap:wrap; gap:24px; align-items:stretch; }
+.hero-text { flex:1 1 360px; display:flex; flex-direction:column; gap:12px; justify-content:center; }
+.hero-text h1 { font-size:28px; line-height:36px; margin:0; }
+.hero-text p { margin:0; max-width:52ch; }
+.hero-text .row { margin:0; gap:8px; }
+.rings { flex:0 1 520px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.ring { display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; }
+.ring svg { width:104px; height:104px; }
+.ring .bg { fill:none; stroke:var(--s2); stroke-width:10; }
+.ring .fg { fill:none; stroke-width:10; stroke-linecap:round; transition:stroke-dasharray .4s; }
+.ring .fg.c-ok { stroke:var(--ok); } .ring .fg.c-pri { stroke:var(--pri); } .ring .fg.c-info { stroke:var(--info); }
+.ring text { fill:var(--ink); font:650 22px Inter,"Segoe UI",sans-serif; }
+.glance-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:16px; align-items:start; }
+.gcol { display:flex; flex-direction:column; gap:8px; }
+.ghead { padding:4px 4px 6px; margin:0; gap:8px; } .ghead h2 { margin:0; font-size:16px; line-height:22px; }
+.glance-grid .glist { max-height:none; overflow:visible; padding:0; gap:8px; font-size:13px; }
+.glist li { padding:10px 12px; border-radius:8px; background:var(--sf); border:1px solid var(--line); box-shadow:var(--sh1); color:var(--ink); }
+.glist li.warn { border-color:var(--warn-t); color:var(--ink); } .glist li.bad { border-color:var(--bad); color:var(--bad-t); }
+.glist li.ok { color:var(--ok-t); background:transparent; box-shadow:none; border-style:dashed; } .glist li.muted { opacity:1; color:var(--ink3); background:transparent; box-shadow:none; border-style:dashed; }
+.glist li.link:hover { outline:none; border-color:var(--pri); }
+.glist li.task { display:flex; flex-direction:column; gap:8px; padding:12px; }
+.glist li.task .row { margin:0; gap:8px; align-items:center; }
+.glist li.task .t-title { font:600 14px/20px Inter,"Segoe UI",sans-serif; color:var(--ink); word-break:break-word; }
+.glist li.task.done { background:transparent; box-shadow:none; }
+.glist li.task.done .t-title { color:var(--ink2); font-weight:500; }
+.glist li.task.failed { border-color:var(--bad); }
+.glance-note { margin:8px 0 0; }
+.plan-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:12px; margin-top:12px; }
+.plan-grid .plan-group, .plan-grid .empty { grid-column:1/-1; margin:8px 0 0; font:600 13px/18px Inter,"Segoe UI",sans-serif; color:var(--ink2); }
+.plan-grid .plan-group:first-child { margin-top:0; }
+.plan-item { flex-direction:column; align-items:stretch; gap:10px; padding:12px; border:1px solid var(--line); border-radius:8px; background:var(--sf); box-shadow:var(--sh1); }
+.plan-item.late { border-color:var(--warn-t); }
+.plan-item.done { background:transparent; box-shadow:none; }
+.plan-item .plan-owner { align-self:flex-start; min-width:0; min-height:28px; padding:2px 10px; }
+.plan-item .plan-text > div:first-child { font:600 14px/20px Inter,"Segoe UI",sans-serif; }
+.plan-item .plan-done { align-self:flex-end; min-height:30px; }
+.today-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); gap:24px; align-items:start; }
+.today-grid .card .gap { margin-top:16px; }

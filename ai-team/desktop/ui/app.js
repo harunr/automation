@@ -1156,6 +1156,7 @@
     $("prog-count").textContent = total ? `${done} of ${total} done (plan ${doneMarks}/${doneMarks + due}, drafts ${decided}/${today.length})` : "Nothing due today yet";
     $("prog-fill").style.width = pct + "%";
     if (window.wtTodayPct) window.wtTodayPct(pct, total);
+    if (window.wtRings) window.wtRings(pct, done, total);
     try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided } }); } catch (_) { /* graph keeps older days */ }
     drawProgress();
   }
@@ -1246,11 +1247,22 @@
     for (const c of selfBad) waiting.push(li(`This PC: ${c.name}: ${c.note}`, "bad", null));
     if (!waiting.length) waiting.push(li("Nothing. You're clear.", "ok"));
     $("g-waiting").replaceChildren(...waiting);
+    // Task cards (design): lead and status on top, the text, then the time. Same items as before.
+    const tcard = (cls, agent, chip, chipText, title, at, onclick, kind = "Scheduled") => {
+      const x = el("li", { class: "task " + cls },
+        el("div", { class: "row" },
+          agent ? el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(agent) })) : el("span", { class: "xs dim", text: kind }),
+          el("span", { class: "sp" }), el("span", { class: "st-chip " + chip, text: chipText })),
+        el("div", { class: "t-title", text: title }),
+        at ? el("div", { class: "xs dim num", text: at }) : "");
+      if (onclick) { x.classList.add("link"); x.addEventListener("click", onclick); }
+      return x;
+    };
     $("g-done").replaceChildren(...(g.done.length ? g.done.slice(-12).reverse().map((d) =>
-      li(`${d.time} ${d.agent.replace("lead-", "")} (${d.engine}): ${d.text}${d.drafts ? " | " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
-    $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => li(`${f.time} ${f.text}`, "bad", () => goTab("logs"))) : [li("Nothing failed.", "ok")]));
+      tcard("done", d.agent, "s-done", "Done", d.text, `${d.time} · ${d.engine}${d.drafts ? " · " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
+    $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => tcard("failed", "", "s-failed", "Failed", f.text, f.time, () => goTab("logs"), "Run")) : [li("Nothing failed.", "ok")]));
     const nexts = nextRuns(5);
-    $("g-next").replaceChildren(...(nexts.length ? nexts.map(([at, label]) => li(`${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} ${label}`))
+    $("g-next").replaceChildren(...(nexts.length ? nexts.map(([at, label]) => tcard("", "", "s-pending", "Pending", label, `${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())}`))
       : [li(rel && rel.paused_all ? "None: Pause all is on." : "None in the next week.", "muted")]));
     $("glance-date").textContent = g.date || "";
     const strip = [`${pending.length} to approve`, `${g.done.length} done today`, g.failed.length ? `${g.failed.length} failed` : "0 failed"];
@@ -1261,6 +1273,11 @@
     let due = 0;
     try { const m = await invoke("mail_check"); due = ((m && m.followups) || []).filter((f) => f.due_now).length; } catch (_) { due = 0; }
     const realWaiting = waiting.filter((x) => !x.classList.contains("ok")).length;
+    $("gc-waiting").textContent = realWaiting ? String(realWaiting) : "";
+    $("gc-done").textContent = String(g.done.length);
+    $("gc-failed").textContent = String(g.failed.length);
+    $("today-need").textContent = realWaiting ? `${realWaiting} ${realWaiting === 1 ? "item needs" : "items need"} you today` : "Nothing needs you right now";
+    $("today-sub").textContent = `The team finished ${g.done.length} ${g.done.length === 1 ? "run" : "runs"} today` + (g.failed.length ? `, and ${g.failed.length} failed.` : ".") + (pending.length ? ` ${pending.length} ${pending.length === 1 ? "draft waits" : "drafts wait"} for your review.` : "");
     if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
     if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())}` : (rel && rel.paused_all ? "None: Pause all is on" : ""), nx ? nx[1] : "");
     if (window.wtTodayPct) {

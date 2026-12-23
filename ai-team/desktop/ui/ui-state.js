@@ -234,3 +234,41 @@
     drawPicks(); drawScripts();
   });
 })();
+
+// ---------- Today: three rings (today, last 7 days, last 30 days) from saved progress; Give a task button ----------
+(() => {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg", C = 2 * Math.PI * 44;
+  function draw(id, name, pct, note, color) {
+    const box = document.getElementById(id); if (!box) return;
+    const mk = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+    const svg = mk("svg", { viewBox: "0 0 104 104", role: "img", "aria-label": `${name}: ${pct == null ? "nothing counted" : pct + "% done"}` });
+    svg.append(mk("circle", { class: "bg", cx: 52, cy: 52, r: 44 }));
+    const fg = mk("circle", { class: "fg " + color, cx: 52, cy: 52, r: 44, transform: "rotate(-90 52 52)", "stroke-dasharray": `${C * (pct || 0) / 100} ${C}` });
+    svg.append(fg);
+    const tx = mk("text", { x: 52, y: 59, "text-anchor": "middle" }); tx.textContent = pct == null ? "–" : pct + "%"; svg.append(tx);
+    const lab = document.createElement("div");
+    const n = document.createElement("div"); n.className = "b"; n.textContent = name;
+    const s = document.createElement("div"); s.className = "xs dim num"; s.textContent = note;
+    lab.append(n, s); box.replaceChildren(svg, lab);
+  }
+  async function span(days) {
+    try {
+      const T = window.__TAURI__; const rows = (await T.core.invoke("list_progress", { days })) || [];
+      let done = 0, total = 0; for (const r of rows) { done += r.done || 0; total += r.total || 0; }
+      return { done, total };
+    } catch (_) { return { done: 0, total: 0 }; }
+  }
+  window.wtRings = async (pct, done, total) => {
+    draw("ring-today", "Today", total ? pct : null, total ? `${done} of ${total} items` : "Nothing due yet", "c-ok");
+    for (const [id, name, days, col] of [["ring-week", "Last 7 days", 7, "c-pri"], ["ring-month", "Last 30 days", 30, "c-info"]]) {
+      const r = await span(days);
+      draw(id, name, r.total ? Math.round(r.done / r.total * 100) : null, r.total ? `${r.done} of ${r.total} items` : "Fills in day by day", col);
+    }
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    const g = document.getElementById("go-command");
+    if (g && !g.dataset.wired) { g.dataset.wired = "1"; g.addEventListener("click", () => { const t = document.querySelector('.tab[data-view="command"]'); if (t) t.click(); }); }
+    if (!document.querySelector("#ring-today svg")) { draw("ring-today", "Today", null, "Reading...", "c-ok"); draw("ring-week", "Last 7 days", null, "Reading...", "c-pri"); draw("ring-month", "Last 30 days", null, "Reading...", "c-info"); }
+  });
+})();
