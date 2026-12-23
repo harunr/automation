@@ -312,6 +312,8 @@
           <div class="head"><h2>Client hunt</h2><span class="muted small" id="hunt-sum"></span></div>
           <p class="muted small">Bids, DMs and marketplace steps you logged (Bid or DM). Follow-ups due today or earlier come first. All go to Client_Hunt.</p>
           <ul class="glist rows" id="hunt-list"></ul>
+          <div class="row gap"><h3 class="grow">Found by the team</h3><button class="tone t-violet s" id="hunt-find" data-runs="1" title="lead-growth looks for prospects (read only) and drafts replies for the top 3. You post, bid and DM yourself.">Find prospects now</button></div>
+          <ul class="glist scrollbox short" id="hunt-found"></ul>
         </section>
         <section class="card" id="work-side">
           <h2>Import leads</h2>
@@ -415,7 +417,7 @@
             <label class="lab">Short name<input type="text" id="pj-id" placeholder="markupmarvel" spellcheck="false"></label>
             <label class="lab">Website<input type="text" id="pj-url" placeholder="https://" spellcheck="false"></label>
             <label class="lab">Type<select id="pj-kind"><option value="own">Own</option><option value="client">Client</option></select></label>
-            <label class="lab">Playbook<select id="pj-book"><option>SEO growth</option><option>Store launch</option><option>Amazon selling</option><option>Client hunt</option><option>Web build</option><option>Research</option></select></label>
+            <label class="lab">Playbook<select id="pj-book"><option>SEO growth</option><option>Business growth</option><option>Marketing</option><option>Store launch</option><option>Amazon selling</option><option>Client hunt</option><option>Web build</option><option>Research</option></select></label>
           </div>
           <label class="lab">Goal<input type="text" id="pj-goal" placeholder="What should be true in 90 days?"></label>
           <div class="row"><button class="primary" id="pj-make" type="button" data-runs="1">Start intake</button><span class="sm mut" id="pj-make-note">Intake reads the site (read only) and makes a setup proposal. You approve it in Settings &gt; Targets before any work.</span></div>

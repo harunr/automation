@@ -1643,7 +1643,7 @@
     ["Daily work", "Leads work the gaps one by one. Every change comes to Review first."],
     ["Measure", "Compare clicks, positions and enquiries with the start."],
     ["Report", "One page for you: what changed, what it brought, what is next."]];
-  const BOOK_LEAD = { "SEO growth": "lead-seo", "Store launch": "lead-marketing", "Amazon selling": "lead-growth", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
+  const BOOK_LEAD = { "SEO growth": "lead-seo", "Business growth": "lead-growth", Marketing: "lead-marketing", "Store launch": "lead-marketing", "Amazon selling": "lead-growth", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
   const GAP_CHIP = { pending: ["s-pending", "Pending"], running: ["s-running", "Running"], review: ["s-ready", "Ready for review"], done: ["s-done", "Done"], blocked: ["s-blocked", "Blocked"] };
   let pj = { targets: [], meta: {}, proposals: [], drafts: [] }, pjFilter = "all", pjOpen = null, pjStageView = null;
   async function loadProjectsData() {
@@ -1745,21 +1745,38 @@
     $("pj-list-view").hidden = true; $("pj-page").hidden = false;
     const view = pjStageView == null ? p.stage : pjStageView;
     const goalInput = el("input", { type: "text", value: p.m.goal || "", placeholder: "What should be true in 90 days?" });
-    const book = el("select", {}, ...["SEO growth", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
+    const book = el("select", {}, ...["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
     const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
     const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
     const seo = (p.m.playbook || "") === "SEO growth";
     const site = p.t?.site_url || p.m.url || "";
     const goalTxt = (p.m.goal || "not set").replace(/\.$/, "");
-    const bookTask = (step, what) => `SEO playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Read only; change nothing on the site. End with the DONE line.`;
-    const seoAudit = bookTask("Audit", `Follow your SEO growth playbook step 1: give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, its market and up to 3 competitors, check what they return, then write ai-team\\outbox\\reports\\${info.today}-${p.id}-scope.md, ${info.today}-${p.id}-gaps.md (one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>) and ${info.today}-${p.id}-plan.md (30/60/90 days). Exports are in ai-team\\inbox\\seo\\${p.id}\\; where one is missing write needs setup, never a guessed number.`);
-    const measureTask = seo ? bookTask("Measure (weekly)", `Follow your SEO growth playbook step 3: from the newest exports in ai-team\\inbox\\seo\\${p.id}\\ write ai-team\\outbox\\reports\\${info.today}-${p.id}-measure.md against the start in the scope report. Numbers only from the files.`)
-      : `Measure project ${p.id} for the ${p.m.playbook || "set"} playbook against its start. Goal: ${goalTxt}. Write ai-team\\outbox\\reports\\${info.today}-${p.id}-measure.md with numbers only from data you have (name the file each came from); where data is missing write needs setup. Read only. End with the DONE line.`;
-    const reportTask = seo ? bookTask("Report (monthly)", `Follow your SEO growth playbook step 4: write ai-team\\outbox\\reports\\${info.today}-${p.id}-report.md, one page Mosharaf can send: what we did, what changed (numbers with their source), what is next. No other client's name.`)
-      : `Write the monthly report for project ${p.id}: ai-team\\outbox\\reports\\${info.today}-${p.id}-report.md, one page: what was done, what changed (numbers with their source only), what is next. No other client's name. Read only. End with the DONE line.`;
+    const R = (kind) => `ai-team\\outbox\\reports\\${info.today}-${p.id}-${kind}.md`;
+    const GAPLINE = "one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>";
+    // Playbooks whose lead has a written playbook (.claude\agents\lead-*.md): the task names the playbook and step.
+    const BOOK_TEXT = {
+      "SEO growth": { name: "SEO", folder: "seo",
+        audit: `Follow your SEO growth playbook step 1: give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, its market and up to 3 competitors, check what they return, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (30/60/90 days).`,
+        measure: `Follow your SEO growth playbook step 3: from the newest exports write ${R("measure")} against the start in the scope report.`,
+        report: `Follow your SEO growth playbook step 4: write ${R("report")}, one page Mosharaf can send: what we did, what changed (numbers with their source), what is next. No other client's name.` },
+      "Business growth": { name: "Business growth", folder: "growth",
+        audit: `Follow your Business growth playbook step 1: study offers, prices, customers, channels and the figures you have, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (90 and 180 days).`,
+        measure: `Follow your Business growth playbook step 3: write ${R("measure")}, progress against the plan's targets from the targets and KPI reports.`,
+        report: `Follow your Business growth playbook step 4: write ${R("report")}, one page: what we did, what changed (numbers with their source), what is next.` },
+      Marketing: { name: "Marketing", folder: "marketing",
+        audit: `Follow your Marketing playbook step 1: use the newest market research (or worker-marketing-research), competitors' positioning and the project's own pages and posts, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (a quarterly strategy with an ad test and a budget proposal from worker-marketing-ads).`,
+        measure: `Follow your Marketing playbook step 3: from the exports write ${R("measure")}: posts, reach and leads against the plan.`,
+        report: `Follow your Marketing playbook step 4: write ${R("report")}, one page: what we did, what changed (numbers with their source), what is next.` },
+    };
+    const known = BOOK_TEXT[p.m.playbook || ""];
+    const bookTask = (step, what) => `${known.name} playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Exports are in ai-team\\inbox\\${known.folder}\\${p.id}\\; where one is missing write needs setup, never a guessed number. Read only; change nothing on the site. End with the DONE line.`;
+    const measureTask = known ? bookTask("Measure (weekly)", known.measure)
+      : `Measure project ${p.id} for the ${p.m.playbook || "set"} playbook against its start. Goal: ${goalTxt}. Write ${R("measure")} with numbers only from data you have (name the file each came from); where data is missing write needs setup. Read only. End with the DONE line.`;
+    const reportTask = known ? bookTask("Report (monthly)", known.report)
+      : `Write the monthly report for project ${p.id}: ${R("report")}, one page: what was done, what changed (numbers with their source only), what is next. No other client's name. Read only. End with the DONE line.`;
     const auditTaskGeneric = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
-    const auditTask = seo ? seoAudit : auditTaskGeneric;
+    const auditTask = known ? bookTask("Audit", known.audit) : auditTaskGeneric;
     const runLead = (task, label) => addItem({ kind: "agent", agent: leadFor, task, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label });
     // gap list
     const saveGaps = async (gaps) => { await call("set_gaps", { id: p.id, gaps }); await loadProjects(); };
@@ -2262,8 +2279,27 @@
       ...week.filter((e) => !due.includes(e)).map((e) => el("li", { text: `${(e.fields || {}).platform || ""} · ${(e.fields || {}).lead || ""} · ${(e.fields || {}).action || ""}  ${e.date}` })),
     ];
     $("hunt-list").replaceChildren(...(hrows.length ? hrows : [el("li", { class: "muted", text: "No bids or DMs logged this week." })]));
+    // Prospects the midday client hunt found (lead-growth): open the post, then log your bid or DM.
+    const found = await invoke("hunt_found", { days: 7 }).catch(() => []);
+    const loggedLinks = new Set(hunt.map((e) => (e.fields || {}).link).filter(Boolean));
+    const fs = found.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.match ?? -1) - (a.match ?? -1)).slice(0, 30);
+    $("hunt-found").replaceChildren(...(fs.length ? fs.map((h) => {
+      const done = loggedLinks.has(h.link), canada = /canada|^ca$/i.test(h.country || "");
+      return el("li", { class: "work-item " + (done ? "ok" : "") },
+        el("span", {}, el("span", { class: "w-kind", text: done ? "Logged" : h.match != null ? h.match + "%" : "New" }),
+          el("span", { text: `${h.company || h.name || "(no name)"}: ${h.need || ""}` }),
+          el("span", { class: "muted small", text: `  ${h.platform || ""}${h.country ? " · " + h.country : ""}${canada ? " (no cold email)" : ""}  ${h.date === info.today ? "today" : (h.date || "").slice(5)}` }),
+          h.fit_note ? el("span", { class: "muted small block", text: h.fit_note }) : null),
+        el("span", {},
+          /^https:\/\//.test(h.link || "") ? el("button", { text: "Open", onclick: () => openLink(h.link, true) }) : null,
+          done ? null : el("button", { class: "tone t-violet", text: "Bid or DM", title: "You did it yourself. This logs it in Client_Hunt.",
+            onclick: () => openDidForm("hunt", { platform: /upwork/i.test(h.platform || "") ? "Upwork" : /fiverr/i.test(h.platform || "") ? "Fiverr" : /linkedin/i.test(h.platform || "") ? "LinkedIn" : /facebook/i.test(h.platform || "") ? "Facebook group" : "Other", lead: [h.name, h.company].filter(Boolean).join(", "), link: h.link || "" }) })));
+    }) : [el("li", { class: "muted", text: "Nothing found yet. The midday plan looks every day, or press Find prospects now." })]));
   }
   workLoaders.push(loadSeoHunt);
+  $("hunt-find").addEventListener("click", () => {
+    addItem({ kind: "agent", agent: "lead-growth", task: "Client hunt: find today's client prospects with worker-growth-clienthunter, write outbox\\reports\\<today>-client-hunt.csv and draft replies for the top 3 (Mosharaf posts them himself). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop.", engine: "auto", files: [], links: [], target: "", label: "Growth: client hunt" });
+  });
 
 
   // Targets vs actual: the tracker's Dashboard tab (its formulas count the work tabs against Weekly_KPI's TARGET rows).
