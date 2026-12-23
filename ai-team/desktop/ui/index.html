@@ -10,25 +10,26 @@
 <body>
   <div class="shell">
   <aside class="side" aria-label="Main">
-    <div class="brand"><i class="rh" aria-hidden="true"></i><span>Webtricker AI Team</span></div>
+    <div class="brand"><svg viewBox="0 0 26 36" aria-hidden="true"><path d="M13 0 26 18 13 36 0 18Z" fill="var(--pri)"></path><path d="M13 11 18 18 13 25 8 18Z" fill="var(--on-pri)"></path></svg><div><b>Webtricker</b><small>AI Team</small></div></div>
     <nav class="tabs" role="tablist" aria-orientation="vertical">
-      <button class="tab" data-view="today" role="tab" aria-selected="false">Today <span class="nbadge" hidden></span></button>
-      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command <span class="nbadge" hidden></span></button>
-      <button class="tab" data-view="work" role="tab" aria-selected="false">Work <span class="nbadge" hidden></span></button>
-      <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill nbadge" id="pending-count">0</span></button>
-      <button class="tab" data-view="team" role="tab" aria-selected="false">Team <span class="nbadge" hidden></span></button>
-      <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs <span class="nbadge" hidden></span></button>
-      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings <span class="nbadge" hidden></span></button>
+      <button class="tab" data-view="today" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"></path></svg><span class="tl">Today</span><span class="nbadge zero">0</span></button>
+      <button class="tab active" data-view="command" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5M12 18h7"></path></svg><span class="tl">Command</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="work" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"></path></svg><span class="tl">Work</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="drafts" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l3-8h10l3 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"></path></svg><span class="tl">Review</span><span class="pill nbadge" id="pending-count">0</span></button>
+      <button class="tab" data-view="team" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 4 5-4 5-4-5zM6 13l3 4-3 4-3-4zM18 13l3 4-3 4-3-4z"></path></svg><span class="tl">Team</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="logs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg><span class="tl">Logs</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="settings" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span class="tl">Settings</span><span class="nbadge zero">0</span></button>
     </nav>
-    <div class="next"><b>Next scheduled run</b><span id="side-next-run">Checking...</span></div>
+    <div class="grow-sp"></div>
+    <div class="next"><span class="k">Next scheduled run</span><span class="v" id="side-next-run">Checking...</span><span class="w" id="side-next-what"></span></div>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" title="Switch between light and dark"><span>Dark theme</span></button>
   </aside>
   <div class="col">
   <header class="top">
     <span class="date" id="today"></span>
-    <span class="tpct" title="Today's progress: plan items and today's drafts done or decided (Today tab)">Today <span class="wbar"><i id="top-pct-fill"></i></span><b id="top-pct">&ndash;</b></span>
+    <span class="tpct" title="Today's completion: plan items and today's drafts done or decided (Today tab)"><span>Today</span><span class="wbar" role="img" aria-label="Today's completion"><i id="top-pct-fill"></i></span><b id="top-pct">&ndash;</b></span>
     <span class="sp"></span>
-    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" title="Switch between light and dark">Dark mode</button>
-    <button id="pause-all" class="tone t-red solid pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
+    <button id="pause-all" class="pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
   </header>
 
   <div class="banner" id="banner" hidden></div>

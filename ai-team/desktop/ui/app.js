@@ -131,6 +131,7 @@
   async function loadInfo() {
     info = await call("get_info");
     $("today").textContent = info.today;
+    if (window.wtDate) window.wtDate(info.today);
     $("root").value = info.root;
     $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
     $("approvals").value = info.engines.approvals;
@@ -1261,7 +1262,7 @@
     try { const m = await invoke("mail_check"); due = ((m && m.followups) || []).filter((f) => f.due_now).length; } catch (_) { due = 0; }
     const realWaiting = waiting.filter((x) => !x.classList.contains("ok")).length;
     if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
-    if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} · ${nx[1]}` : (rel && rel.paused_all ? "None: Pause all is on" : ""));
+    if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())}` : (rel && rel.paused_all ? "None: Pause all is on" : ""), nx ? nx[1] : "");
     if (window.wtTodayPct) {
       try {
         const rows = (await invoke("list_progress", { days: 1 })) || [];

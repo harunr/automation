@@ -4,16 +4,33 @@
   "use strict";
   const root = document.documentElement;
   // ---------- theme: follows Windows until you pick one ----------
+  // The choice is kept in memory first: storage may be missing or refuse writes (as in a sandboxed preview), and the
+  // toggle must still work there. It is also saved, so the app opens in your theme next time.
   const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  const saved = () => { try { return localStorage.getItem("wt-theme"); } catch (_) { return null; } };
+  let chosen = null;
+  try { chosen = localStorage.getItem("wt-theme"); } catch (_) { chosen = null; }
+  if (chosen !== "dark" && chosen !== "light") chosen = null;
+  const current = () => chosen || (media && media.matches ? "dark" : "light");
   function applyTheme() {
-    const t = saved() || (media && media.matches ? "dark" : "light");
-    root.dataset.theme = t;
+    const t = current();
+    // A class, not only data-theme: a host page (like the preview's viewer) can set data-theme on <html> itself.
+    root.classList.toggle("wt-dark", t === "dark");
+    root.setAttribute("data-theme", t);
     const b = document.getElementById("theme-toggle");
-    if (b) { b.textContent = t === "dark" ? "Light mode" : "Dark mode"; b.setAttribute("aria-pressed", t === "dark" ? "true" : "false"); }
+    if (b) {
+      const lab = b.querySelector("span") || b;
+      lab.textContent = t === "dark" ? "Light theme" : "Dark theme";
+      b.setAttribute("aria-pressed", t === "dark" ? "true" : "false");
+    }
   }
+  function toggleTheme() {
+    chosen = current() === "dark" ? "light" : "dark";
+    try { localStorage.setItem("wt-theme", chosen); } catch (_) { /* kept for this session only */ }
+    applyTheme();
+  }
+  window.wtToggleTheme = toggleTheme;
   applyTheme();
-  if (media && media.addEventListener) media.addEventListener("change", () => { if (!saved()) applyTheme(); });
+  if (media && media.addEventListener) media.addEventListener("change", () => { if (!chosen) applyTheme(); });
 
   // ---------- toasts ----------
   function toast(kind, title, body) {
@@ -116,11 +133,28 @@
     for (const [view, n] of Object.entries(counts || {})) {
       const el = document.querySelector(`.tab[data-view="${view}"] .nbadge`);
       if (!el) continue;
-      el.textContent = String(n);
-      el.hidden = !n;
+      el.textContent = String(n || 0);
+      el.classList.toggle("zero", !n);
     }
   };
-  window.wtNextRun = (text) => { const el = document.getElementById("side-next-run"); if (el) el.textContent = text || "None in the next week"; };
+  window.wtNextRun = (when, what) => {
+    const v = document.getElementById("side-next-run"), w = document.getElementById("side-next-what");
+    if (v) v.textContent = when || "None in the next week";
+    if (w) w.textContent = what || "";
+  };
+  // Top bar date as the design shows it: "Wed 23 Dec 2026 · 14:20" (the date is the app's own today).
+  let dateIso = null;
+  function drawDate() {
+    const el = document.getElementById("today");
+    if (!el || !dateIso) return;
+    const [y, m, d] = dateIso.split("-").map(Number);
+    const dt = new Date(y, m - 1, d), now = new Date();
+    const day = dt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace(/,/g, "");
+    const b = document.createElement("b"); b.textContent = day;
+    el.replaceChildren(b, document.createTextNode(" \u00b7 " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0")));
+  }
+  window.wtDate = (iso) => { if (/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) { dateIso = iso; drawDate(); } };
+  setInterval(drawDate, 30000);
   window.wtTodayPct = (pct, total) => {
     const b = document.getElementById("top-pct"), f = document.getElementById("top-pct-fill");
     if (b) b.textContent = total ? pct + "%" : "\u2013";
@@ -132,9 +166,6 @@
     if (wired) return;
     wired = true;
     const tb = document.getElementById("theme-toggle");
-    if (tb) tb.addEventListener("click", () => {
-      try { localStorage.setItem("wt-theme", root.dataset.theme === "dark" ? "light" : "dark"); } catch (_) { /* ignore */ }
-      applyTheme();
-    });
+    if (tb) tb.addEventListener("click", toggleTheme);
   });
 })();
