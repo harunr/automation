@@ -5,23 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Webtricker AI Team</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <strong>Webtricker AI Team</strong>
-      <span class="muted" id="today"></span>
-    </div>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
-      <button class="tab" data-view="today" role="tab" aria-selected="false">Today</button>
-      <button class="tab" data-view="work" role="tab" aria-selected="false">Work</button>
-      <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
-      <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
-      <button class="tab" data-view="team" role="tab" aria-selected="false">Team</button>
-      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
+  <div class="shell">
+  <aside class="side" aria-label="Main">
+    <div class="brand"><svg viewBox="0 0 26 36" aria-hidden="true"><path d="M13 0 26 18 13 36 0 18Z" fill="var(--pri)"></path><path d="M13 11 18 18 13 25 8 18Z" fill="var(--on-pri)"></path></svg><div><b>Webtricker</b><small>AI Team</small></div></div>
+    <nav class="tabs" role="tablist" aria-orientation="vertical">
+      <button class="tab" data-view="today" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"></path></svg><span class="tl">Today</span><span class="nbadge zero">0</span></button>
+      <button class="tab active" data-view="command" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5M12 18h7"></path></svg><span class="tl">Command</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="work" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"></path></svg><span class="tl">Work</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="drafts" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l3-8h10l3 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"></path></svg><span class="tl">Review</span><span class="pill nbadge" id="pending-count">0</span></button>
+      <button class="tab" data-view="team" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 4 5-4 5-4-5zM6 13l3 4-3 4-3-4zM18 13l3 4-3 4-3-4z"></path></svg><span class="tl">Team</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="logs" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg><span class="tl">Logs</span><span class="nbadge zero">0</span></button>
+      <button class="tab" data-view="settings" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span class="tl">Settings</span><span class="nbadge zero">0</span></button>
     </nav>
-    <button id="pause-all" class="tone t-red solid pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
+    <div class="grow-sp"></div>
+    <div class="next"><span class="k">Next scheduled run</span><span class="v" id="side-next-run">Checking...</span><span class="w" id="side-next-what"></span></div>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" title="Switch between light and dark"><span>Dark theme</span></button>
+  </aside>
+  <div class="col">
+  <header class="top">
+    <span class="date" id="today"></span>
+    <span class="tpct" title="Today's completion: plan items and today's drafts done or decided (Today tab)"><span>Today</span><span class="wbar" role="img" aria-label="Today's completion"><i id="top-pct-fill"></i></span><b id="top-pct">&ndash;</b></span>
+    <span class="sp"></span>
+    <button id="pause-all" class="pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
   </header>
 
   <div class="banner" id="banner" hidden></div>
@@ -30,36 +38,32 @@
   <main>
     <!-- Today -->
     <section class="view" id="view-today" hidden>
-      <div class="card" id="progress-card">
-        <div class="row between">
-          <h2>Today's progress <span class="muted small" id="prog-note"></span></h2>
+      <div class="today-hero">
+        <div class="hero-text">
+          <h1 id="today-need">Reading today's work...</h1>
+          <p class="mut" id="today-sub">Approve from here, or open Review to read a draft first.</p>
           <div class="row">
-            <label class="inline small"><input type="radio" name="prog-days" value="7" checked> 7 days</label>
-            <label class="inline small"><input type="radio" name="prog-days" value="30"> 30 days</label>
+            <button class="primary" id="go-drafts">Review drafts</button>
+            <button id="go-command" type="button">Give a task</button>
           </div>
         </div>
-        <div class="progress-row">
-          <div class="prog-big"><span class="big" id="prog-pct">0%</span><span class="muted small" id="prog-count">Nothing counted yet</span></div>
-          <div class="prog-bar" aria-hidden="true"><div id="prog-fill"></div></div>
-        </div>
-        <div id="prog-chart" class="prog-chart" role="img" aria-label="Percent of each day's items done"></div>
-        <p class="muted small">Counts today's plan items (90D tasks, jobs waiting on you, Plan_3_6M items due or overdue) and today's drafts.
-          Done = items you marked Done or that were finished at their source, and drafts you approved or rejected.</p>
+        <section class="card rings" aria-label="Progress" id="rings">
+          <div class="ring" id="ring-today"></div>
+          <div class="ring" id="ring-week"></div>
+          <div class="ring" id="ring-month"></div>
+        </section>
       </div>
-      <div class="card glance" id="glance-card">
-        <div class="row between">
-          <h2>Today at a glance <span class="muted small" id="glance-date"></span></h2>
-          <span class="muted small">Updates by itself every minute</span>
-        </div>
+      <section class="glance" id="glance-card" aria-label="Today at a glance">
         <div class="glance-grid">
-          <div><h3>Waiting on you</h3><ul id="g-waiting" class="glist"></ul></div>
-          <div><h3>Done today</h3><ul id="g-done" class="glist"></ul></div>
-          <div><h3>Failed today</h3><ul id="g-failed" class="glist"></ul></div>
-          <div><h3>Next scheduled runs</h3><ul id="g-next" class="glist"></ul></div>
+          <div class="inset gcol"><div class="row ghead"><h2>Waiting on you</h2><span class="sp"></span><span class="sm b num" id="gc-waiting"></span></div><ul id="g-waiting" class="glist"></ul></div>
+          <div class="inset gcol"><div class="row ghead"><h2>Done today</h2><span class="sp"></span><span class="sm b num" id="gc-done"></span></div><ul id="g-done" class="glist"></ul></div>
+          <div class="inset gcol"><div class="row ghead"><h2>Failed today</h2><span class="sp"></span><span class="sm b num" id="gc-failed"></span></div><ul id="g-failed" class="glist"></ul></div>
+          <div class="inset gcol"><div class="row ghead"><h2>Next runs</h2><span class="sp"></span><span class="xs dim" id="glance-date"></span></div><ul id="g-next" class="glist"></ul></div>
         </div>
-      </div>
+        <p class="xs dim glance-note">Updates by itself every minute.</p>
+      </section>
       <div class="card" id="plan-card">
-        <div class="row between">
+        <div class="head">
           <h2>Today's plan <span class="muted small" id="plan-day"></span></h2>
           <div class="row">
             <span class="muted small" id="plan-synced"></span>
@@ -68,18 +72,33 @@
         </div>
         <div class="small" id="plan-status"></div>
         <div id="plan-note" class="small muted"></div>
-        <div id="plan-list" class="scrollbox tall"></div>
+        <div id="plan-list" class="plan-grid"></div>
       </div>
-      <div class="grid2">
+      <div class="today-grid">
+        <div class="card" id="progress-card">
+          <div class="head">
+            <h2>Progress by day <span class="muted small" id="prog-note"></span></h2>
+            <div class="row">
+              <label class="inline small"><input type="radio" name="prog-days" value="7" checked> 7 days</label>
+              <label class="inline small"><input type="radio" name="prog-days" value="30"> 30 days</label>
+            </div>
+          </div>
+          <div class="progress-row">
+            <div class="prog-big"><span class="big" id="prog-pct">0%</span><span class="muted small" id="prog-count">Nothing counted yet</span></div>
+            <div class="prog-bar" aria-hidden="true"><div id="prog-fill"></div></div>
+          </div>
+          <div id="prog-chart" class="prog-chart" role="img" aria-label="Percent of each day's items done"></div>
+          <p class="muted small">Counts today's plan items (90D tasks, jobs waiting on you, Plan_3_6M items due or overdue) and today's drafts.
+            Done = items you marked Done or that were finished at their source, and drafts you approved or rejected.</p>
+        </div>
         <div class="card">
-          <h2>Waiting for you</h2>
+          <h2>Drafts waiting</h2>
           <div class="stats">
             <div><span class="big" id="st-pending">0</span><span class="muted small">drafts to approve</span></div>
             <div><span class="big warn" id="st-old">0</span><span class="muted small">waiting over 24 hours</span></div>
             <div><span class="big" id="st-approved">0</span><span class="muted small">approved, not yet in Zoho</span></div>
           </div>
           <div class="row">
-            <button class="primary" id="go-drafts">Review drafts</button>
             <button id="approve-safe" class="tone t-green" data-runs="1">Approve all without risk flags</button>
           </div>
           <h2 class="gap">Today's runs</h2>
@@ -94,7 +113,9 @@
           <input type="text" id="dec-why" class="full" placeholder="e.g. They never buy white-label">
           <div class="row"><button class="primary" id="dec-save">Save decision</button><span class="small" id="dec-status"></span></div>
           <ul class="declist" id="declist"></ul>
-          <h2 class="gap">Setup checks</h2>
+        </div>
+        <div class="card">
+          <h2>Setup checks</h2>
           <ul class="checks" id="checks"></ul>
           <div class="row between"><h3>Self-test (this PC)</h3><button id="run-selftest" class="tone t-blue" type="button" title="Reads the power plan, Windows Update active hours, scheduled tasks, disk space and git branch. Changes nothing.">Run self-test</button></div>
           <p class="muted small" id="selftest-status">Runs when the app opens.</p>
@@ -107,175 +128,141 @@
 
     <!-- Command -->
     <section class="view" id="view-command">
-      <div class="grid2">
-        <div class="card">
-          <h2>Give a task</h2>
-          <label for="agent">Agent</label>
-          <select id="agent"></select>
-          <label for="engine">Engine</label>
-          <select id="engine">
+      <div class="glance-strip" id="glance-strip" title="Open Today at a glance"></div>
+      <div class="cmd-grid">
+        <div class="cmd-main">
+          <section class="card task-card">
+            <h1>Give a lead a task</h1>
+            <div class="lead-picks" id="lead-picks" role="group" aria-label="Lead"></div>
+            <label class="sr" for="agent">Agent</label>
+            <select id="agent" class="agent-select" title="Every lead and worker"></select>
+            <label class="sr" for="task">Task</label>
+            <textarea id="task" rows="4" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. Paste a screenshot with Ctrl+V, or drop files here. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
+            <div class="quick" id="quick"></div>
+            <div class="pair">
+              <label class="lab">Works on<select id="target"><option value="">None</option></select></label>
+              <label class="lab">Engine<select id="engine">
             <option value="auto">Auto (from Settings)</option>
             <option value="claude">Claude only</option>
             <option value="gemini">Gemini only</option>
             <option value="omniroute">OmniRoute only (public work)</option>
-          </select>
-          <label for="target">Target (site, project or research)</label>
-          <select id="target"><option value="">None</option></select>
-          <div class="row between taskhead">
-            <label for="task">Task</label>
-            <div class="voice">
+          </select></label>
+            </div>
+            <div class="row link-row" id="link-row" hidden>
+              <input type="text" id="link-input" class="grow" placeholder="https://..." spellcheck="false">
+              <button id="link-ok" class="tone t-blue" type="button">Add</button>
+              <button id="link-cancel" type="button">Cancel</button>
+            </div>
+            <div class="chips" id="att-list"></div>
+            <div class="small voice-status" id="voice-status" aria-live="polite"></div>
+            <div class="row attach-bar act-row">
+              <button id="attach" class="tone t-violet" type="button" title="PDF, Excel, Word, CSV, text or pictures. Saved in ai-team\inbox\attachments\">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg>
+              Attach file
+            </button>
+              <button id="add-link" class="tone t-blue" type="button" title="A web page the agent should read">Add link</button>
+              <input type="file" id="attach-input" multiple hidden accept=".pdf,.xlsx,.xls,.csv,.txt,.md,.json,.docx,.doc,.png,.jpg,.jpeg,.gif,.webp">
+              <button id="mic" class="mic tone t-rose" type="button" title="Speak your task (Ctrl+M). Click again to stop, Esc cancels." aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+                <span id="mic-label">Speak</span>
+              </button>
               <select id="voice-lang" title="Language you speak">
                 <option value="auto">Voice: Auto (বাংলা + English)</option>
                 <option value="bn">Voice: বাংলা</option>
                 <option value="en">Voice: English</option>
                 <option value="to-en">Voice: বাংলা → English text</option>
               </select>
-              <button id="mic" class="mic tone t-rose" type="button" title="Speak your task (Ctrl+M). Click again to stop, Esc cancels." aria-pressed="false">
-                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
-                <span id="mic-label">Speak</span>
-              </button>
+              <span class="sp"></span>
+              <span class="xs dim">Ctrl + Enter</span>
+              <button class="primary lg" id="run-agent">Run agent</button>
             </div>
-          </div>
-          <textarea id="task" rows="5" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. Paste a screenshot with Ctrl+V, or drop files here. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
-          <div class="row attach-bar">
-            <button id="attach" class="tone t-violet" type="button" title="PDF, Excel, Word, CSV, text or pictures. Saved in ai-team\inbox\attachments\">
-              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg>
-              Attach file
-            </button>
-            <button id="add-link" class="tone t-blue" type="button" title="A web page the agent should read">Add link</button>
-            <input type="file" id="attach-input" multiple hidden accept=".pdf,.xlsx,.xls,.csv,.txt,.md,.json,.docx,.doc,.png,.jpg,.jpeg,.gif,.webp">
-            <span class="muted small">Ctrl+V pastes a screenshot. You can also drop files on the Task box.</span>
-          </div>
-          <div class="row link-row" id="link-row" hidden>
-            <input type="text" id="link-input" class="grow" placeholder="https://..." spellcheck="false">
-            <button id="link-ok" class="tone t-blue" type="button">Add</button>
-            <button id="link-cancel" type="button">Cancel</button>
-          </div>
-          <div class="chips" id="att-list"></div>
-          <div class="small voice-status" id="voice-status" aria-live="polite"></div>
-          <div class="row">
-            <button class="primary" id="run-agent">Run agent</button>
-            <button id="stop" class="tone t-red solid" disabled>Stop</button>
-            <span class="muted small">Ctrl+Enter runs</span>
-          </div>
-          <div class="quick" id="quick"></div>
+            <p class="xs dim">Ctrl+V pastes a screenshot. You can also drop files on the task box.</p>
+          </section>
+          <section class="card session-card">
+            <div class="row head-row">
+              <h2><span id="session-title">New session</span></h2>
+              <span class="muted small" id="run-label"></span>
+              <span class="sp"></span>
+              <button id="stop" class="tone t-red solid s" disabled>Stop run</button>
+            </div>
+            <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span><span class="muted small" id="run-privacy"></span><span class="muted small" id="run-auth"></span></div>
+            <div class="output thread" id="output" aria-live="polite"></div>
+            <span class="muted small" id="queue-info"></span>
+          </section>
         </div>
-        <div class="card">
-          <h2>Runs and scripts</h2>
-          <label for="plan">Daily or weekly run</label>
-          <div class="row">
-            <select id="plan"></select>
-            <button id="run-plan" class="tone t-indigo">Run now</button>
-          </div>
-          <label>Scripts</label>
-          <div class="scripts" id="scripts"></div>
-          <label>Agents</label>
-          <div class="agents" id="agents"></div>
-        </div>
-      </div>
-      <div class="glance-strip" id="glance-strip" title="Open Today at a glance"></div>
-      <div class="card session-card">
-        <div class="session-layout">
-          <aside class="history">
-            <div class="row between">
+        <div class="cmd-side">
+          <section class="card history">
+            <div class="row between head-row">
               <h2>History</h2>
-              <button id="new-session" class="tone t-teal" title="Start a new session; the old one stays in History">New session</button>
+              <button id="new-session" class="tone t-teal s" title="Start a new session; the old one stays in History">New session</button>
             </div>
             <div id="session-list" class="session-list"></div>
-          </aside>
-          <div class="session-main">
-            <div class="row between">
-              <h2><span id="session-title">New session</span> <span class="muted small" id="run-label"></span></h2>
-              <div class="runstat" id="runstat" hidden><span class="dot" id="run-dot"></span><span id="run-phase">Starting</span><span class="muted" id="run-time">0:00</span><span class="muted small" id="run-quiet"></span><span class="muted small" id="run-privacy"></span><span class="muted small" id="run-auth"></span></div>
-              <span class="muted small" id="queue-info"></span>
+          </section>
+          <section class="card runs-card">
+            <h2>Runs and scripts</h2>
+            <div class="row nw">
+              <select id="plan" aria-label="Daily or weekly run"></select>
+              <button id="run-plan" class="tone t-indigo">Run now</button>
             </div>
-            <div class="output thread" id="output" aria-live="polite"></div>
-          </div>
+            <div class="row nw script-pick">
+              <select id="script-pick" aria-label="Script"></select>
+              <button id="script-run" type="button" data-runs="1">Run script</button>
+            </div>
+            <div class="scripts" id="scripts" hidden></div>
+            <div class="stat" id="script-note">Pick a script to see what it does.</div>
+            <h3 class="gap">Agents</h3>
+            <div class="agents" id="agents"></div>
+          </section>
         </div>
       </div>
     </section>
 
     <!-- Drafts -->
     <section class="view" id="view-work" hidden>
-      <div class="card" id="mail-card">
-        <div class="row between">
-          <h2>Follow-ups and mail check <span class="muted small" id="mc-when"></span></h2>
+      <div class="row page-title"><h1>Work</h1><p class="mut">Follow-ups, replies, jobs and everything you did by hand.</p></div>
+      <section class="card" id="mail-card">
+        <div class="head">
+          <div class="row"><h2>Follow-ups due</h2><span class="muted small" id="mc-when"></span></div>
           <button class="tone t-indigo" id="mc-run" data-runs="1" title="Reads Zoho Sent, Inbox and Drafts (read only), then matches them with your leads. Sends nothing.">Check Zoho now</button>
         </div>
         <div class="small" id="mc-sum"></div>
-        <div class="grid2 mc-grid">
-          <div>
-            <h3>Follow-ups due</h3>
-            <ul class="glist scrollbox short" id="mc-due"></ul>
-            <h3 class="gap">Coming up</h3>
-            <ul class="glist scrollbox short" id="mc-next"></ul>
-          </div>
-          <div>
-            <h3>Zoho drafts to delete (already sent or dropped)</h3>
-            <ul class="glist scrollbox short" id="mc-stale"></ul>
-            <h3 class="gap">Replied · Bounced</h3>
-            <ul class="glist scrollbox short" id="mc-rb"></ul>
-            <h3 class="gap">Drop a lead</h3>
-            <div class="row">
-              <input type="text" id="drop-lead" placeholder="email or domain" style="flex:1;min-width:160px">
-              <select id="drop-why" style="min-width:120px"><option>declined</option><option>bad lead</option><option>bounced</option><option>not a fit</option></select>
-              <button class="tone t-red" id="drop-go">Drop</button>
-            </div>
-            <div class="small muted" id="drop-status">No more emails or WhatsApp to them; their waiting drafts are rejected and Leads_Final says Dropped.</div>
-          </div>
+        <div class="split2">
+          <div><h3>Due now</h3><ul class="glist rows" id="mc-due"></ul></div>
+          <div><h3>Coming up</h3><ul class="glist rows" id="mc-next"></ul></div>
         </div>
+      </section>
+      <div class="flex2">
+        <section class="card">
+          <div class="head"><h2>Replies and bounces</h2><span class="sm mut">From the last Zoho check</span></div>
+          <ul class="glist rows" id="mc-rb"></ul>
+          <h3 class="gap">Zoho drafts to delete (already sent or dropped)</h3>
+          <ul class="glist rows" id="mc-stale"></ul>
+          <h3 class="gap">Drop a lead</h3>
+          <div class="row nw">
+            <input type="text" id="drop-lead" placeholder="email or domain">
+            <select id="drop-why" aria-label="Why"><option>declined</option><option>bad lead</option><option>bounced</option><option>not a fit</option></select>
+            <button class="tone t-red" id="drop-go">Drop</button>
+          </div>
+          <div class="small muted" id="drop-status">No more emails or WhatsApp to them; their waiting drafts are rejected and Leads_Final says Dropped.</div>
+        </section>
+        <section class="card" id="did-card">
+          <div class="head"><h2>I did it</h2></div>
+          <div class="did-grid" id="did-buttons"></div>
+          <div id="did-form" class="did-form" hidden></div>
+          <div class="small" id="did-status"></div>
+          <p class="sm mut">You send, post and apply yourself. Press once after you did it, and the tracker and targets count it.</p>
+        </section>
       </div>
       <div class="card" id="targets-card">
-        <div class="row between">
+        <div class="head">
           <h2>Targets vs actual <span class="muted small" id="tgt-when"></span></h2>
           <button class="tone t-indigo" id="tgt-refresh" data-runs="1" title="Sends what you logged to the tracker, then reads its Dashboard tab. Never deletes rows.">Update and read the tracker</button>
         </div>
         <div class="small muted" id="tgt-info"></div>
         <div class="scrollbox" id="tgt-table"></div>
       </div>
-      <div class="card" id="did-card">
-        <div class="row between">
-          <h2>I did it</h2>
-          <span class="muted small">You send, post and apply yourself. Press here after you did it, so the tracker and the counts stay right.</span>
-        </div>
-        <div class="row" id="did-buttons"></div>
-        <div id="did-form" class="did-form" hidden></div>
-        <div class="small" id="did-status"></div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <div class="row between"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
-          <ul class="glist scrollbox" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
-        </div>
-        <div class="card" id="work-side">
-          <h2>Import leads</h2>
-          <p class="muted small">A Lead Studio CSV export (or any CSV with Company, Email, Website, Country). Only new leads are added to Leads_Final; duplicates, suppressed addresses and people you already emailed are skipped. Canada and personal addresses are added on Hold. Nothing is sent.</p>
-          <div class="row">
-            <input type="file" id="leads-file" accept=".csv,text/csv" hidden>
-            <button class="tone t-indigo" id="leads-pick" data-runs="1">Choose CSV and import</button>
-            <span class="small" id="leads-status"></span>
-          </div>
-          <div class="small muted" id="leads-last"></div>
-          <h2 class="gap">WhatsApp today</h2>
-          <p class="muted small">Second touch only: email 1 went out 3+ days ago, no reply, a published WhatsApp number, not Canada, India, Pakistan or Bangladesh, max 3 a day. The morning plan drafts these; open each from Drafts, send it yourself in WhatsApp, then press I sent it.</p>
-          <div class="row"><button class="tone t-indigo" id="wa-refresh" data-runs="1">Work out today's list</button><span class="small" id="wa-status"></span></div>
-          <ul class="glist" id="wa-list"></ul>
-        </div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <div class="row between"><h2>SEO and client work this week</h2><span class="muted small" id="seo-sum"></span></div>
-          <p class="muted small">Your own SEO and client tasks (press SEO task done or Client work done above), plus website drafts the team put on a site as unpublished drafts. All go to SEO_Client_Work.</p>
-          <ul class="glist scrollbox short" id="seo-list"></ul>
-        </div>
-        <div class="card">
-          <div class="row between"><h2>Client hunt</h2><span class="muted small" id="hunt-sum"></span></div>
-          <p class="muted small">Bids, DMs and marketplace steps you logged (Bid or DM above). Follow-ups due today or earlier come first. All go to Client_Hunt.</p>
-          <ul class="glist scrollbox short" id="hunt-list"></ul>
-        </div>
-      </div>
       <div class="card" id="jobs-card">
-        <div class="row between">
+        <div class="head">
           <h2>Jobs</h2>
           <div class="row">
             <button class="tone t-indigo" id="jobs-find" data-runs="1" title="lead-growth searches job boards (read only), writes today's list and drafts applications. It never applies.">Find jobs now</button>
@@ -290,28 +277,62 @@
         <h3 class="gap">Found by the team (last 7 days)</h3>
         <ul class="glist scrollbox short" id="jobs-found"></ul>
       </div>
+      <div class="grid3">
+        <section class="card">
+          <div class="head"><h2>SEO and client work</h2><span class="muted small" id="seo-sum"></span></div>
+          <p class="muted small">Your own SEO and client tasks (press SEO task done or Client work done), plus website drafts the team put on a site as unpublished drafts. All go to SEO_Client_Work.</p>
+          <ul class="glist rows" id="seo-list"></ul>
+        </section>
+        <section class="card">
+          <div class="head"><h2>Client hunt</h2><span class="muted small" id="hunt-sum"></span></div>
+          <p class="muted small">Bids, DMs and marketplace steps you logged (Bid or DM). Follow-ups due today or earlier come first. All go to Client_Hunt.</p>
+          <ul class="glist rows" id="hunt-list"></ul>
+        </section>
+        <section class="card" id="work-side">
+          <h2>Import leads</h2>
+          <p class="muted small">A Lead Studio CSV export (or any CSV with Company, Email, Website, Country). Only new leads are added to Leads_Final; duplicates, suppressed addresses and people you already emailed are skipped. Canada and personal addresses are added on Hold. Nothing is sent.</p>
+          <div class="row">
+            <input type="file" id="leads-file" accept=".csv,text/csv" hidden>
+            <button class="tone t-indigo" id="leads-pick" data-runs="1">Choose CSV and import</button>
+            <span class="small" id="leads-status"></span>
+          </div>
+          <div class="small muted" id="leads-last"></div>
+          <div class="rule-top">
+            <h2>WhatsApp today</h2>
+            <p class="muted small">Second touch only: email 1 went out 3+ days ago, no reply, a published WhatsApp number, not Canada, India, Pakistan or Bangladesh, max 3 a day. The morning plan drafts these; open each from Review, send it yourself in WhatsApp, then press I sent it.</p>
+            <div class="row"><button class="tone t-indigo" id="wa-refresh" data-runs="1">Work out today's list</button><span class="small" id="wa-status"></span></div>
+            <ul class="glist rows" id="wa-list"></ul>
+          </div>
+        </section>
+        <section class="card">
+          <div class="head"><h2>Logged</h2><span class="muted small" id="work-counts"></span></div>
+          <ul class="glist rows" id="work-list"><li class="muted">Nothing logged yet.</li></ul>
+        </section>
+      </div>
     </section>
 
     <section class="view" id="view-drafts" hidden>
-      <div class="row between">
-        <div class="row">
-          <select id="draft-agent" title="Which lead (with its workers)"><option value="all">All leads</option></select>
-          <select id="draft-filter">
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-            <option value="InZoho">In Zoho</option>
-            <option value="Sent">Sent</option>
-            <option value="InSite">On site (unpublished)</option>
-            <option value="all">All</option>
-          </select>
-          <select id="draft-days">
-            <option value="1">Today</option>
-            <option value="7" selected>Last 7 days</option>
-            <option value="30">Last 30 days</option>
-          </select>
-          <button id="refresh-drafts">Refresh</button>
-        </div>
+      <div class="row review-title"><h1>Review</h1><p class="mut">Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve &amp; send.</p></div>
+      <div class="row review-bar">
+        <div class="seg" role="group" aria-label="Status" id="draft-seg"></div>
+        <label class="sr" for="draft-filter">Status</label>
+        <select id="draft-filter" class="seg-src">
+          <option value="Pending">Pending</option>
+          <option value="Approved">Approved</option>
+          <option value="Rejected">Rejected</option>
+          <option value="InZoho">In Zoho</option>
+          <option value="Sent">Sent</option>
+          <option value="InSite">On site (unpublished)</option>
+          <option value="all">All</option>
+        </select>
+        <span class="sp"></span>
+        <select id="draft-agent" title="Which lead (with its workers)" aria-label="Lead"><option value="all">All leads</option></select>
+        <select id="draft-days" aria-label="Days">
+          <option value="1">Today</option>
+          <option value="7" selected>Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+        <button id="refresh-drafts">Refresh</button>
         <button id="make-zoho" class="tone t-amber" title="Runs zoho-make-drafts.ps1: approved emails become Zoho drafts. Nothing is sent.">Make Zoho drafts from approved</button>
       </div>
       <div class="drafts" id="drafts"></div>
@@ -319,219 +340,228 @@
 
     <!-- Logs -->
     <section class="view" id="view-logs" hidden>
+      <div class="row page-title"><h1>Logs</h1><p class="mut">Every run, approval and change. Pick a day, then a run; Audit log shows every step.</p></div>
+      <div class="row logs-bar">
+        <label class="sr" for="log-date">Day</label>
+        <input type="date" id="log-date">
+        <button id="refresh-logs">Refresh</button>
+        <span class="sp"></span>
+        <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
+      </div>
       <div class="grid-logs">
-        <div class="card">
-          <div class="row">
-            <input type="date" id="log-date">
-            <button id="refresh-logs">Refresh</button>
-            <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
-          </div>
+        <section class="card loglist-card">
+          <h2>Runs that day</h2>
           <ul class="loglist" id="loglist"></ul>
-        </div>
-        <div class="card">
+        </section>
+        <section class="card log-view">
           <h2 id="log-name">Pick a log</h2>
           <pre class="output tall" id="log-text"></pre>
           <div id="audit-view" hidden>
             <div class="row"><input type="text" id="audit-filter" class="grow" placeholder="Filter: lead, target, action (draft_made, email_sent, site_push...), file" spellcheck="false"><span class="muted small" id="audit-count"></span></div>
-            <div class="audit-wrap"><table class="audit"><thead><tr><th>Time</th><th>Action</th><th>Lead</th><th>Engine</th><th>Target</th><th>File</th><th>Note</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+            <div class="audit-wrap"><table class="audit t"><thead><tr><th>Time</th><th>Action</th><th>Lead</th><th>Engine</th><th>Target</th><th>File</th><th>Note</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           </div>
-        </div>
+        </section>
       </div>
     </section>
 
     <!-- Team: one view per lead, with its workers -->
     <section class="view" id="view-team" hidden>
-      <div class="grid-team">
-        <div class="card">
-          <h2>Leads</h2>
-          <div class="leadlist" id="leadlist"></div>
-          <p class="muted small">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p>
-        </div>
-        <div>
-          <div class="card" id="leadpanel"><div class="empty">Pick a lead.</div></div>
-          <div class="card" id="leadviewer" hidden>
-            <div class="row between"><h2 id="leadviewer-name"></h2><button id="leadviewer-close" type="button">Close</button></div>
-            <pre class="output" id="leadviewer-text"></pre>
-          </div>
-        </div>
+      <div class="row page-title"><h1>Team</h1><p class="mut">Each lead hands narrow jobs to its workers and writes the drafts itself. Workers never send or draft.</p></div>
+      <div class="team-grid" id="leadlist"></div>
+      <div class="card" id="leadpanel"><div class="empty">Pick a lead.</div></div>
+      <div class="card" id="leadviewer" hidden>
+        <div class="head"><h2 id="leadviewer-name"></h2><button id="leadviewer-close" type="button">Close</button></div>
+        <pre class="output" id="leadviewer-text"></pre>
       </div>
     </section>
 
     <!-- Settings -->
     <section class="view" id="view-settings" hidden>
-      <div class="card">
-        <h2>Reliability</h2>
-        <p class="muted"><b>Pause all</b> (top right) stops the run going now and every scheduled run until you press Resume all.
-          Days off: no scheduled run starts. Quiet hours: phone alerts wait and come as one message when they end.
-          Alerts go to your own Telegram chat only, one per problem (the same alert is not repeated for 6 hours).</p>
-        <div class="row wrap" id="days-off"></div>
-        <div class="row wrap">
-          <label class="inline">Quiet hours from <input type="time" id="quiet-start"></label>
-          <label class="inline">to <input type="time" id="quiet-end"></label>
-        </div>
-        <div class="row wrap" id="alert-kinds"></div>
-        <div class="row">
-          <label class="inline"><input type="checkbox" id="autostart"> Start with Windows (opens minimized at sign-in and checks for runs a restart cut off)</label>
-        </div>
-        <div class="row">
-          <button id="save-hours" class="tone t-teal solid">Save</button>
-          <span class="muted small" id="hours-status"></span>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Backups</h2>
-        <p class="muted">Every night at 23:30 (after <code>register-tasks.ps1</code>) the team's own files are zipped: state (memory,
-          boards, notes, targets, sessions), config without <code>.env</code> or any key, approvals and the last 30 days of drafts and
-          reports. The newest 30 are kept; logs older than 60 days move into a monthly zip there. Restore writes a backup's files
-          back after saving what is there now; it never deletes a file and never touches <code>.env</code>.</p>
-        <div class="row">
-          <input type="text" id="backup-dir" class="grow" spellcheck="false" placeholder="D:\automation-backups">
-          <button id="backup-dir-save" class="tone t-teal" type="button">Save folder</button>
-          <button id="backup-now" class="tone t-blue" type="button">Back up now</button>
-        </div>
-        <div class="row"><select id="backup-list" class="grow"></select><button id="backup-restore" class="tone t-amber" type="button">Restore this backup</button></div>
-        <p class="muted small" id="backup-status"></p>
-      </div>
-      <div class="card">
-        <h2>Keys</h2>
-        <p class="muted">Keys can live in Windows Credential Manager instead of plain text in <code>config\.env</code>. Paste a key here and
-          press Save: it goes straight into Credential Manager (this app keeps no copy and never shows it). Runs use it whenever
-          <code>.env</code> has no value for that name, so after saving, delete that line from <code>.env</code> yourself.</p>
-        <div id="key-list" class="engine-list"></div>
-        <div class="row">
-          <input type="text" id="key-name" placeholder="NAME, e.g. GEMINI_API_KEY" spellcheck="false">
-          <input type="password" id="key-value" class="grow" placeholder="paste the key" autocomplete="off" spellcheck="false">
-          <button id="key-save" class="tone t-teal" type="button">Save in Credential Manager</button>
-        </div>
-        <p class="muted small" id="key-status"></p>
-      </div>
-      <div class="card">
-        <h2>Engines / Models</h2>
-        <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
-          over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
-          goes to engines with <b>Private OK</b>. Keys stay in <code>config\.env</code>: give the variable name here, never the key.
-          Your Claude Pro or Max login runs through the Claude Code CLI on this PC; after an upgrade, log in again once.</p>
-        <div id="engine-cli" class="small"></div>
-        <div id="engine-list" class="engine-list"></div>
-        <details class="engine-add">
-          <summary>Add an engine (free model, second key, local model)</summary>
-          <div class="row wrap">
-            <select id="eng-type">
-              <option value="openai-compatible">OpenAI-compatible (OpenRouter, Groq, NVIDIA, FreeLLMAPI, Ollama...)</option>
-              <option value="gemini-key">Gemini API key</option>
-              <option value="antigravity-login">Gemini Pro login (Antigravity)</option>
-              <option value="claude-login">Claude login (Pro/Max)</option>
-            </select>
-            <input id="eng-id" placeholder="name, e.g. openrouter" spellcheck="false">
-            <input id="eng-url" class="grow" placeholder="base URL, e.g. https://openrouter.ai/api/v1" spellcheck="false">
-            <input id="eng-key" placeholder=".env variable, e.g. OPENROUTER_API_KEY" spellcheck="false">
-            <input id="eng-model" placeholder="model name" spellcheck="false">
-            <input id="eng-cap" type="number" min="0" placeholder="daily cap (0 = none)">
-            <button id="eng-add" class="tone t-teal">Add</button>
+      <div class="row page-title"><h1>Settings</h1><p class="mut">Each part saves with its own button. Key values are never shown here.</p></div>
+      <div class="grp">
+        <div class="scol">
+          <div class="card">
+            <h2>Targets</h2>
+            <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
+              <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
+              <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
+              and only when its mode is <b>live</b>. You publish.</p>
+            <div class="row wrap">
+              <input type="text" id="site-url" class="grow" placeholder="Add a site: https://markupmarvel.com (or http://localhost/works/...)" spellcheck="false">
+              <select id="site-owner"><option value="own">My own site</option><option value="client">Client site (private)</option></select>
+              <label class="inline"><input type="checkbox" id="site-review" checked> lead-engineer reviews the proposal</label>
+              <button id="site-check" class="tone t-teal" type="button" title="Looks at the site's public pages only (no login, nothing changed) and proposes a setup for your approval">Check site</button>
+            </div>
+            <div id="proposals"></div>
+            <div id="targets-list" class="muted small">No targets yet.</div>
+            <div class="row">
+              <button id="targets-refresh" class="tone t-blue">Read post lists</button>
+              <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
+              <button id="board-general" class="tone t-violet" type="button" title="Hand-offs from runs without a target">Board (no target)</button>
+            </div>
+            <div id="board-view" hidden>
+              <div class="row between"><h3 id="board-title">Board</h3><button id="board-close" type="button">Close</button></div>
+              <p class="muted small">Leads hand work to each other with HANDOFF lines; the runner runs them next on the same target
+                (at most 3 hops, 6 hand-off runs a day per target, never back to the lead that handed over), then lead-engineer
+                reviews the drafts once. Everything stays a draft.</p>
+              <div class="audit-wrap"><table class="audit"><thead><tr><th>When</th><th>From</th><th>To</th><th>Job</th><th>State</th><th>Files</th></tr></thead><tbody id="board-rows"></tbody></table></div>
+              <h3>Target notes (newest first)</h3>
+              <ul class="glist" id="board-notes"></ul>
+            </div>
           </div>
-        </details>
-        <div class="row">
-          <button id="eng-save" class="tone t-teal solid">Save engine list</button>
-          <span class="muted small" id="eng-status"></span>
+          <div class="card">
+            <h2>Reliability</h2>
+            <p class="muted"><b>Pause all</b> (top right) stops the run going now and every scheduled run until you press Resume all.
+              Days off: no scheduled run starts. Quiet hours: phone alerts wait and come as one message when they end.
+              Alerts go to your own Telegram chat only, one per problem (the same alert is not repeated for 6 hours).</p>
+            <div class="row wrap" id="days-off"></div>
+            <div class="row wrap">
+              <label class="inline">Quiet hours from <input type="time" id="quiet-start"></label>
+              <label class="inline">to <input type="time" id="quiet-end"></label>
+            </div>
+            <div class="row wrap" id="alert-kinds"></div>
+            <div class="row">
+              <label class="inline"><input type="checkbox" id="autostart"> Start with Windows (opens minimized at sign-in and checks for runs a restart cut off)</label>
+            </div>
+            <div class="row">
+              <button id="save-hours" class="tone t-teal solid">Save</button>
+              <span class="muted small" id="hours-status"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Automation folder</h2>
+            <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
+            <div class="row">
+              <input type="text" id="root" class="grow" spellcheck="false">
+              <button id="save-root" class="tone t-teal">Save</button>
+            </div>
+            <p class="small" id="root-status"></p>
+            <h2>AI engine</h2>
+            <p class="muted">Which engine runs agents first, for scheduled runs too. If it fails (usage limit or error), the other one runs the same task.</p>
+            <div class="row">
+              <select id="primary-engine">
+                <option value="claude">Claude Code first</option>
+                <option value="gemini">Gemini CLI first</option>
+              </select>
+              <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
+              <button id="save-engines" class="tone t-teal">Save</button>
+            </div>
+            <div class="row">
+              <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
+              <label class="inline">Stop a run after <input type="number" id="max-min" min="2" max="120" class="num"> minutes</label>
+            </div>
+            <p class="small" id="engines-status"></p>
+            <p class="muted small">Private work (leads, inbox, outreach, clients, private memory) runs only on Claude (your claude.ai login) and Gemini, and on Gemini only with <code>GEMINI_SEND_PRIVATE_FILES=true</code>. Public work (posts, light research, SEO) tries OmniRoute first when <code>OMNIROUTE_BASE_URL</code> is set, to save Claude quota. Which agents are public: <code>ai-team\config\agent-privacy.json</code>.</p>
+            <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
+            <h2>Automation</h2>
+            <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
+            <h2>Gemini</h2>
+            <div class="row">
+              <select id="gemini-auth">
+                <option value="api_key">API key (Gemini CLI, GEMINI_API_KEY)</option>
+                <option value="google_login">My Google AI Pro login (Antigravity CLI, agy)</option>
+              </select>
+              <button id="save-gemini-auth" class="tone t-teal">Save</button>
+            </div>
+            <p class="muted small">Pro login: install Antigravity CLI, press Log in Gemini Pro on the Today screen once. Private work goes there only with <code>AGY_SEND_PRIVATE_FILES=true</code> in .env, which you set after turning off <b>Enable Telemetry</b> in Antigravity (Settings &gt; Account &gt; General).</p>
+            <h2>Approvals</h2>
+            <div class="row">
+              <select id="approvals">
+                <option value="app">Approve in this app (Drafts tab)</option>
+                <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
+              </select>
+              <button id="save-approvals" class="tone t-teal">Save</button>
+            </div>
+            <h2>Approval mode</h2>
+            <p class="muted" id="mode-text"></p>
+          </div>
+        </div>
+        <div class="scol">
+          <div class="card">
+            <h2>Engines / Models</h2>
+            <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes
+              over (Output shows each hop). An engine that fails 3 times in a row rests for an hour. Private and client work only
+              goes to engines with <b>Private OK</b>. Keys stay in <code>config\.env</code>: give the variable name here, never the key.
+              Your Claude Pro or Max login runs through the Claude Code CLI on this PC; after an upgrade, log in again once.</p>
+            <div id="engine-cli" class="small"></div>
+            <div id="engine-list" class="engine-list"></div>
+            <details class="engine-add">
+              <summary>Add an engine (free model, second key, local model)</summary>
+              <div class="row wrap">
+                <select id="eng-type">
+                  <option value="openai-compatible">OpenAI-compatible (OpenRouter, Groq, NVIDIA, FreeLLMAPI, Ollama...)</option>
+                  <option value="gemini-key">Gemini API key</option>
+                  <option value="antigravity-login">Gemini Pro login (Antigravity)</option>
+                  <option value="claude-login">Claude login (Pro/Max)</option>
+                </select>
+                <input id="eng-id" placeholder="name, e.g. openrouter" spellcheck="false">
+                <input id="eng-url" class="grow" placeholder="base URL, e.g. https://openrouter.ai/api/v1" spellcheck="false">
+                <input id="eng-key" placeholder=".env variable, e.g. OPENROUTER_API_KEY" spellcheck="false">
+                <input id="eng-model" placeholder="model name" spellcheck="false">
+                <input id="eng-cap" type="number" min="0" placeholder="daily cap (0 = none)">
+                <button id="eng-add" class="tone t-teal">Add</button>
+              </div>
+            </details>
+            <div class="row">
+              <button id="eng-save" class="tone t-teal solid">Save engine list</button>
+              <span class="muted small" id="eng-status"></span>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Keys</h2>
+            <p class="muted">Keys can live in Windows Credential Manager instead of plain text in <code>config\.env</code>. Paste a key here and
+              press Save: it goes straight into Credential Manager (this app keeps no copy and never shows it). Runs use it whenever
+              <code>.env</code> has no value for that name, so after saving, delete that line from <code>.env</code> yourself.</p>
+            <div id="key-list" class="engine-list"></div>
+            <div class="row">
+              <input type="text" id="key-name" placeholder="NAME, e.g. GEMINI_API_KEY" spellcheck="false">
+              <input type="password" id="key-value" class="grow" placeholder="paste the key" autocomplete="off" spellcheck="false">
+              <button id="key-save" class="tone t-teal" type="button">Save in Credential Manager</button>
+            </div>
+            <p class="muted small" id="key-status"></p>
+          </div>
         </div>
       </div>
-      <div class="card">
-        <h2>Targets</h2>
-        <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
-          <code>ai-team\config\targets.json</code> (copy it from <code>targets.example.json</code>); keys go in
-          <code>config\.env</code>, never in that file. Agents only draft: a site gets UNPUBLISHED drafts after you approve,
-          and only when its mode is <b>live</b>. You publish.</p>
-        <div class="row wrap">
-          <input type="text" id="site-url" class="grow" placeholder="Add a site: https://markupmarvel.com (or http://localhost/works/...)" spellcheck="false">
-          <select id="site-owner"><option value="own">My own site</option><option value="client">Client site (private)</option></select>
-          <label class="inline"><input type="checkbox" id="site-review" checked> lead-engineer reviews the proposal</label>
-          <button id="site-check" class="tone t-teal" type="button" title="Looks at the site's public pages only (no login, nothing changed) and proposes a setup for your approval">Check site</button>
+      <div class="grp">
+        <div class="card" id="tracker-card">
+          <div class="row between">
+            <h2>Tracker (Google Sheets)</h2>
+            <div class="row">
+              <span class="muted small" id="trk-read"></span>
+              <button id="trk-schema" class="tone t-blue" type="button" title="Reads tab names and header rows only. Changes nothing.">Read the sheet's columns</button>
+              <button id="trk-push" class="tone t-amber" type="button" title="Sends what is new now. It also runs by itself after the morning, midday, evening and night runs.">Update tracker now</button>
+            </div>
+          </div>
+          <p class="muted small">Approve each tab once. After that the tracker updates by itself after every run and when you press Done:
+            rows are found by their key columns (for example Email), only the columns listed are written, rows are never deleted,
+            formula cells are never touched, and only events from the day you approve a tab are sent. Every changed cell goes to the
+            <b>AI Change Log</b> tab with its old value, and each batch below can be undone.</p>
+          <div id="trk-tabs" class="scrollbox"></div>
+          <div class="row"><button id="trk-approve-all" class="tone t-green" type="button">Approve all tabs whose columns were all found</button></div>
+          <h3>Changes made (newest first)</h3>
+          <ul class="glist scrollbox short" id="trk-batches"><li class="muted">No changes yet.</li></ul>
         </div>
-        <div id="proposals"></div>
-        <div id="targets-list" class="muted small">No targets yet.</div>
-        <div class="row">
-          <button id="targets-refresh" class="tone t-blue">Read post lists</button>
-          <button id="targets-push" class="tone t-amber">Send approved website drafts</button>
-          <button id="board-general" class="tone t-violet" type="button" title="Hand-offs from runs without a target">Board (no target)</button>
-        </div>
-        <div id="board-view" hidden>
-          <div class="row between"><h3 id="board-title">Board</h3><button id="board-close" type="button">Close</button></div>
-          <p class="muted small">Leads hand work to each other with HANDOFF lines; the runner runs them next on the same target
-            (at most 3 hops, 6 hand-off runs a day per target, never back to the lead that handed over), then lead-engineer
-            reviews the drafts once. Everything stays a draft.</p>
-          <div class="audit-wrap"><table class="audit"><thead><tr><th>When</th><th>From</th><th>To</th><th>Job</th><th>State</th><th>Files</th></tr></thead><tbody id="board-rows"></tbody></table></div>
-          <h3>Target notes (newest first)</h3>
-          <ul class="glist" id="board-notes"></ul>
-        </div>
-      </div>
-      <div class="card" id="tracker-card">
-        <div class="row between">
-          <h2>Tracker (Google Sheets)</h2>
+        <div class="card">
+          <h2>Backups</h2>
+          <p class="muted">Every night at 23:30 (after <code>register-tasks.ps1</code>) the team's own files are zipped: state (memory,
+            boards, notes, targets, sessions), config without <code>.env</code> or any key, approvals and the last 30 days of drafts and
+            reports. The newest 30 are kept; logs older than 60 days move into a monthly zip there. Restore writes a backup's files
+            back after saving what is there now; it never deletes a file and never touches <code>.env</code>.</p>
           <div class="row">
-            <span class="muted small" id="trk-read"></span>
-            <button id="trk-schema" class="tone t-blue" type="button" title="Reads tab names and header rows only. Changes nothing.">Read the sheet's columns</button>
-            <button id="trk-push" class="tone t-amber" type="button" title="Sends what is new now. It also runs by itself after the morning, midday, evening and night runs.">Update tracker now</button>
+            <input type="text" id="backup-dir" class="grow" spellcheck="false" placeholder="D:\automation-backups">
+            <button id="backup-dir-save" class="tone t-teal" type="button">Save folder</button>
+            <button id="backup-now" class="tone t-blue" type="button">Back up now</button>
           </div>
+          <div class="row"><select id="backup-list" class="grow"></select><button id="backup-restore" class="tone t-amber" type="button">Restore this backup</button></div>
+          <p class="muted small" id="backup-status"></p>
         </div>
-        <p class="muted small">Approve each tab once. After that the tracker updates by itself after every run and when you press Done:
-          rows are found by their key columns (for example Email), only the columns listed are written, rows are never deleted,
-          formula cells are never touched, and only events from the day you approve a tab are sent. Every changed cell goes to the
-          <b>AI Change Log</b> tab with its old value, and each batch below can be undone.</p>
-        <div id="trk-tabs" class="scrollbox"></div>
-        <div class="row"><button id="trk-approve-all" class="tone t-green" type="button">Approve all tabs whose columns were all found</button></div>
-        <h3>Changes made (newest first)</h3>
-        <ul class="glist scrollbox short" id="trk-batches"><li class="muted">No changes yet.</li></ul>
-      </div>
-      <div class="card">
-        <h2>Automation folder</h2>
-        <p class="muted">The folder you cloned github.com/harunr/automation into (it has ai-team\RULES.md).</p>
-        <div class="row">
-          <input type="text" id="root" class="grow" spellcheck="false">
-          <button id="save-root" class="tone t-teal">Save</button>
-        </div>
-        <p class="small" id="root-status"></p>
-        <h2>AI engine</h2>
-        <p class="muted">Which engine runs agents first, for scheduled runs too. If it fails (usage limit or error), the other one runs the same task.</p>
-        <div class="row">
-          <select id="primary-engine">
-            <option value="claude">Claude Code first</option>
-            <option value="gemini">Gemini CLI first</option>
-          </select>
-          <label class="inline"><input type="checkbox" id="fallback"> Use the other engine if the first fails</label>
-          <button id="save-engines" class="tone t-teal">Save</button>
-        </div>
-        <div class="row">
-          <label class="inline">Stuck after <input type="number" id="idle-sec" min="30" max="1800" class="num"> seconds with no output</label>
-          <label class="inline">Stop a run after <input type="number" id="max-min" min="2" max="120" class="num"> minutes</label>
-        </div>
-        <p class="small" id="engines-status"></p>
-        <p class="muted small">Private work (leads, inbox, outreach, clients, private memory) runs only on Claude (your claude.ai login) and Gemini, and on Gemini only with <code>GEMINI_SEND_PRIVATE_FILES=true</code>. Public work (posts, light research, SEO) tries OmniRoute first when <code>OMNIROUTE_BASE_URL</code> is set, to save Claude quota. Which agents are public: <code>ai-team\config\agent-privacy.json</code>.</p>
-        <p class="muted small">Gemini needs, once: <code>npm install -g @google/gemini-cli</code> and a <code>GEMINI_API_KEY</code> from Google AI Studio in <code>ai-team\config\.env</code>. Private files go to Gemini only if <code>GEMINI_SEND_PRIVATE_FILES=true</code>. On Gemini, agents can't run commands, write files or open web pages; the runner saves their drafts.</p>
-        <h2>Automation</h2>
-        <label class="inline"><input type="checkbox" id="auto-zoho"> After I approve emails, make the Zoho drafts by itself (about a minute later). Nothing is sent.</label>
-        <h2>Gemini</h2>
-        <div class="row">
-          <select id="gemini-auth">
-            <option value="api_key">API key (Gemini CLI, GEMINI_API_KEY)</option>
-            <option value="google_login">My Google AI Pro login (Antigravity CLI, agy)</option>
-          </select>
-          <button id="save-gemini-auth" class="tone t-teal">Save</button>
-        </div>
-        <p class="muted small">Pro login: install Antigravity CLI, press Log in Gemini Pro on the Today screen once. Private work goes there only with <code>AGY_SEND_PRIVATE_FILES=true</code> in .env, which you set after turning off <b>Enable Telemetry</b> in Antigravity (Settings &gt; Account &gt; General).</p>
-        <h2>Approvals</h2>
-        <div class="row">
-          <select id="approvals">
-            <option value="app">Approve in this app (Drafts tab)</option>
-            <option value="outcomora">Approve on Outcomora (Automation 90D tab)</option>
-          </select>
-          <button id="save-approvals" class="tone t-teal">Save</button>
-        </div>
-        <h2>Approval mode</h2>
-        <p class="muted" id="mode-text"></p>
       </div>
     </section>
   </main>
+  </div>
+  </div>
 
+  <script src="ui-state.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

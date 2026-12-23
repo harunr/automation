@@ -131,6 +131,7 @@
   async function loadInfo() {
     info = await call("get_info");
     $("today").textContent = info.today;
+    if (window.wtDate) window.wtDate(info.today);
     $("root").value = info.root;
     $("root-status").textContent = info.root_ok ? "Found ai-team\\RULES.md." : "This folder has no ai-team\\RULES.md. Fix it here first.";
     $("approvals").value = info.engines.approvals;
@@ -266,6 +267,7 @@
     return session;
   }
   function addItem(it) {
+    window.dispatchEvent(new CustomEvent("wt-queued", { detail: { label: it.label } }));   // design: "Added" on the button, a toast
     const s = ensureSession(it.label);
     it.id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     it.status = "queued"; it.added = nowIso(); it.lines = [];
@@ -463,12 +465,28 @@
   async function loadTeam() {
     try { team = await invoke("team_overview", { days: 7 }); } catch (e) { banner(String(e)); return; }
     if (!teamPick || !team.some((c) => c.lead.name === teamPick)) teamPick = team.length ? team[0].lead.name : null;
-    $("leadlist").replaceChildren(...team.map((c) => el("button", {
-      class: "leadbtn tone " + toneOf(c.lead.name) + (c.lead.name === teamPick ? " solid" : ""),
-      onclick: () => { teamPick = c.lead.name; $("leadviewer").hidden = true; loadTeam(); } },
-      el("span", { text: shortOf(c.lead.name) }),
-      c.pending ? el("span", { class: "pill", text: String(c.pending), title: "drafts waiting for you" }) : null,
-      c.lead.paused ? el("span", { class: "small", text: "paused" }) : null)));
+    // One card per lead (design): name, what it does, status, workers, last run, and its actions.
+    $("leadlist").replaceChildren(...team.map((c) => {
+      const L = c.lead, last = c.runs && c.runs.length ? c.runs[0] : null;
+      const pick = () => { teamPick = L.name; $("leadviewer").hidden = true; loadTeam(); };
+      const card = el("article", { class: "card tm " + (window.wtLeadClass ? window.wtLeadClass(L.name) : "") + (L.name === teamPick ? " picked" : "") },
+        el("div", { class: "row nw tm-head" },
+          el("span", { class: "rh xl", "aria-hidden": "true" }),
+          el("div", { class: "sp min0" }, el("h2", {}, el("button", { class: "tm-name", type: "button", text: shortOf(L.name), title: "Show details", onclick: pick })),
+            el("p", { class: "sm mut tm-job", text: L.description || "" })),
+          el("span", { class: "st-chip " + (L.paused ? "s-paused" : "s-approved"), text: L.paused ? "Paused" : "Active" })),
+        c.workers.length ? el("div", { class: "row tm-wk" }, ...c.workers.map((w) => el("span", { class: "wk", text: shortOf(w.name).replace(shortOf(L.name) + "-", "") }))) : null,
+        el("div", { class: "tm-last rule" }, el("span", { class: "dim", text: "Last" }), el("span", { class: "mut", text: last ? `${last.date} ${last.name}` : "No runs in the last 7 days" })),
+        el("div", { class: "row tm-act" },
+          el("button", { class: "s", type: "button", text: "Give a task", onclick: () => giveTask(L.name) }),
+          el("button", { class: "s", type: "button", text: L.paused ? "Resume" : "Pause", "aria-pressed": L.paused ? "true" : "false", title: "Paused leads are skipped in scheduled runs",
+            onclick: async () => { info.paused = await call("set_paused", { agent: L.name, paused: !L.paused }); renderAgents(); loadTeam(); } }),
+          el("span", { class: "sp" }),
+          c.pending ? el("button", { class: "txt s b", type: "button", text: `${c.pending} to review`, onclick: () => {
+            $("draft-agent").value = L.name; $("draft-filter").value = "Pending"; document.querySelector('.tab[data-view="drafts"]').click(); } }) : null,
+          el("button", { class: "txt s", type: "button", text: "Details", onclick: pick })));
+      return card;
+    }));
     renderLead(team.find((c) => c.lead.name === teamPick));
   }
   function renderLead(c) {
@@ -738,6 +756,7 @@
     const short = who.replace(/^lead-/, "");
     const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
     const list = filter === "all" ? mineOnly : mineOnly.filter((d) => d.status === filter);
+    if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; window.wtDraftCounts(n); }
     const box = $("drafts");
     if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
     box.replaceChildren(...list.map(renderDraft));
@@ -750,44 +769,68 @@
     try { updateCount(await invoke("list_drafts", { days: 7 })); } catch (_) { /* ignore */ }
   }
 
+  const DRAFT_STATUS = { Pending: ["s-ready", "Waiting for you"], Approved: ["s-approved", "Approved"], Rejected: ["s-rejected", "Rejected"],
+    InZoho: ["s-waiting", "In Zoho Drafts"], Sent: ["s-sent", "Sent"], InSite: ["s-waiting", "On site, unpublished"] };
+  // What happens next, in words that match what the app really does.
+  function draftNext(d, isMail, isWeb) {
+    if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
+      : isWeb ? "Approve marks it approved. It goes to the site as an unpublished draft from Settings > Targets. You publish it there."
+      : "Approve marks it approved for you to use. Nothing is posted by the app.";
+    if (d.status === "Approved") return isMail ? "Approved. It becomes a Zoho draft at the next push. You send it from Zoho." : isWeb ? "Approved. Send it to the site from Settings > Targets." : "Approved. Nothing was posted.";
+    if (d.status === "InZoho") return "In your Zoho Drafts. Send it from Zoho.";
+    if (d.status === "Sent") return "Sent. Zoho Sent shows it, or you logged it as done.";
+    if (d.status === "InSite") return "On the site as an unpublished draft. Publish it there yourself.";
+    return "Rejected. It won't be used.";
+  }
   function renderDraft(d) {
-    const meta = el("div", { class: "meta" },
-      el("span", { class: "status " + d.status, text: d.status }),
-      el("span", { text: d.date }), el("span", { text: d.agent }), el("span", { text: d.kind + (d.channel ? " · " + d.channel : "") }),
-      d.to ? el("span", { text: "To: " + (d.to_name ? d.to_name + " <" + d.to + ">" : d.to) }) : null,
-      d.send_after ? el("span", { text: "Send after: " + d.send_after }) : null,
+    const [sc, sl] = DRAFT_STATUS[d.status] || ["", d.status];
+    const head = el("div", { class: "row item-head" },
+      el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(d.agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(d.agent) })),
+      el("span", { class: "st-chip status " + d.status + " " + sc, text: sl }),
+      el("span", { class: "sm mut", text: d.kind + (d.channel ? " · " + d.channel : "") }),
+      el("span", { class: "sp" }), el("span", { class: "xs dim num", text: d.date }));
+    const flags = [d.send_after ? el("span", { class: "flag", text: "Send after: " + d.send_after }) : null,
       d.target ? el("span", { class: "flag", text: "Target: " + d.target }) : null,
-      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f })));
-    const card = el("article", { class: "draft" }, meta);
-    if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
-    if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
-    if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
-    if (d.note) card.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
-    if (d.kind === "blog_post" || d.kind === "blog_revision") {
-      card.append(...blogPreview(d));
+      ...d.risk_flags.map((f) => el("span", { class: "flag", text: f }))].filter(Boolean);
+    const main = el("div", { class: "item-b" }, head);
+    const card = el("article", { class: "card item draft" }, main);
+    if (d.error) { main.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
+    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
+    const isWeb = d.kind === "blog_post" || d.kind === "blog_revision";
+    if (!isMail && d.subject) main.append(el("h2", { class: "subject", text: d.subject }));
+    if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
+    if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
+    if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
+    if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
+    if (isWeb) {
+      main.append(...blogPreview(d));
+    } else if (isMail) {
+      main.append(el("div", { class: "prev mail" },
+        el("div", { class: "mhead sm" }, el("span", { class: "dim", text: "To" }), el("span", { text: d.to_name ? d.to_name + " <" + d.to + ">" : d.to }),
+          el("span", { class: "dim", text: "Subject" }), el("span", { class: "b", text: d.subject || "(no subject)" })),
+        el("div", { class: "body", text: d.body })));
     } else {
-      card.append(el("div", { class: "body", text: d.body }));
+      main.append(el("div", { class: "prev body", text: d.body }));
     }
     const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
-    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
-    const actions = el("div", { class: "row" },
-      el("button", { class: "tone t-green solid", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
+    const side = el("div", { class: "item-a" },
+      el("button", { class: "primary lg", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
       isMail ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
-      el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
+      el("button", { class: "tone t-red lg", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
       ...whatsappButtons(d),
       (["email", "follow_up"].includes(d.kind) && d.to && d.status !== "Rejected" && d.status !== "Sent")
-        ? el("button", { class: "tone t-red", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
+        ? el("button", { class: "txt danger-txt", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
         : null,
-      el("span", { class: "muted small", text: d.file }));
+      el("span", { class: "sp" }),
+      el("p", { class: "sm mut next" }, el("span", { class: "b ink", text: "What happens next" }), el("br"), el("span", { text: draftNext(d, isMail, isWeb) })),
+      el("span", { class: "xs dim file", text: d.file }));
     if (!can) {
-      for (const b of actions.querySelectorAll("button")) b.disabled = true;
-      actions.append(el("span", { class: "muted small", text: info.outcomora_mode
-        ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
-        : d.status === "Sent" ? "Sent (Zoho Sent shows it, or you logged it as done)." : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
+      for (const b of side.querySelectorAll("button")) b.disabled = true;
+      if (info.outcomora_mode) side.append(el("span", { class: "muted small", text: "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)." }));
     }
-    card.append(actions);
+    card.append(side);
     return card;
   }
 
@@ -1153,6 +1196,8 @@
     $("prog-pct").textContent = total ? pct + "%" : "–";
     $("prog-count").textContent = total ? `${done} of ${total} done (plan ${doneMarks}/${doneMarks + due}, drafts ${decided}/${today.length})` : "Nothing due today yet";
     $("prog-fill").style.width = pct + "%";
+    if (window.wtTodayPct) window.wtTodayPct(pct, total);
+    if (window.wtRings) window.wtRings(pct, done, total);
     try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided } }); } catch (_) { /* graph keeps older days */ }
     drawProgress();
   }
@@ -1243,17 +1288,46 @@
     for (const c of selfBad) waiting.push(li(`This PC: ${c.name}: ${c.note}`, "bad", null));
     if (!waiting.length) waiting.push(li("Nothing. You're clear.", "ok"));
     $("g-waiting").replaceChildren(...waiting);
+    // Task cards (design): lead and status on top, the text, then the time. Same items as before.
+    const tcard = (cls, agent, chip, chipText, title, at, onclick, kind = "Scheduled") => {
+      const x = el("li", { class: "task " + cls },
+        el("div", { class: "row" },
+          agent ? el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(agent) })) : el("span", { class: "xs dim", text: kind }),
+          el("span", { class: "sp" }), el("span", { class: "st-chip " + chip, text: chipText })),
+        el("div", { class: "t-title", text: title }),
+        at ? el("div", { class: "xs dim num", text: at }) : "");
+      if (onclick) { x.classList.add("link"); x.addEventListener("click", onclick); }
+      return x;
+    };
     $("g-done").replaceChildren(...(g.done.length ? g.done.slice(-12).reverse().map((d) =>
-      li(`${d.time} ${d.agent.replace("lead-", "")} (${d.engine}): ${d.text}${d.drafts ? " | " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
-    $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => li(`${f.time} ${f.text}`, "bad", () => goTab("logs"))) : [li("Nothing failed.", "ok")]));
+      tcard("done", d.agent, "s-done", "Done", d.text, `${d.time} · ${d.engine}${d.drafts ? " · " + d.drafts : ""}`)) : [li("No runs finished yet today.", "muted")]));
+    $("g-failed").replaceChildren(...(g.failed.length ? g.failed.slice(-8).reverse().map((f) => tcard("failed", "", "s-failed", "Failed", f.text, f.time, () => goTab("logs"), "Run")) : [li("Nothing failed.", "ok")]));
     const nexts = nextRuns(5);
-    $("g-next").replaceChildren(...(nexts.length ? nexts.map(([at, label]) => li(`${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())} ${label}`))
+    $("g-next").replaceChildren(...(nexts.length ? nexts.map(([at, label]) => tcard("", "", "s-pending", "Pending", label, `${dayWord(at)} ${pad(at.getHours())}:${pad(at.getMinutes())}`))
       : [li(rel && rel.paused_all ? "None: Pause all is on." : "None in the next week.", "muted")]));
     $("glance-date").textContent = g.date || "";
     const strip = [`${pending.length} to approve`, `${g.done.length} done today`, g.failed.length ? `${g.failed.length} failed` : "0 failed"];
     const nx = nextRuns(1)[0]; if (nx) strip.push(`next: ${dayWord(nx[0])} ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} ${nx[1]}`);
     $("glance-strip").textContent = "Today: " + strip.join(" · ");
     $("glance-strip").classList.toggle("bad", g.failed.length > 0);
+    // Sidebar badges and the next run, from what was just read (design restyle; no new data).
+    let due = 0;
+    try { const m = await invoke("mail_check"); due = ((m && m.followups) || []).filter((f) => f.due_now).length; } catch (_) { due = 0; }
+    const realWaiting = waiting.filter((x) => !x.classList.contains("ok")).length;
+    $("gc-waiting").textContent = realWaiting ? String(realWaiting) : "";
+    $("gc-done").textContent = String(g.done.length);
+    $("gc-failed").textContent = String(g.failed.length);
+    $("today-need").textContent = realWaiting ? `${realWaiting} ${realWaiting === 1 ? "item needs" : "items need"} you today` : "Nothing needs you right now";
+    $("today-sub").textContent = `The team finished ${g.done.length} ${g.done.length === 1 ? "run" : "runs"} today` + (g.failed.length ? `, and ${g.failed.length} failed.` : ".") + (pending.length ? ` ${pending.length} ${pending.length === 1 ? "draft waits" : "drafts wait"} for your review.` : "");
+    if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
+    if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())}` : (rel && rel.paused_all ? "None: Pause all is on" : ""), nx ? nx[1] : "");
+    if (window.wtTodayPct) {
+      try {
+        const rows = (await invoke("list_progress", { days: 1 })) || [];
+        const r = rows.find((x) => x.date === info.today);
+        if (r) window.wtTodayPct(r.total ? Math.round((r.done / r.total) * 100) : 0, r.total);
+      } catch (_) { /* keep the last value */ }
+    }
   }
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();
@@ -1500,7 +1574,7 @@
     } catch (err) { $("did-status").textContent = String(err); }
   }
 
-  $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "tone t-teal", text: f.label, onclick: () => openDidForm(k) })));
+  $("did-buttons").replaceChildren(...Object.entries(WORK_FORMS).map(([k, f]) => el("button", { class: "did", type: "button", text: f.label, onclick: () => openDidForm(k) })));
 
 
   // Import leads: the CSV is saved like an attachment, then scripts\leads-import.ps1 runs on it (new rows only).
