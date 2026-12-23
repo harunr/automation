@@ -415,3 +415,12 @@ button.did { width:100%; min-height:44px; justify-content:space-between; text-al
 .thread .item-tools { margin:8px 0 0; gap:8px; }
 .thread .item-tools button { min-height:28px; padding:2px 10px; font-size:12px; background:rgba(255,255,255,.06); color:#D5DAEE; border-color:rgba(213,218,238,.22); box-shadow:none; }
 .thread .item-tools button:hover:not(:disabled) { background:rgba(255,255,255,.12); color:#ECEEF8; }
+
+/* ---------- Top bar engine status (Topbar.dc.html) ---------- */
+.engines { display:inline-flex; flex-wrap:wrap; gap:8px 20px; align-items:center; }
+.eng { display:inline-flex; align-items:center; gap:6px; font-size:13px; line-height:18px; color:var(--ink2); white-space:nowrap; }
+.eng::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--ok); }
+.eng.idle::before { background:transparent; border:2px solid var(--ls); }
+.eng.on::before { box-shadow:0 0 0 3px var(--ok-s); }
+.eng b { font-weight:600; color:var(--ink); }
+@media (max-width:1100px) { .engines { display:none; } }

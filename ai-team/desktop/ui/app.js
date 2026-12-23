@@ -394,7 +394,11 @@
     if (e.payload.id !== currentRun) return;
     lastLineAt = Date.now();
     const line = e.payload.line;
-    if (line.startsWith("PHASE: ")) { onPhase(line.slice(7)); return; }
+    if (line.startsWith("PHASE: ")) {
+      const m = /^PHASE: (claude|gemini|omniroute) running/.exec(line);
+      if (m && engineWorking !== m[1]) { engineWorking = m[1]; loadEngineStatus(); }
+      onPhase(line.slice(7)); return;
+    }
     if (line.startsWith("WORKER: ")) { const w = line.slice(8).trim(); phase("Working with " + w); out("  -> handed a job to " + w, "sys"); return; }
     if (line.startsWith("PRIVACY: ")) { const pv = line.slice(9).trim(); $("run-privacy").textContent = pv === "public" ? "Public task" : "Private task"; return; }
     if (line.startsWith("AUTH: ")) { $("run-auth").textContent = line.startsWith("AUTH: Gemini") ? "Gemini: Pro login" : (line.includes("claude.ai login") && !line.includes("stopped") ? "Claude: claude.ai login" : "Claude: stopped (not your login)"); $("run-auth").title = line.slice(6); out(line.slice(6), "sys"); return; }
@@ -416,6 +420,7 @@
       } catch (err) { out("Could not read " + p.agent_log + ": " + err, "err"); }
     }
     out(p.code === 0 ? "Done." : `Finished with exit code ${p.code ?? "unknown"}. Check Logs.`, p.code === 0 ? "sys" : "err");
+    engineWorking = ""; loadEngineStatus();
     loadTodo();
     if (runItem) {
       runItem.status = ok ? "done" : "failed"; runItem.ended = nowIso();
@@ -495,9 +500,11 @@
           el("span", { class: "rh xl", "aria-hidden": "true" }),
           el("div", { class: "sp min0" }, el("h2", {}, el("button", { class: "tm-name", type: "button", text: shortOf(L.name), title: "Show details", onclick: pick })),
             el("p", { class: "sm mut tm-job", text: L.description || "" })),
-          el("span", { class: "st-chip " + (L.paused ? "s-paused" : "s-approved"), text: L.paused ? "Paused" : "Active" })),
+          (() => { const st = leadState(L); return el("span", { class: "st-chip " + st[0], text: st[1] }); })()),
         c.workers.length ? el("div", { class: "row tm-wk" }, ...c.workers.map((w) => el("span", { class: "wk", text: shortOf(w.name).replace(shortOf(L.name) + "-", "") }))) : null,
-        el("div", { class: "tm-last rule" }, el("span", { class: "dim", text: "Last" }), el("span", { class: "mut", text: last ? `${last.date} ${last.name}` : "No runs in the last 7 days" })),
+        el("div", { class: "tm-last rule" },
+          el("span", { class: "dim", text: "Now" }), el("span", { class: "b", text: leadNow(L.name) }),
+          el("span", { class: "dim", text: "Last" }), el("span", { class: "mut", text: last ? `${last.date} ${last.name}` : "No runs in the last 7 days" })),
         el("div", { class: "row tm-act" },
           el("button", { class: "s", type: "button", text: "Give a task", onclick: () => giveTask(L.name) }),
           el("button", { class: "s", type: "button", text: L.paused ? "Resume" : "Pause", "aria-pressed": L.paused ? "true" : "false", title: "Paused leads are skipped in scheduled runs",
@@ -509,6 +516,28 @@
       return card;
     }));
     renderLead(team.find((c) => c.lead.name === teamPick));
+  }
+  // Now: the run going for this lead (or one of its workers), else its next to-do item today.
+  const familyOf = (a) => shortOf(a || "").split("-")[0];
+  function leadNow(lead) {
+    const fam = familyOf(lead);
+    if (runItem && runItem.kind === "agent" && familyOf(runItem.agent) === fam) return "Running: " + (runItem.task || "").slice(0, 80);
+    const items = todoData && Array.isArray(todoData.items) ? todoData.items.filter((i) => i.lead === lead) : [];
+    const run = items.find((i) => i.status === "running");
+    if (run) return "Running: " + run.title;
+    const next = items.filter((i) => i.status === "pending").sort((a, b) => (a.priority || "P2").localeCompare(b.priority || "P2"))[0];
+    if (next) return `Next: ${next.title} (${next.session}, ${next.priority})`;
+    const rev = items.filter((i) => i.status === "review").length;
+    return rev ? `${rev} item(s) waiting in Review` : "Nothing waiting today";
+  }
+  function leadState(L) {
+    if (L.paused) return ["s-paused", "Paused"];
+    const fam = familyOf(L.name);
+    if (runItem && runItem.kind === "agent" && familyOf(runItem.agent) === fam) return ["s-running", "Working"];
+    const items = todoData && Array.isArray(todoData.items) ? todoData.items.filter((i) => i.lead === L.name) : [];
+    if (items.some((i) => i.status === "running")) return ["s-running", "Working"];
+    if (items.some((i) => i.status === "blocked")) return ["s-blocked", "Blocked"];
+    return ["s-approved", "Ready"];
   }
   function renderLead(c) {
     const box = $("leadpanel");
@@ -1404,7 +1433,9 @@
     $("gc-failed").textContent = String(g.failed.length);
     $("today-need").textContent = realWaiting ? `${realWaiting} ${realWaiting === 1 ? "item needs" : "items need"} you today` : "Nothing needs you right now";
     if (!todoData || !(todoData.items || []).length) $("today-sub").textContent = `The team finished ${g.done.length} ${g.done.length === 1 ? "run" : "runs"} today` + (g.failed.length ? `, and ${g.failed.length} failed.` : ".") + (pending.length ? ` ${pending.length} ${pending.length === 1 ? "draft waits" : "drafts wait"} for your review.` : "");
-    if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
+    noteReviewCount(pending.length);
+    const blockedLeads = new Set(((todoData && Array.isArray(todoData.items)) ? todoData.items : []).filter((i) => i.status === "blocked").map((i) => i.lead)).size;
+    if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, team: blockedLeads, logs: g.failed.length, settings: badChecks.length });
     if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())}` : (rel && rel.paused_all ? "None: Pause all is on" : ""), nx ? nx[1] : "");
     if (window.wtTodayPct) {
       try {
@@ -1486,6 +1517,36 @@
   $("todo-build").addEventListener("click", () => runScript("todo-build", "build today's to-do").catch(() => {}));
   $("todo-work").addEventListener("click", () => runScript("todo-work", "work this session's to-do").catch(() => {}));
   loadTodo();
+
+  // ---------- Engine status in the top bar (Topbar.dc.html): working, ready, resting or no key ----------
+  let engineWorking = "";   // claude | gemini | omniroute, from the running agent's PHASE lines
+  const ENGINE_KIND = { claude: ["claude-login"], gemini: ["gemini-key", "gemini-login", "gemini"], omniroute: ["openai-compatible"] };
+  const ENGINE_NAME = { claude: "Claude", freellmapi: "Free", gemini1: "Gemini", gemini: "Gemini", antigravity: "Antigravity" };
+  async function loadEngineStatus() {
+    let c = null;
+    try { c = await invoke("get_engine_chain"); } catch (_) { c = null; }
+    const list = (c && c.engines ? c.engines : []).filter((e) => e.on);
+    let marked = false;
+    const rows = list.slice(0, 4).map((e) => {
+      const name = ENGINE_NAME[e.id] || e.id.charAt(0).toUpperCase() + e.id.slice(1);
+      let st = "ready", idle = false;
+      const rest = e.resting_until ? new Date(e.resting_until) : null;
+      if (!e.key_set) { st = "no key"; idle = true; }
+      else if (rest && rest > new Date()) { st = `resting, ${Math.max(1, Math.round((rest - new Date()) / 60000))} min`; idle = true; }
+      if (!marked && engineWorking && (ENGINE_KIND[engineWorking] || []).includes(e.type) && !idle) { st = "working"; marked = true; }
+      return { name, st, idle, title: `${e.id}: ${e.runs_today || 0} run(s) today${e.daily_cap ? " of " + e.daily_cap : ""}` };
+    });
+    if (window.wtEngines) window.wtEngines(rows);
+  }
+  loadEngineStatus();
+  setInterval(loadEngineStatus, 60000);
+
+  // ---------- Alert in the app when new drafts are ready for review ----------
+  let lastReview = null;
+  function noteReviewCount(n) {
+    if (lastReview != null && n > lastReview && window.wtToast) window.wtToast("ok", `${n - lastReview} new ${n - lastReview === 1 ? "draft is" : "drafts are"} ready for review`, `${n} waiting in Review in all.`);
+    lastReview = n;
+  }
 
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();

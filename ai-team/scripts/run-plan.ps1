@@ -85,7 +85,17 @@ if (-not (Test-PausedAll)) {
 }
 $n = (Get-ChildItem (Join-Path $Team "outbox\drafts\$Today") -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count
 # Only when there is something to approve; a run with nothing new sends nothing.
-if ($n -gt 0) { Send-Alert "Webtricker AI $Plan run done. Drafts today: $n. Approve them in the app (Drafts tab)." 'summary' }
+# Only when there is something to look at: "N ready for review", with the to-do items and the drafts waiting.
+$pendingNow = 0
+try { $csvA = Join-Path $Team 'outbox\approvals.csv'; $pendingRows = if (Test-Path $csvA) { @(Import-Csv $csvA -Encoding UTF8 | Where-Object { $_.Status -eq 'Pending' }).Count } else { 0 }; $pendingNow = $pendingRows } catch {}
+$td = Read-Todo
+$rev = if ($td) { @($td.items | Where-Object { $_ -and $_.status -eq 'review' }).Count } else { 0 }
+$blk = if ($td) { @($td.items | Where-Object { $_ -and $_.status -eq 'blocked' }).Count } else { 0 }
+if ($n -gt 0 -or $rev -gt 0) {
+  $msg = "Webtricker AI ${Plan}: $rev to-do item(s) ready for review, $n draft(s) made today$(if ($pendingNow) { ", $pendingNow waiting in Review" }). Open Review in the app."
+  if ($blk) { $msg += " $blk item(s) blocked: see Today." }
+  Send-Alert $msg 'summary'
+}
 # Night: the end-of-day summary, and open P1 work carried to tomorrow.
 if ($Plan -eq 'night') { try { & "$PSScriptRoot\todo-eod.ps1" } catch { Write-Log 'runner' "todo-eod failed: $_" } }
 Write-Audit 'plan_end' '' '' '' '' "$Plan, drafts today $n"
