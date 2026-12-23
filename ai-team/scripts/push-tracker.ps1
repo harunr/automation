@@ -176,6 +176,25 @@ if (Test-Path $appr) {
     }
   }
 }
+# site_draft: a website draft the team put on your site as an UNPUBLISHED draft (approvals.csv Status InSite):
+# one SEO_Client_Work row (Type SEO for your own sites, Client work for a client's).
+if (Test-Path $appr) {
+  $seen = @{}
+  foreach ($r in (Import-Csv $appr -Encoding UTF8)) {
+    if ("$($r.Status)" -ne 'InSite' -or @('blog_post', 'blog_revision') -notcontains "$($r.Kind)" -or -not $r.File) { continue }
+    $k = "$($r.Date)|$($r.File)"; if ($seen.ContainsKey($k)) { continue }; $seen[$k] = $true
+    $d = $null
+    try { $d = Get-Content (Join-Path $Team "outbox\drafts\$($r.Date)\$($r.File)") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    $tid = if ($d) { "$($d.target)" } else { '' }
+    $t = if ($tid) { Get-Target $tid } else { $null }
+    $site = if ($t -and $t.name) { "$($t.name)" } elseif ($tid) { $tid } else { 'website' }
+    $title = Get-Short1 $(if ($d) { "$($d.subject)" } else { "$($r.Subject)" }) 100
+    $what = if ("$($r.Kind)" -eq 'blog_revision') { 'Post refresh draft' } else { 'New post draft' }
+    Add-Event 'site_draft' "site|$k" "$($r.Date)" @{ date = "$($r.Date)"; site = $site; task = "${what}: $title"
+      type = $(if ($t -and "$($t.owner)" -eq 'client') { 'Client work' } else { 'SEO' }); link = $(if ($t) { "$($t.site_url)" } else { '' })
+      status = 'Draft on site (unpublished, publish it yourself)' }
+  }
+}
 # kpi_day: finished days only, so a day's numbers are added once and complete
 foreach ($k in $kpis) {
   if ("$($k.date)" -ge $Today) { continue }

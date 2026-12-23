@@ -14,7 +14,8 @@
     "work_connected": "A LinkedIn connection request you sent yourself",
     "work_hunt": "A marketplace bid, DM or other client-hunt step you did yourself",
     "work_seo": "An SEO or client work task you did (Type SEO or Client work)",
-    "lead_added": "A new lead from a list you imported (Work tab > Import leads)"
+    "lead_added": "A new lead from a list you imported (Work tab > Import leads)",
+    "site_draft": "A website draft the team put on your site as an unpublished draft (you publish it)"
   },
   "rules": [
     {
@@ -135,6 +136,12 @@
       "set": { "ID": "{e.id}", "Status": "{e.status}", "Company": "{e.company}", "Country": "{e.country}", "Website": "{e.website}",
         "Contact": "{e.contact}", "Email type / check": "{e.email_type}", "Source": "{e.source}", "Next action": "Mail 1",
         "Phone(s) (Run2 15 Dec)": "{e.phone}", "WhatsApp (Run2 15 Dec)": "{e.whatsapp}", "Date added": "{e.date}" }
+    },
+    {
+      "id": "site-draft", "event": "site_draft", "tab": "SEO_Client_Work", "mode": "append_if_missing",
+      "what": "One row per website draft put on a site (Type SEO for your sites, Client work for a client's)",
+      "match": { "Date": "{e.date}", "Site or client": "{e.site}", "Task": "{e.task}" },
+      "set": { "Type": "{e.type}", "Link or PR": "{e.link}", "Status": "{e.status}" }
     }
   ]
 }

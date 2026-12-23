@@ -1591,6 +1591,32 @@
     $("jobs-status").textContent = "Queued. Results show here when it is done.";
   });
 
+
+  // SEO and client work, client hunt: this week's entries from the work log, plus website drafts put on a site.
+  async function loadSeoHunt() {
+    const today = localDay(), wk = weekStart();
+    let siteDrafts = [];
+    try { siteDrafts = (await invoke("list_drafts", { days: 7 })).filter((d) => d.status === "InSite" && d.date >= wk); } catch (_) { /* none */ }
+    const seo = workEntries.filter((e) => (e.kind === "seo" || e.kind === "client_work") && e.date >= wk);
+    const hours = seo.reduce((n, e) => n + (parseFloat((e.fields || {}).hours) || 0), 0);
+    $("seo-sum").textContent = `${seo.filter((e) => e.kind === "seo").length} SEO, ${seo.filter((e) => e.kind === "client_work").length} client, ${siteDrafts.length} site drafts${hours ? ", " + hours + " h" : ""}`;
+    const rows = [
+      ...seo.map((e) => el("li", { text: `${e.kind === "seo" ? "SEO" : "Client"} · ${(e.fields || {}).site || ""}: ${(e.fields || {}).task || ""}${(e.fields || {}).hours ? " (" + e.fields.hours + " h)" : ""}  ${e.date}` })),
+      ...siteDrafts.map((d) => el("li", { class: "muted", text: `Draft on site · ${d.target || "site"}: ${d.subject || d.slug || d.file} (unpublished, publish it yourself)  ${d.date}` })),
+    ];
+    $("seo-list").replaceChildren(...(rows.length ? rows : [el("li", { class: "muted", text: "Nothing this week yet." })]));
+    const hunt = workEntries.filter((e) => e.kind === "hunt");
+    const due = hunt.filter((e) => (e.fields || {}).next_date && e.fields.next_date <= today);
+    const week = hunt.filter((e) => e.date >= wk);
+    $("hunt-sum").textContent = `${week.length} this week${due.length ? ", " + due.length + " follow-up(s) due" : ""}`;
+    const hrows = [
+      ...due.map((e) => el("li", { class: "warn", text: `Follow up today: ${(e.fields || {}).platform || ""} · ${(e.fields || {}).lead || ""} (next date ${e.fields.next_date})` })),
+      ...week.filter((e) => !due.includes(e)).map((e) => el("li", { text: `${(e.fields || {}).platform || ""} · ${(e.fields || {}).lead || ""} · ${(e.fields || {}).action || ""}  ${e.date}` })),
+    ];
+    $("hunt-list").replaceChildren(...(hrows.length ? hrows : [el("li", { class: "muted", text: "No bids or DMs logged this week." })]));
+  }
+  workLoaders.push(loadSeoHunt);
+
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };
   function draftDidButton(d) {
