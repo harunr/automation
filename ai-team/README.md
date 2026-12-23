@@ -88,6 +88,13 @@ Edit `.claude\agents\lead-communication.md` until 3 runs in a row need no edits.
 - After the Outcomora PR is merged and deployed: set `OUTCOMORA_URL` and `AGENT_TOKEN`
   (the same value as `AGENT_TOKEN` in Outcomora's environment). Approve on the Automation 90D tab.
 
+## 4a. Approve, reject and undo
+
+- **When you approve an email** (Settings > Approvals): either it becomes a Zoho draft that you send (the default), or the app sends it from your Zoho 10 seconds after you press **Approve and send**. Undo stops it. Only that one email is sent. The daily cap (`MAX_SENDS_PER_DAY`, default 6), the suppression list and the one-email-per-person check still apply. Posts, job applications and website drafts are never sent or published by the app.
+- **Reject** asks what should change (Wrong person, Facts are wrong, Tone is off, Too long, Not now, or your own words). The reason stays on the draft and goes into team memory as a NOTE, so that lead reads it on its next runs.
+- **Undo** puts an approved or rejected draft back in Waiting for you, unless it is already in Zoho Drafts or sent.
+- On Command, every finished run has **Run again** (the same agent or script, task and files) and **Copy output**.
+
 ## 4b. Outreach log stays current by itself
 `ai-team\scripts\zoho-sync-outreach.ps1` reads your Zoho **Sent** folder (read only: it never sends, drafts,
 moves or deletes) and adds new rows to `state\memory\outreach.md`: date (Dhaka) | name | email | step | status.

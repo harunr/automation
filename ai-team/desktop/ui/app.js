@@ -223,7 +223,27 @@
         el("span", { class: "muted small", text: " " + fmtTime(it.started || it.added) + (it.ended ? " to " + fmtTime(it.ended).split(" ").pop() : "") })));
     const pre = el("pre", { class: "item-out" });
     for (const [line, cls] of it.lines) pre.append(el("span", { class: cls, text: line + "\n" }));
-    return el("div", { class: "item " + it.status, "data-item": it.id }, head, pre);
+    // Run again (same agent or script, same task and files) and Copy output, once a run has ended.
+    const ended = ["done", "failed", "stopped", "interrupted"].includes(it.status);
+    const again = ended && (it.kind === "agent" || it.kind === "script")
+      ? el("button", { class: "s", type: "button", text: "Run again", title: "Adds the same command to the queue", onclick: () => runAgain(it) }) : null;
+    const copy = it.lines.length ? el("button", { class: "s", type: "button", text: "Copy output", onclick: (e) => copyOutput(it, e.currentTarget) }) : null;
+    const tools = again || copy ? el("div", { class: "row item-tools" }, again, copy) : null;
+    return el("div", { class: "item " + it.status, "data-item": it.id }, head, pre, tools);
+  }
+  function runAgain(it) {
+    if (it.kind === "agent") addItem({ kind: "agent", agent: it.agent, task: it.task, engine: it.engine || "auto", files: (it.files || []).slice(), links: (it.links || []).slice(), target: it.target || "", todo: it.todo || null, label: it.label });
+    else if (it.kind === "script") addItem({ kind: "script", script: it.script, files: [], links: [], label: it.label });
+  }
+  async function copyOutput(it, btn) {
+    const text = it.lines.map(([line]) => line).join("\n");
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) {
+      const ta = el("textarea", {}); ta.value = text; document.body.append(ta); ta.select();
+      try { document.execCommand("copy"); } finally { ta.remove(); }
+    }
+    if (window.wtToast) window.wtToast("ok", "Output copied", `${it.lines.length} line(s) from ${it.label.slice(0, 60)}`);
+    if (btn) { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy output"; }, 2000); }
   }
   function renderSession() {
     $("session-title").textContent = session && session.title ? session.title : "New session";
@@ -758,6 +778,9 @@
     const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
     const list = filter === "all" ? mineOnly : mineOnly.filter((d) => d.status === filter);
     if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; window.wtDraftCounts(n); }
+    $("review-sub").textContent = approveMode() === "send"
+      ? "Nothing leaves this PC until you approve it. An email you approve is sent from your Zoho 10 seconds later, and Undo stops it."
+      : "Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve & send.";
     const box = $("drafts");
     if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
     box.replaceChildren(...list.map(renderDraft));
@@ -774,6 +797,7 @@
     InZoho: ["s-waiting", "In Zoho Drafts"], Sent: ["s-sent", "Sent"], InSite: ["s-waiting", "On site, unpublished"] };
   // What happens next, in words that match what the app really does.
   function draftNext(d, isMail, isWeb) {
+    if (d.status === "Pending" && isMail && approveMode() === "send") return "Approve and send sends it from your Zoho 10 seconds after you press. Undo stops it. The daily cap of emails and the suppression list still apply.";
     if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
       : isWeb ? "Approve marks it approved. It goes to the site as an unpublished draft from Settings > Targets. You publish it there."
       : "Approve marks it approved for you to use. Nothing is posted by the app.";
@@ -781,7 +805,7 @@
     if (d.status === "InZoho") return "In your Zoho Drafts. Send it from Zoho.";
     if (d.status === "Sent") return "Sent. Zoho Sent shows it, or you logged it as done.";
     if (d.status === "InSite") return "On the site as an unpublished draft. Publish it there yourself.";
-    return "Rejected. It won't be used.";
+    return "Rejected. It won't be used. Undo puts it back in Waiting for you.";
   }
   function renderDraft(d) {
     const [sc, sl] = DRAFT_STATUS[d.status] || ["", d.status];
@@ -814,11 +838,24 @@
       main.append(el("div", { class: "prev body", text: d.body }));
     }
     const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
+    const sendMode = isMail && approveMode() === "send";
+    const key = d.date + "|" + d.file;
+    if (pendingSends[key]) return sendingCard(card, main, d, key);
+    if (d.reject_reason) main.append(el("div", { class: "stat bad", text: "You rejected it: " + d.reject_reason }));
+    const reasons = el("div", { class: "reasons", hidden: true },
+      el("span", { class: "sm b", text: "What should change?" }),
+      ...REJECT_REASONS.map((r) => el("button", { class: "s", type: "button", text: r, onclick: () => mark(d, "Rejected", r) })),
+      el("button", { class: "s", type: "button", text: "Other...", onclick: () => { const r = prompt("What should change? (the lead reads this next time)", ""); if (r && r.trim()) mark(d, "Rejected", r.trim()); } }),
+      el("button", { class: "txt s", type: "button", text: "Reject with no reason", onclick: () => mark(d, "Rejected") }));
     const side = el("div", { class: "item-a" },
-      el("button", { class: "primary lg", text: isMail ? "Approve (to Zoho Drafts)" : "Approve", title: isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "", onclick: () => mark(d, "Approved") }),
-      isMail ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
-      el("button", { class: "tone t-red lg", text: "Reject", onclick: () => mark(d, "Rejected") }),
-      d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
+      d.status === "Pending" || d.status === "Rejected"
+        ? el("button", { class: "primary lg", text: sendMode ? "Approve and send" : isMail ? "Approve (to Zoho Drafts)" : "Approve",
+          title: sendMode ? "Sends it from your Zoho 10 seconds after you press, unless you press Undo. The daily cap and the suppression list still apply." : isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "",
+          onclick: () => (sendMode ? approveAndSend(d) : mark(d, "Approved")) }) : null,
+      isMail && !sendMode && d.status !== "Rejected" ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
+      d.status !== "Rejected" ? el("button", { class: "tone t-red lg", text: "Reject", "aria-expanded": "false", onclick: (e) => { reasons.hidden = !reasons.hidden; e.currentTarget.setAttribute("aria-expanded", String(!reasons.hidden)); } }) : null,
+      reasons,
+      d.status === "Approved" || d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
       ...whatsappButtons(d),
       (["email", "follow_up"].includes(d.kind) && d.to && d.status !== "Rejected" && d.status !== "Sent")
@@ -863,9 +900,48 @@
     addItem({ kind: "send", date: d.date, file: d.file, files: [], links: [], label: `Send via Zoho to ${d.to}: ${d.subject || ""}` });
   }
 
-  async function mark(d, status) {
-    await call("set_draft_status", { date: d.date, file: d.file, status });
-    if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder")) scheduleAutoZoho();
+  const REJECT_REASONS = ["Wrong person", "Facts are wrong", "Tone is off", "Too long", "Not now"];
+  // When you approve an email: "draft" = it becomes a Zoho draft you send; "send" = it is sent for you 10 seconds later.
+  const MODE_KEY = "approveMode";
+  function approveMode() { try { return localStorage.getItem(MODE_KEY) === "send" ? "send" : "draft"; } catch (_) { return "draft"; } }
+  document.querySelectorAll('input[name="approve-mode"]').forEach((r) => {
+    r.checked = r.value === approveMode();
+    r.addEventListener("change", () => { if (r.checked) { try { localStorage.setItem(MODE_KEY, r.value); } catch (_) { /* this session only */ } loadDrafts(); } });
+  });
+  const SEND_DELAY = 10;
+  const pendingSends = {};   // date|file -> { timer, tick, left }
+  async function approveAndSend(d) {
+    try { await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" }); } catch (_) { return; }
+    const key = d.date + "|" + d.file;
+    const p = pendingSends[key] = { left: SEND_DELAY };
+    p.tick = setInterval(() => { p.left--; const x = document.querySelector(`[data-send="${CSS.escape(key)}"]`); if (x) x.textContent = `Sending in ${Math.max(p.left, 0)} s`; }, 1000);
+    p.timer = setTimeout(() => {
+      clearInterval(p.tick); delete pendingSends[key];
+      addItem({ kind: "send", date: d.date, file: d.file, files: [], links: [], label: `Send via Zoho to ${d.to}: ${d.subject || ""}` });
+      loadDrafts();
+    }, SEND_DELAY * 1000);
+    loadDrafts();
+  }
+  async function undoSend(d, key) {
+    const p = pendingSends[key];
+    if (p) { clearTimeout(p.timer); clearInterval(p.tick); delete pendingSends[key]; }
+    await mark(d, "Pending");
+    if (window.wtToast) window.wtToast("ok", "Not sent", `The email to ${d.to} is back in Waiting for you.`);
+  }
+  function sendingCard(card, main, d, key) {
+    const p = pendingSends[key];
+    card.append(el("div", { class: "item-a" },
+      el("div", { class: "stat", "data-send": key, text: `Sending in ${p.left} s` }),
+      el("button", { class: "primary lg", type: "button", text: "Undo", onclick: () => undoSend(d, key) }),
+      el("p", { class: "sm mut next" }, el("span", { class: "b ink", text: "What happens next" }), el("br"),
+        el("span", { text: `It goes from your Zoho to ${d.to} when the count ends. Undo puts it back in Waiting for you.` }))));
+    return card;
+  }
+
+  async function mark(d, status, reason) {
+    await call("set_draft_status", { date: d.date, file: d.file, status, reason: reason || null });
+    if (reason && window.wtToast) window.wtToast("ok", "Rejected", `${shortOf(d.agent)} reads your reason next time: ${reason}`);
+    if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder") && approveMode() !== "send") scheduleAutoZoho();
     if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) out("Approved. Press Settings > Targets > Send approved website drafts to put it on the site as an unpublished draft.", "sys");
     loadDrafts();
   }

@@ -198,6 +198,8 @@ struct Draft {
     /// What the runner noticed (duplicate_note, whatsapp_note, risk_notes), shown under the draft.
     note: String,
     target_url: String,
+    /// Why you rejected it (Reject > reason), if you gave one.
+    reject_reason: String,
 }
 
 #[derive(Serialize)]
@@ -868,6 +870,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     seo_description: jstr(&v, "seo_description"),
                     note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
+                    reject_reason: jstr(&v, "reject_reason"),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -891,6 +894,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     seo_description: String::new(),
                     note: String::new(),
                     target_url: String::new(),
+                    reject_reason: String::new(),
                 }),
             }
         }
@@ -946,9 +950,14 @@ fn duplicate_email(rows: &[BTreeMap<String, String>], file: &str, to: &str, date
 }
 
 #[tauri::command]
-fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: String, status: String) -> Result<(), String> {
+fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: String, status: String, reason: Option<String>) -> Result<(), String> {
     if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
         return Err("Bad draft reference.".into());
+    }
+    // A reason only goes with Reject: one line, short, no control characters.
+    let reason: String = reason.unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(200).collect();
+    if !reason.is_empty() && status != "Rejected" {
+        return Err("A reason only goes with Reject.".into());
     }
     if !STATUSES.contains(&status.as_str()) {
         return Err(format!("Unknown status: {status}"));
@@ -1012,7 +1021,31 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
         rows.push(m);
     }
     write_approvals(&csv_path, &rows)?;
-    write_audit(&t, &[("Agent", &jstr(&v, "agent")), ("Action", &format!("draft_{}", status.to_lowercase())), ("File", &file), ("Note", "by you in the app")]);
+    let note = if reason.is_empty() { "by you in the app".to_string() } else { format!("by you in the app: {reason}") };
+    write_audit(&t, &[("Agent", &jstr(&v, "agent")), ("Action", &format!("draft_{}", status.to_lowercase())), ("File", &file), ("Note", &note)]);
+    // The reason stays on the draft (Review shows it) and goes into team memory as a NOTE, so the lead does better next time.
+    if status == "Rejected" || status == "Pending" {
+        let mut d = v.clone();
+        if let Some(o) = d.as_object_mut() {
+            if reason.is_empty() { o.remove("reject_reason"); } else { o.insert("reject_reason".into(), serde_json::json!(reason)); }
+            let _ = write_json_atomic(&draft_path, &d);
+        }
+    }
+    if !reason.is_empty() {
+        let agent = jstr(&v, "agent");
+        let agent = if agent.is_empty() { "lead-engineer".to_string() } else { agent };
+        let to = jstr(&v, "to");
+        let subj: String = jstr(&v, "subject").chars().take(60).collect();
+        let what = format!("{}{}{}", jstr(&v, "kind"), if to.is_empty() { String::new() } else { format!(" to {to}") }, if subj.is_empty() { String::new() } else { format!(" \"{subj}\"") });
+        let line = format!("- {} {agent} NOTE: Mosharaf rejected {what}: {reason}. Avoid this next time.", chrono::Local::now().format("%Y-%m-%d %H:%M"));
+        let line: String = line.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).collect();
+        let nf = t.join("state").join("memory").join("team-notes.md");
+        let _ = fs::create_dir_all(nf.parent().unwrap());
+        use std::io::Write;
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&nf) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
     // Mark as queued so push-drafts.ps1 does not add a second row for the same draft.
     let marker = dir.join(format!("{file}.pushed"));
     if !marker.exists() {
