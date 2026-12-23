@@ -777,12 +777,15 @@
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
       ...whatsappButtons(d),
+      (["email", "follow_up"].includes(d.kind) && d.to && d.status !== "Rejected" && d.status !== "Sent")
+        ? el("button", { class: "tone t-red", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
+        : null,
       el("span", { class: "muted small", text: d.file }));
     if (!can) {
       for (const b of actions.querySelectorAll("button")) b.disabled = true;
       actions.append(el("span", { class: "muted small", text: info.outcomora_mode
         ? "Approve this one on Outcomora (Settings > Approvals is set to Outcomora)."
-        : d.status === "Sent" ? "Sent from Zoho on your press." : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
+        : d.status === "Sent" ? "Sent (Zoho Sent shows it, or you logged it as done)." : d.status === "InSite" ? "Already on the site as an unpublished draft. Publish it there yourself." : "Already in Zoho Drafts." }));
     }
     card.append(actions);
     return card;
@@ -1643,6 +1646,42 @@
   }
   workLoaders.unshift(loadTargetsActual);
   $("tgt-refresh").addEventListener("click", () => { runScript("push-tracker", "update the tracker"); runScript("read-dashboard", "read the Dashboard tab (reads only)"); });
+
+
+  // Follow-ups and mail check (state\zoho-check.json): who is due a follow-up, Zoho drafts already sent, replies, bounces.
+  async function loadMailCheck() {
+    const m = await invoke("mail_check");
+    if (!m || !m.read_at) {
+      $("mc-when").textContent = ""; $("mc-sum").textContent = "Not checked yet. Press Check Zoho now (the morning and night plans do it).";
+      for (const id of ["mc-due", "mc-next", "mc-stale", "mc-rb"]) $(id).replaceChildren();
+      return;
+    }
+    $("mc-when").textContent = "checked " + m.read_at;
+    const fu = m.followups || [], due = fu.filter((f) => f.due_now), next = fu.filter((f) => !f.due_now);
+    const stale = (m.zoho_drafts || []).filter((d) => d.stale);
+    $("mc-sum").textContent = `${due.length} follow-up(s) due now, ${next.length} coming up · ${(m.replied || []).length} replied · ${(m.bounced || []).length} bounced · ${(m.zoho_drafts || []).length} Zoho draft(s), ${stale.length} to delete`;
+    const none = (t) => [el("li", { class: "muted", text: t })];
+    $("mc-due").replaceChildren(...(due.length ? due.map((f) => el("li", { class: f.overdue ? "warn" : "", text: `${f.name || f.email}: email ${f.next_step} due ${f.due}${f.overdue ? " (late)" : ""} · last sent ${f.last_date}` })) : none("Nothing due today.")));
+    $("mc-next").replaceChildren(...(next.length ? next.map((f) => el("li", { text: `${f.name || f.email}: email ${f.next_step} on ${f.due}` })) : none("Nothing coming up.")));
+    $("mc-stale").replaceChildren(...(stale.length ? stale.map((d) => el("li", { class: "warn", text: `${d.to}: ${d.subject || "(no subject)"} · ${d.state}` })) : none("No leftover Zoho drafts.")));
+    $("mc-rb").replaceChildren(...[
+      ...(m.replied || []).map((r) => el("li", { class: "ok", text: `Replied: ${r.name || r.email} on ${r.date} (${r.subject || ""})` })),
+      ...(m.bounced || []).map((b) => el("li", { class: "bad", text: `Bounced: ${b.email} on ${b.date} (dropped, no more drafts)` })),
+    ].concat((m.replied || []).length + (m.bounced || []).length ? [] : none("No replies or bounces in the last " + (m.days || 21) + " days.")));
+  }
+  workLoaders.unshift(loadMailCheck);
+  $("mc-run").addEventListener("click", () => { runScript("zoho-sync-outreach", "read Zoho Sent (read only)"); runScript("zoho-check", "check Inbox, Sent and Drafts (read only)"); });
+  async function dropLead(lead, why) {
+    if (!lead) return;
+    if (!confirm(`Drop ${lead} (${why})? No agent drafts to them again, their waiting drafts are rejected, and Leads_Final shows Dropped at the next tracker update.`)) return;
+    try {
+      const n = await invoke("drop_lead", { lead, reason: why });
+      $("drop-status").textContent = `${lead} dropped (${why}). ${n} waiting draft(s) rejected.`;
+      $("drop-lead").value = "";
+      if (!$("view-drafts").hidden) loadDrafts();
+    } catch (e) { $("drop-status").textContent = String(e); banner(String(e)); }
+  }
+  $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };

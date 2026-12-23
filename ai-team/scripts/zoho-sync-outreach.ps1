@@ -135,3 +135,5 @@ $keep = @($seenList | Select-Object -Last 2000)
 [pscustomobject]@{ lastSync = $newest; seen = $keep } | ConvertTo-Json -Depth 3 | Set-Content -Path $stateFile -Encoding UTF8
 Write-Log 'outreach' "Outreach sync: $added new row(s) from $(@($msgs).Count) sent mail(s)"
 [Console]::Out.WriteLine("Outreach sync: added $added row(s) to state\memory\outreach.md from $(@($msgs).Count) sent mail(s) since the last sync.")
+# Drafts you already sent from Zoho stop showing as Approved; bounced addresses go on the suppression list.
+try { & "$PSScriptRoot\drafts-mark-sent.ps1" } catch { Write-Log 'outreach' "drafts-mark-sent failed: $_" }
