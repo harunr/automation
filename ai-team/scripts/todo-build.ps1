@@ -1,0 +1,81 @@
+# Builds today's to-do: ai-team\state\todo\<today>.json (git-ignored). Reads only; sends nothing.
+#  1. Each scheduled run due today (config\todo-rules.json "runs"): one item per agent job, in that run's session.
+#  2. Today's plan (state\today-plan.json from sync-90d.ps1): one item per plan item, in its lead's session,
+#     with P1 (overdue or due today), P2 (due within p2_days, or a job waiting on you) or P3.
+#  3. Open P1 work the night run carried over from yesterday (already in today's file).
+# Run it again at any time: items already there keep their status, session and priority; only new ones are added.
+param([switch]$Quiet)
+. "$PSScriptRoot\lib.ps1"
+Import-Env
+function Say([string]$Text) { if (-not $Quiet) { [Console]::Out.WriteLine($Text) } }
+$rules = Get-TodoRules
+if (-not $rules) { Say 'config\todo-rules.json is missing or not valid JSON. Nothing built.'; exit 1 }
+$sched = Get-Content (Join-Path $Team 'config\schedule.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$lk = Enter-Lock 'todo' 1
+try {
+  $t = Read-Todo
+  if (-not $t) { $t = [pscustomobject]@{ date = $Today; built = ''; items = @(); eod = $null; updated = '' } }
+  $items = New-Object System.Collections.Generic.List[object]
+  foreach ($i in @($t.items)) { if ($i) { $items.Add($i) } }
+  $have = @{}; foreach ($i in $items) { $have["$($i.id)"] = 1 }
+  # A run that was stopped (Stop, a restart) leaves its item 'running'; after 3 hours it shows as blocked.
+  foreach ($i in $items) {
+    if ("$($i.status)" -ne 'running' -or "$($i.at)" -notmatch '^\d{2}:\d{2}$') { continue }
+    try { if (((Get-Date) - [datetime]::ParseExact("$Today $($i.at)", 'yyyy-MM-dd HH:mm', $null)).TotalHours -gt 3) { $i.status = 'blocked'; Set-TodoField $i 'note' 'Stopped before it finished. Try again.' } } catch {}
+  }
+  $added = 0
+  # task = what the lead is asked to do when it works the item; done_key = the app's key for a plan item you mark Done.
+  function Add-Todo([string]$Id, [string]$Title, [string]$Detail, [string]$Lead, [string]$Session, [string]$Priority, [string]$Source, [string]$At, [string]$Key, [string]$Task, [string]$TargetId = '', [string]$DoneKey = '') {
+    if ($have.ContainsKey($Id)) { return }
+    $script:items.Add([pscustomobject][ordered]@{ id = $Id; title = (Get-Short1 $Title 160); detail = (Get-Short1 $Detail 240); lead = $Lead; session = $Session
+      priority = $Priority; status = 'pending'; source = $Source; key = $Key; done_key = $DoneKey; task = (Get-Short1 $Task 1500); target = $TargetId
+      at = $At; note = ''; drafts = 0; updated = (Get-Date).ToString('s') })
+    $script:have[$Id] = 1; $script:added++
+  }
+  # 1. scheduled runs due today
+  $dow = (Get-Date).ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)
+  if (-not (Test-DayOff)) {
+    foreach ($r in @($rules.runs)) {
+      if (@($r.days) -notcontains $dow) { continue }
+      $p = $sched."$($r.plan)"
+      if (-not $p) { continue }
+      $n = 0
+      foreach ($a in @($p.agents)) {
+        $n++
+        $title = "$($a.task)"
+        if ("$($a.target)" -eq '*') { $title = "Website: $title" }
+        Add-Todo "run-$($r.plan -replace '_', '-')-$n" $title "Part of the $($r.time) $($r.plan -replace '_', ' ') run" "$($a.agent)" "$($r.session)" 'P2' 'schedule' "$($r.time)" "$($r.plan)|$n" "$($a.task)" "$($a.target)"
+      }
+    }
+  }
+  # 2. today's plan
+  $planFile = Join-Path $Team 'state\today-plan.json'
+  if (Test-Path $planFile) {
+    try { $plan = Get-Content $planFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $plan = $null }
+    if ($plan -and "$($plan.date)" -eq $Today) {
+      $sha = [Security.Cryptography.SHA1]::Create()
+      foreach ($pi in @($plan.items)) {
+        if (-not $pi) { continue }
+        $k = "$($pi.source)|$($pi.id)"
+        $h = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($k)) | Select-Object -First 6 | ForEach-Object { $_.ToString('x2') }) -join '')
+        $owner = if ("$($pi.owner)" -match '^lead-[a-z-]+$') { "$($pi.owner)" } else { 'lead-engineer' }
+        $ses = "$($rules.lead_session.$owner)"; if (@('morning', 'midday', 'evening') -notcontains $ses) { $ses = 'midday' }
+        $pri = 'P3'
+        $due = $null; try { if ("$($pi.due)" -match '^\d{4}-\d{2}-\d{2}') { $due = [datetime]::ParseExact("$($pi.due)".Substring(0, 10), 'yyyy-MM-dd', $null) } } catch {}
+        if ($pi.overdue -or ($due -and $due.Date -le (Get-Date).Date)) { $pri = 'P1' }
+        elseif (("$($pi.source)" -eq '90d_job') -or ($due -and ($due.Date - (Get-Date).Date).TotalDays -le [int]$rules.p2_days)) { $pri = 'P2' }
+        elseif (-not $due -and "$($pi.source)" -like '90d*') { $pri = 'P2' }
+        $det = (@("$($pi.detail)", $(if ($pi.due) { "due $($pi.due)" })) | Where-Object { $_ }) -join ', '
+        $dk = if ("$($pi.source)" -eq 'plan') { "plan|$($pi.title)" } else { "$($pi.source)|$(if ("$($pi.id)") { $pi.id } else { $pi.title })" }
+        $sesName = "$($rules.sessions.$ses.name)"; if (-not $sesName) { $sesName = $ses }
+        $task = "From today's to-do ($pri, $sesName): $($pi.title)$(if ($det) { ". $det" }). Do the part you can: research, plan and draft what is needed so Mosharaf only has to check and approve. Draft only; never send, post or apply. If something only Mosharaf can do blocks it, say so in a NOTE: line. End with the DONE line."
+        Add-Todo "plan-$h" "$($pi.title)" $det $owner $ses $pri 'plan' '' $k $task '' $dk
+      }
+    }
+  }
+  $t.items = [object[]]$items.ToArray()
+  if (-not "$($t.built)") { Set-TodoField $t 'built' (Get-Date).ToString('s') }
+  Save-Todo $t
+  Write-Log 'todo' "to-do built: $added new, $($items.Count) in all"
+  Say "Today's to-do: $added new item(s), $($items.Count) in all (ai-team\state\todo\$Today.json)."
+} finally { Exit-Lock $lk }

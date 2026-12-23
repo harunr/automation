@@ -381,3 +381,28 @@ button.did { width:100%; min-height:44px; justify-content:space-between; text-al
 #view-settings .scol { display:flex; flex-direction:column; gap:24px; min-width:0; }
 #view-settings .card { margin:0; padding:20px; min-width:0; }
 #view-settings .card h2 { margin-top:0; } #view-settings .card h2 + h2, #view-settings .card .gap { margin-top:20px; }
+
+/* ---------- Today's to-do (Today.dc.html): three session columns, priority bars, end-of-day summary ---------- */
+.todo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:16px; align-items:start; }
+.todo .head .row { gap:8px; }
+.task { display:flex; flex-direction:column; gap:10px; padding:12px; background:var(--sf); border:1px solid var(--line); border-radius:8px; box-shadow:var(--sh1); }
+.task.needs { border-color:var(--warn-t); }
+.task.done { background:transparent; box-shadow:none; }
+.task.done h3 { color:var(--ink2); font-weight:500; }
+.task h3 { margin:0; font:600 14px/20px Inter,"Segoe UI",sans-serif; word-break:break-word; }
+.task p { margin:0; }
+.task .row { margin:0; gap:8px; align-items:center; flex-wrap:wrap; }
+.gcol > .empty { padding:12px; font-size:13px; }
+.pr { display:inline-flex; align-items:center; gap:5px; font:600 12px/16px Inter,sans-serif; color:var(--ink2); }
+.pr i { display:inline-block; width:3px; height:10px; border-radius:1px; background:var(--ls); margin-right:-3px; }
+.pr i:last-of-type { margin-right:0; }
+.pr.p1 { color:var(--bad-t); } .pr.p1 i { background:var(--bad); }
+.pr.p3 i+i { opacity:.3; } .pr.p2 i+i+i { opacity:.3; }
+.eod { display:flex; flex-wrap:wrap; gap:16px 32px; }
+.eod-nums { flex:1 1 300px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; align-content:start; }
+.eod-n { font:650 28px/36px Inter,"Segoe UI",sans-serif; } .eod-n.ok { color:var(--ok-t); } .eod-n.bad { color:var(--bad-t); }
+.eod-block { flex:2 1 440px; display:flex; flex-direction:column; }
+.eod-block h3 { margin:0 0 4px; }
+.eod-row { padding:10px 0; margin:0; gap:8px 12px; border-top:1px solid var(--line); }
+.eod-row .grow { flex:1 1 200px; }
+.glance-h { margin:0 0 12px; }

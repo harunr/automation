@@ -42,6 +42,9 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("push-tracker", "Update your Google Sheets tracker: AI tabs, plus the tabs you approved in Settings > Tracker (never deletes rows)"),
     ("tracker-schema", "Read your tracker's tab names and column headers for Settings > Tracker (reads only)"),
     ("sync-90d", "Refresh today's plan from Outcomora 90D and the Plan_3_6M tab (reads only)"),
+    ("todo-build", "Build today's to-do: scheduled jobs, today's plan and carried P1 work, split into Morning, Midday and Evening (this PC only)"),
+    ("todo-work", "Work the current session's waiting to-do items now, P1 first (the leads draft only; nothing is sent)"),
+    ("todo-eod", "Save today's end-of-day summary and carry open P1 work to tomorrow (the night run does this at 23:00)"),
     ("target-snapshot", "Read each target's post list into state\\targets (reads only)"),
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
     ("whatsapp-candidates", "Work out today's WhatsApp list: email 1 sent 3+ days ago, no reply, a published WhatsApp number, max 3 (reads only)"),
@@ -574,6 +577,7 @@ fn run_agent(
     attachments: Option<Vec<String>>,
     links: Option<Vec<String>>,
     target: Option<String>,
+    todo: Option<String>,
 ) -> Result<u64, String> {
     let mut engine = engine.unwrap_or_else(|| "auto".into());
     if !["auto", "claude", "gemini", "omniroute"].contains(&engine.as_str()) {
@@ -630,6 +634,14 @@ fn run_agent(
         }
         args.push("-Target".into());
         args.push(target);
+    }
+    let todo = todo.unwrap_or_default();
+    if !todo.is_empty() {
+        if !todo_id_ok(&todo) {
+            return Err("Bad to-do item.".into());
+        }
+        args.push("-Todo".into());
+        args.push(todo);
     }
     start(app, &state, "run-agent", args, label, Some(agent))
 }
@@ -2617,6 +2629,76 @@ fn done_key_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 600 && !s.contains('\n') && !s.contains('\r')
 }
 
+// ---------- To-do (state\todo\<date>.json, written by todo-build.ps1, run-agent.ps1 and todo-eod.ps1) ----------
+
+const TODO_SESSIONS: &[&str] = &["morning", "midday", "evening"];
+const TODO_PRIORITIES: &[&str] = &["P1", "P2", "P3"];
+/// Statuses you may set by hand. running and review are set by the runs themselves.
+const TODO_SET_STATUSES: &[&str] = &["pending", "done", "blocked"];
+
+fn todo_id_ok(id: &str) -> bool {
+    (3..=80).contains(&id.len()) && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Today's (or a given day's) to-do, or null before todo-build.ps1 made it.
+#[tauri::command]
+fn todo_today(app: AppHandle, state: State<AppState>, date: Option<String>) -> Result<serde_json::Value, String> {
+    let date = date.unwrap_or_else(today);
+    if !valid_date(&date) {
+        return Err("Bad date.".into());
+    }
+    let v = read_json_bom(&team(&app, &state).join("state").join("todo").join(format!("{date}.json")));
+    Ok(if v.is_object() { v } else { serde_json::Value::Null })
+}
+
+/// Changes one to-do item by hand: its session, priority, or status (pending, done, blocked).
+#[tauri::command]
+fn todo_set(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    status: Option<String>,
+    session: Option<String>,
+    priority: Option<String>,
+) -> Result<serde_json::Value, String> {
+    if !todo_id_ok(&id) {
+        return Err("Bad to-do item.".into());
+    }
+    if status.as_deref().map(|s| !TODO_SET_STATUSES.contains(&s)).unwrap_or(false)
+        || session.as_deref().map(|s| !TODO_SESSIONS.contains(&s)).unwrap_or(false)
+        || priority.as_deref().map(|s| !TODO_PRIORITIES.contains(&s)).unwrap_or(false)
+    {
+        return Err("Bad value.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("state").join("todo").join(format!("{}.json", today()));
+    let mut v = read_json_bom(&p);
+    let items = v.get_mut("items").and_then(|x| x.as_array_mut()).ok_or("No to-do for today yet. Press Build today's to-do.")?;
+    let it = items.iter_mut().find(|x| jstr(x, "id") == id).ok_or("That item is not in today's to-do.")?;
+    let obj = it.as_object_mut().ok_or("Bad to-do item.")?;
+    let mut what = vec![];
+    if let Some(s) = status {
+        what.push(format!("status {s}"));
+        if s == "done" {
+            obj.insert("ended".into(), serde_json::json!(chrono::Local::now().format("%H:%M").to_string()));
+        }
+        obj.insert("status".into(), serde_json::json!(s));
+    }
+    if let Some(s) = session {
+        what.push(format!("session {s}"));
+        obj.insert("session".into(), serde_json::json!(s));
+    }
+    if let Some(s) = priority {
+        what.push(format!("priority {s}"));
+        obj.insert("priority".into(), serde_json::json!(s));
+    }
+    obj.insert("updated".into(), serde_json::json!(chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()));
+    let out = it.clone();
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", "todo_set"), ("File", id.as_str()), ("Note", &what.join(", "))]);
+    Ok(out)
+}
+
 /// Every item you marked Done (key -> date, title, source). Kept 60 days.
 #[tauri::command]
 fn done_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
@@ -3518,6 +3600,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_info,
+            todo_today,
+            todo_set,
             set_root,
             set_paused,
             set_engines,
@@ -3593,6 +3677,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn todo_ids() {
+        assert!(todo_id_ok("plan-0079ed2313cf"));
+        assert!(todo_id_ok("run-website-refresh-2"));
+        assert!(!todo_id_ok("ab"));
+        assert!(!todo_id_ok("../x"));
+        assert!(!todo_id_ok("Run-1"));
+        assert!(TODO_SET_STATUSES.contains(&"done") && !TODO_SET_STATUSES.contains(&"review"));
+    }
 
     #[test]
     fn names_are_single_files() {

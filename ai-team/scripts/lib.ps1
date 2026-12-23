@@ -534,3 +534,40 @@ function Get-BoardDigest([string]$TargetId, [int]$Last = 15) {
   if (-not $l.Count) { return '' }
   return "BOARD (latest jobs handed between leads; date | id | from -> to | task | state | files):`n" + ($l -join "`n")
 }
+
+# ---------- To-do (state\todo\<date>.json): today's work in Morning, Midday and Evening, with priority and status ----------
+# Statuses: pending, running, review (drafts wait in Review), done, blocked (failed or stuck; note says why).
+function Get-TodoPath([string]$Date = $Today) { return (Join-Path $Team "state\todo\$Date.json") }
+function Read-Todo([string]$Date = $Today) {
+  $p = Get-TodoPath $Date
+  if (-not (Test-Path $p)) { return $null }
+  try { return (Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Write-Log 'todo' "to-do $Date unreadable: $_"; return $null }
+}
+function Save-Todo($Todo, [string]$Date = $Today) {
+  $p = Get-TodoPath $Date
+  New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+  $out = [ordered]@{}
+  foreach ($pr in $Todo.PSObject.Properties) { $out[$pr.Name] = $pr.Value }
+  $out['items'] = [object[]]@($Todo.items | Where-Object { $_ })
+  $out['updated'] = (Get-Date).ToString('s')
+  [IO.File]::WriteAllText($p, ($out | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
+}
+function Set-TodoField($Item, [string]$Name, $Value) {
+  if ($Item.PSObject.Properties[$Name]) { $Item.$Name = $Value } else { $Item | Add-Member -NotePropertyName $Name -NotePropertyValue $Value }
+}
+function Set-TodoItem([string]$Id, [hashtable]$Data, [string]$Date = $Today) {
+  if ($Id -notmatch '^[a-z0-9-]{3,80}$') { return }
+  $lk = Enter-Lock 'todo' 1
+  try {
+    $t = Read-Todo $Date
+    if (-not $t) { return }
+    $it = @($t.items | Where-Object { $_.id -eq $Id })[0]
+    if (-not $it) { return }
+    foreach ($k in $Data.Keys) { Set-TodoField $it $k $Data[$k] }
+    Save-Todo $t $Date
+  } catch { Write-Log 'todo' "to-do item $Id not updated: $_" } finally { Exit-Lock $lk }
+}
+function Get-TodoRules {
+  $f = Join-Path $Team 'config\todo-rules.json'
+  try { return (Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+}
