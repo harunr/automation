@@ -372,6 +372,22 @@
         <span class="sp"></span>
         <button id="show-audit" class="tone t-violet" type="button" title="Every step the team took: runs, drafts, flags, approvals, Zoho drafts, sends, site pushes">Audit log</button>
       </div>
+      <section class="card act-card" aria-label="Activity">
+        <div class="row act-bar">
+          <label class="sr" for="act-q">Search activity</label>
+          <input type="search" id="act-q" placeholder="Search by task, lead or file" spellcheck="false">
+          <div class="seg" role="group" aria-label="Type" id="act-seg">
+            <button type="button" data-t="all" aria-pressed="true">All</button>
+            <button type="button" data-t="runs" aria-pressed="false">Runs</button>
+            <button type="button" data-t="approvals" aria-pressed="false">Approvals</button>
+            <button type="button" data-t="changes" aria-pressed="false">Sends and changes</button>
+          </div>
+        </div>
+        <div class="act-wrap">
+          <table class="t act"><thead><tr><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Engine</th><th scope="col">Took</th><th scope="col">Result</th></tr></thead><tbody id="act-rows"></tbody></table>
+        </div>
+        <div class="row sm mut act-foot"><span class="num" id="act-count"></span><span class="sp"></span><button class="txt s" type="button" id="act-more">Load older</button></div>
+      </section>
       <div class="grid-logs">
         <section class="card loglist-card">
           <h2>Runs that day</h2>
@@ -404,6 +420,16 @@
       <div class="row page-title"><h1>Settings</h1><p class="mut">Each part saves with its own button. Key values are never shown here.</p></div>
       <div class="grp">
         <div class="scol">
+          <div class="card" id="schedule-card">
+            <div class="head"><h2>Schedule</h2><span class="sm mut">When each run starts</span></div>
+            <div id="sched-list"></div>
+            <div class="row rule-top">
+              <button id="sched-save" class="primary" type="button">Save schedule</button>
+              <button id="sched-apply" type="button" data-runs="1" title="Runs register-tasks.ps1: puts these times and days in Windows Task Scheduler as you (no admin).">Save to Task Scheduler</button>
+              <span class="small" id="sched-status"></span>
+            </div>
+            <p class="muted small">A run you switch off is skipped at its time; Run now still runs it. New times and days start once you press Save to Task Scheduler.</p>
+          </div>
           <div class="card">
             <h2>Targets</h2>
             <p class="muted">Sites, client sites, projects and research topics the team works on. Edit
@@ -505,6 +531,10 @@
           </div>
         </div>
         <div class="scol">
+          <div class="card" id="conn-card">
+            <div class="head"><h2>Connections</h2><span class="sm mut">Values are never shown here</span></div>
+            <div id="conn-list"></div>
+          </div>
           <div class="card">
             <h2>Engines / Models</h2>
             <p class="muted">Auto runs try these from the top; when one fails, hits its daily cap or a usage limit, the next one takes

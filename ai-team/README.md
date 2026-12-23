@@ -193,6 +193,12 @@ and `GEMINI_API_KEY` in `config\.env`; no key = no fallback). Change the order i
 FreeLLMAPI is tried first if `OMNIROUTE_BASE_URL` points at it, then Groq. Press Speak (Ctrl+M) on the Command
 tab, talk, press Stop, check the text, then Run agent. Details: `ai-team\desktop\README.md`.
 
+## 5a. Change the schedule from the app
+
+Settings > Schedule lists every run with its time, its days and an on/off switch. Press **Save schedule**, then **Save to Task Scheduler**: that runs `scripts\register-tasks.ps1` as you (no admin) with the new times and days, and disables the runs you switched off. A run that is switched off is also skipped when Task Scheduler starts it; **Run now** in the app still runs it. The times live in `config\todo-rules.json` ("runs"), so Today's to-do puts each run's jobs in the matching session.
+
+Settings > Connections shows whether Zoho, the tracker, Outcomora, Telegram, voice and the Claude login are set up, and which key is missing. Values are never shown. The Logs tab lists every run, approval and change with how long each run took, and you can search and load older entries.
+
 ## 5b. Leave it running (reliability)
 - **Pause all** (red button, top right of the app): stops the run going now, clears the queue, and every scheduled
   run is skipped until you press **Resume all**. It writes a `*` line into `config\paused.txt`; every script checks
