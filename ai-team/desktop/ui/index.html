@@ -5,22 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Webtricker AI Team</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <strong>Webtricker AI Team</strong>
-      <span class="muted" id="today"></span>
-    </div>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command</button>
-      <button class="tab" data-view="today" role="tab" aria-selected="false">Today</button>
-      <button class="tab" data-view="work" role="tab" aria-selected="false">Work</button>
-      <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill" id="pending-count">0</span></button>
-      <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs</button>
-      <button class="tab" data-view="team" role="tab" aria-selected="false">Team</button>
-      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings</button>
+  <div class="shell">
+  <aside class="side" aria-label="Main">
+    <div class="brand"><i class="rh" aria-hidden="true"></i><span>Webtricker AI Team</span></div>
+    <nav class="tabs" role="tablist" aria-orientation="vertical">
+      <button class="tab" data-view="today" role="tab" aria-selected="false">Today <span class="nbadge" hidden></span></button>
+      <button class="tab active" data-view="command" role="tab" aria-selected="true">Command <span class="nbadge" hidden></span></button>
+      <button class="tab" data-view="work" role="tab" aria-selected="false">Work <span class="nbadge" hidden></span></button>
+      <button class="tab" data-view="drafts" role="tab" aria-selected="false">Drafts <span class="pill nbadge" id="pending-count">0</span></button>
+      <button class="tab" data-view="team" role="tab" aria-selected="false">Team <span class="nbadge" hidden></span></button>
+      <button class="tab" data-view="logs" role="tab" aria-selected="false">Logs <span class="nbadge" hidden></span></button>
+      <button class="tab" data-view="settings" role="tab" aria-selected="false">Settings <span class="nbadge" hidden></span></button>
     </nav>
+    <div class="next"><b>Next scheduled run</b><span id="side-next-run">Checking...</span></div>
+  </aside>
+  <div class="col">
+  <header class="top">
+    <span class="date" id="today"></span>
+    <span class="tpct" title="Today's progress: plan items and today's drafts done or decided (Today tab)">Today <span class="wbar"><i id="top-pct-fill"></i></span><b id="top-pct">&ndash;</b></span>
+    <span class="sp"></span>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" title="Switch between light and dark">Dark mode</button>
     <button id="pause-all" class="tone t-red solid pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
   </header>
 
@@ -531,7 +538,10 @@
       </div>
     </section>
   </main>
+  </div>
+  </div>
 
+  <script src="ui-state.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

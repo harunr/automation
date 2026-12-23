@@ -266,6 +266,7 @@
     return session;
   }
   function addItem(it) {
+    window.dispatchEvent(new CustomEvent("wt-queued", { detail: { label: it.label } }));   // design: "Added" on the button, a toast
     const s = ensureSession(it.label);
     it.id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     it.status = "queued"; it.added = nowIso(); it.lines = [];
@@ -1153,6 +1154,7 @@
     $("prog-pct").textContent = total ? pct + "%" : "–";
     $("prog-count").textContent = total ? `${done} of ${total} done (plan ${doneMarks}/${doneMarks + due}, drafts ${decided}/${today.length})` : "Nothing due today yet";
     $("prog-fill").style.width = pct + "%";
+    if (window.wtTodayPct) window.wtTodayPct(pct, total);
     try { await invoke("save_progress", { date: info.today, total, done, parts: { plan_done: doneMarks, plan_open: due, drafts: today.length, drafts_decided: decided } }); } catch (_) { /* graph keeps older days */ }
     drawProgress();
   }
@@ -1254,6 +1256,19 @@
     const nx = nextRuns(1)[0]; if (nx) strip.push(`next: ${dayWord(nx[0])} ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} ${nx[1]}`);
     $("glance-strip").textContent = "Today: " + strip.join(" · ");
     $("glance-strip").classList.toggle("bad", g.failed.length > 0);
+    // Sidebar badges and the next run, from what was just read (design restyle; no new data).
+    let due = 0;
+    try { const m = await invoke("mail_check"); due = ((m && m.followups) || []).filter((f) => f.due_now).length; } catch (_) { due = 0; }
+    const realWaiting = waiting.filter((x) => !x.classList.contains("ok")).length;
+    if (window.wtBadges) window.wtBadges({ today: realWaiting, work: due, drafts: pending.length, logs: g.failed.length, settings: badChecks.length });
+    if (window.wtNextRun) window.wtNextRun(nx ? `${dayWord(nx[0])}, ${pad(nx[0].getHours())}:${pad(nx[0].getMinutes())} · ${nx[1]}` : (rel && rel.paused_all ? "None: Pause all is on" : ""));
+    if (window.wtTodayPct) {
+      try {
+        const rows = (await invoke("list_progress", { days: 1 })) || [];
+        const r = rows.find((x) => x.date === info.today);
+        if (r) window.wtTodayPct(r.total ? Math.round((r.done / r.total) * 100) : 0, r.total);
+      } catch (_) { /* keep the last value */ }
+    }
   }
   $("glance-strip").addEventListener("click", () => goTab("today"));
   loadGlance();
