@@ -893,6 +893,18 @@ if ($newDrafts.Count) {
           Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'whatsapp_check'
         }
       }
+      # Jobs: no bids or applications for jobs limited to India or Pakistan (business rule).
+      if (@('job_application', 'proposal') -contains "$($d.kind)") {
+        $jt = "$($d.to) $($d.to_name) $($d.subject) $($d.why) $($d.target_url)"
+        if ($jt -match '(?i)\b(india|indian|pakistan|pakistani|bengaluru|bangalore|mumbai|delhi|hyderabad|pune|chennai|karachi|lahore|islamabad|IST\b)') {
+          $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+          $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'region_check' | Select-Object -Unique) -Force
+          $d | Add-Member -NotePropertyName check_note -NotePropertyValue "mentions $($Matches[1]): no bids on India or Pakistan jobs; check where the job is" -Force
+          [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+          Say "FLAG: $(Split-Path $p -Leaf) marked region_check (mentions $($Matches[1]))."
+          Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'region_check'
+        }
+      }
       if ($why.Count) {
         $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
         $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'injected?' | Select-Object -Unique) -Force

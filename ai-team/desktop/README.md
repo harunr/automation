@@ -259,3 +259,13 @@ WhatsApp is never the first touch, and you send every message yourself from What
   `whatsapp_check` (not on the list, a second one to the same number, or over the day's limit).
 - On a WhatsApp draft: **Open in WhatsApp** opens `https://wa.me/<number>?text=...` with the text filled in; nothing is
   sent until you press Send in WhatsApp. Then **I sent it** logs it (Outreach_Log, Channel = WhatsApp, next date +3 days).
+
+## Jobs (Work tab)
+
+- **Add jobs you found**: paste links or titles; they are saved as `inbox\leads\jobs-<today>-<time>.txt`, which
+  lead-growth reads as today's job list.
+- **Find jobs now** (and the evening plan): lead-growth searches public job boards (read only) for remote roles that
+  fit, writes `outbox\reports\<today>-jobs.csv`, then drafts applications. It never applies, signs up or logs in.
+- **Applications (last 14 days)**: each job_application draft with Open (the job page, after you confirm),
+  I applied (logs it: Applications tab, Status "Applied <date> (you)") and Skip (rejects the draft).
+- Drafts that mention India or Pakistan (or their main cities, or IST) are flagged `region_check`.
