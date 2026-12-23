@@ -201,6 +201,10 @@ struct Draft {
     target_url: String,
     /// Why you rejected it (Reject > reason), if you gave one.
     reject_reason: String,
+    /// pull_request drafts: the branch, the repo paths it changes or deletes, and the checks to run.
+    branch: String,
+    files: Vec<String>,
+    checks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -873,6 +877,9 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                     reject_reason: jstr(&v, "reject_reason"),
+                    branch: jstr(&v, "branch"),
+                    files: str_list(&v, "files").into_iter().chain(str_list(&v, "delete").into_iter().map(|x| format!("{x} (delete)"))).take(60).collect(),
+                    checks: str_list(&v, "checks").into_iter().take(10).collect(),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -897,6 +904,9 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     note: String::new(),
                     target_url: String::new(),
                     reject_reason: String::new(),
+                    branch: String::new(),
+                    files: vec![],
+                    checks: vec![],
                 }),
             }
         }
@@ -2873,6 +2883,8 @@ fn set_project(
     stage: Option<u32>,
     url: Option<String>,
     plan_approved: Option<bool>,
+    repo: Option<String>,
+    repo_path: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if !target_id_ok(&id) {
         return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
@@ -2885,6 +2897,12 @@ fn set_project(
         || url.as_deref().map(|u| !u.is_empty() && !web_url_ok(u)).unwrap_or(false)
     {
         return Err("Check the goal (300 characters at most), playbook, type and stage.".into());
+    }
+    if repo.as_deref().map(|r| !r.is_empty() && !repo_ok(r)).unwrap_or(false) {
+        return Err("The GitHub repo is owner/name, like harunr/outcomora.".into());
+    }
+    if repo_path.as_deref().map(|r| !r.is_empty() && !repo_path_ok(r)).unwrap_or(false) {
+        return Err("The local folder is a full path to a git clone on this PC, like D:\\sites\\outcomora.".into());
     }
     let t = team(&app, &state);
     let p = projects_path(&t);
@@ -2900,6 +2918,8 @@ fn set_project(
     if let Some(x) = playbook { what.push(format!("playbook {x}")); o.insert("playbook".into(), serde_json::json!(x)); }
     if let Some(x) = kind { what.push(format!("{x}")); o.insert("kind".into(), serde_json::json!(x)); }
     if let Some(x) = url { if !x.is_empty() { o.insert("url".into(), serde_json::json!(x)); } }
+    if let Some(x) = repo { what.push("repo".into()); if x.is_empty() { o.remove("repo"); } else { o.insert("repo".into(), serde_json::json!(x)); } }
+    if let Some(x) = repo_path { what.push("repo folder".into()); if x.is_empty() { o.remove("repo_path"); } else { o.insert("repo_path".into(), serde_json::json!(x.trim())); } }
     // Approval 1: you approve the plan. The project then goes to Daily work and its gaps reach the to-do.
     let mut stage = stage;
     if let Some(a) = plan_approved {
@@ -2923,6 +2943,60 @@ fn set_project(
     write_json_atomic(&p, &v)?;
     write_audit(&t, &[("Action", "project_set"), ("Target", id.as_str()), ("Note", &what.join(", "))]);
     Ok(out)
+}
+
+fn str_list(v: &serde_json::Value, key: &str) -> Vec<String> {
+    v.get(key).and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.chars().take(200).collect()).collect()).unwrap_or_default()
+}
+
+fn repo_ok(r: &str) -> bool {
+    let mut it = r.split('/');
+    let ok = |x: Option<&str>| x.map(|x| !x.is_empty() && x.len() <= 100 && x.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))).unwrap_or(false);
+    ok(it.next()) && ok(it.next()) && it.next().is_none()
+}
+
+fn repo_path_ok(p: &str) -> bool {
+    let p = p.trim();
+    !p.is_empty() && p.len() <= 260 && !p.chars().any(|c| c.is_control() || "\"<>|?*".contains(c))
+        && (p.starts_with('/') || p.chars().nth(1) == Some(':')) && !p.split(['\\', '/']).any(|x| x == "..")
+}
+
+/// Pull requests the app opened from approved pull_request drafts (state\\prs.json, by "date|file").
+#[tauri::command]
+fn list_prs(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&team(&app, &state).join("state").join("prs.json"));
+    if v.is_object() { v } else { serde_json::json!({}) }
+}
+
+/// Open the PR: pushes the approved pull_request draft as a branch claude/<slug> and opens a draft PR (open-pr.ps1).
+#[tauri::command]
+fn open_pr(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let t = team(&app, &state);
+    let text = fs::read_to_string(t.join("outbox").join("drafts").join(&date).join(&file)).map_err(|e| format!("Draft not found: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+    if jstr(&v, "kind") != "pull_request" {
+        return Err("Only pull_request drafts open a PR.".into());
+    }
+    let label = format!("Open the PR: {} ({})", jstr(&v, "subject"), jstr(&v, "branch"));
+    start(app, &state, "open-pr", vec!["-Date".into(), date, "-File".into(), file], label, None)
+}
+
+/// Merge: merges the PR open-pr.ps1 opened for this draft (merge-pr.ps1). The app asks you first.
+#[tauri::command]
+fn merge_pr(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let key = format!("{date}|{file}");
+    let prs = read_json_bom(&team(&app, &state).join("state").join("prs.json"));
+    let n = prs.get(&key).and_then(|p| p.get("number")).and_then(|x| x.as_u64()).unwrap_or(0);
+    if n == 0 {
+        return Err("No open PR for this draft yet. Press Open the PR first, or merge it on GitHub.".into());
+    }
+    start(app, &state, "merge-pr", vec!["-Date".into(), date, "-File".into(), file], format!("Merge PR #{n}"), None)
 }
 
 /// Replaces a project's gap list (you add, edit or tick gaps on the project page).
@@ -4103,6 +4177,9 @@ pub fn run() {
             import_gaps,
             project_sources,
             hunt_found,
+            list_prs,
+            open_pr,
+            merge_pr,
             open_project_folder,
             set_target_paused,
             get_schedule,
@@ -4394,6 +4471,9 @@ mod tests {
         assert_eq!(sw[0]["revenue"], 50.0);
         assert_eq!(sw[1]["revenue"], 1000.5);
         assert_eq!(sw[1]["currency"], "USD");
+        assert!(repo_ok("harunr/outcomora") && !repo_ok("harunr") && !repo_ok("a/b/c") && !repo_ok("a/b c"));
+        assert!(repo_path_ok("D:\\sites\\outcomora") && repo_path_ok("/home/x/repo"));
+        assert!(!repo_path_ok("sites\\x") && !repo_path_ok("D:\\a\\..\\b") && !repo_path_ok("D:\\a\"b"));
         let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
         let rep = root.join("outbox").join("reports");
         fs::create_dir_all(&rep).unwrap();

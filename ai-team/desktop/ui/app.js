@@ -321,6 +321,8 @@
       else if (it.kind === "inspect") id = await invoke("inspect_site", { url: it.url, owner: it.owner, id: it.id_hint || null });
       else if (it.kind === "tracker-undo") id = await invoke("tracker_undo", { batch: it.batch });
       else if (it.kind === "leads-import") id = await invoke("import_leads", { path: it.path });
+      else if (it.kind === "open-pr") id = await invoke("open_pr", { date: it.date, file: it.file });
+      else if (it.kind === "merge-pr") id = await invoke("merge_pr", { date: it.date, file: it.file });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -410,6 +412,7 @@
     if (p.id !== currentRun) return;
     const ok = p.code === 0;
     if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
+    if (runItem && (runItem.kind === "open-pr" || runItem.kind === "merge-pr") && !$("view-drafts").hidden) loadDrafts();
     if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
     else clearInterval(statTimer);
@@ -802,6 +805,7 @@
     const all = await call("list_drafts", { days });
     try { workEntries = await invoke("work_log", { days: 31 }); } catch (_) { /* keep the last list */ }
     try { waToday = await invoke("whatsapp_list"); } catch (_) { /* no list */ }
+    try { prsOpened = await invoke("list_prs"); } catch (_) { /* none */ }
     updateCount(all);
     const who = $("draft-agent").value;
     const short = who.replace(/^lead-/, "");
@@ -831,11 +835,26 @@
     if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
       : isWeb ? "Approve marks it approved. It goes to the site as an unpublished draft from Settings > Targets. You publish it there."
       : "Approve marks it approved for you to use. Nothing is posted by the app.";
+    if (d.kind === "pull_request") return d.status === "Pending" ? "Approve, then Open the PR pushes its branch and opens a draft PR on GitHub. You merge, and you deploy." : d.status === "Approved" ? "Approved. Open the PR when you are ready; Merge after you check it on GitHub." : "Rejected. Nothing was pushed.";
     if (d.status === "Approved") return isMail ? "Approved. It becomes a Zoho draft at the next push. You send it from Zoho." : isWeb ? "Approved. Send it to the site from Settings > Targets." : "Approved. Nothing was posted.";
     if (d.status === "InZoho") return "In your Zoho Drafts. Send it from Zoho.";
     if (d.status === "Sent") return "Sent. Zoho Sent shows it, or you logged it as done.";
     if (d.status === "InSite") return "On the site as an unpublished draft. Publish it there yourself.";
     return "Rejected. It won't be used. Undo puts it back in Waiting for you.";
+  }
+  let prsOpened = {};
+  // pull_request drafts: once approved, Open the PR pushes claude/<slug> and opens a draft PR; Merge merges it.
+  function prButtons(d) {
+    if (d.kind !== "pull_request" || d.status !== "Approved") return [];
+    const pr = prsOpened[d.date + "|" + d.file];
+    if (!pr) return [el("button", { class: "tone solid lg", type: "button", text: "Open the PR", "data-runs": "1", title: "Pushes the branch " + (d.branch || "") + " to the project's repo and opens a draft PR. Never main.",
+      onclick: () => { if (!confirm(`Push ${d.branch || "the branch"} to the project's GitHub repo and open a draft PR? Nothing merges.`)) return; addItem({ kind: "open-pr", date: d.date, file: d.file, files: [], links: [], label: "Open the PR: " + (d.subject || d.file) }); } })];
+    return [
+      /^https:\/\//.test(pr.url || "") ? el("button", { class: "lg", type: "button", text: pr.number ? `PR #${pr.number} on GitHub` : "Open the PR page", title: "The host's preview link shows on the PR.", onclick: () => openLink(pr.url, true) }) : null,
+      pr.merged ? el("span", { class: "st-chip s-done", text: "Merged " + pr.merged.slice(0, 10) })
+        : pr.number ? el("button", { class: "tone t-amber lg", type: "button", text: "Merge", "data-runs": "1",
+          onclick: () => { if (!confirm(`Merge PR #${pr.number} into main on ${pr.repo}? If this repo deploys from main (Vercel, Netlify), the change goes live.`)) return; addItem({ kind: "merge-pr", date: d.date, file: d.file, files: [], links: [], label: `Merge PR #${pr.number}` }); } }) : null,
+      el("button", { class: "txt s", type: "button", text: "Push the files again", title: "After a fix in a new draft for the same branch, or if the first push failed.", onclick: () => addItem({ kind: "open-pr", date: d.date, file: d.file, files: [], links: [], label: "Push again: " + (d.subject || d.file) }) })].filter(Boolean);
   }
   function renderDraft(d) {
     const [sc, sl] = DRAFT_STATUS[d.status] || ["", d.status];
@@ -867,6 +886,10 @@
     } else {
       main.append(el("div", { class: "prev body", text: d.body }));
     }
+    if (d.kind === "pull_request") main.append(el("div", { class: "sm mut pr-files" },
+      el("div", {}, "Branch: ", el("span", { class: "b ink", text: d.branch || "(none)" })),
+      el("div", { text: `Files (${d.files.length}): ${d.files.join(", ") || "none"}` }),
+      d.checks.length ? el("div", { text: "Checks to run: " + d.checks.join("; ") }) : null));
     const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
     const sendMode = isMail && approveMode() === "send";
     const key = d.date + "|" + d.file;
@@ -887,6 +910,7 @@
       reasons,
       d.status === "Approved" || d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
+      ...prButtons(d),
       ...whatsappButtons(d),
       (["email", "follow_up"].includes(d.kind) && d.to && d.status !== "Rejected" && d.status !== "Sent")
         ? el("button", { class: "txt danger-txt", text: "Drop lead", title: "Declined, bounced or a bad lead: no more emails or WhatsApp to them.", onclick: () => { const why = prompt("Why drop " + d.to + "? (declined, bad lead, bounced)", "declined"); if (why) dropLead(d.to, why); } })
@@ -1766,6 +1790,8 @@
     const view = pjStageView == null ? p.stage : pjStageView;
     const goalInput = el("input", { type: "text", value: p.m.goal || "", placeholder: "What should be true in 90 days?" });
     const book = el("select", {}, ...["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
+    const repoInput = el("input", { type: "text", value: p.m.repo || "", placeholder: "owner/name, like harunr/outcomora", spellcheck: "false" });
+    const repoPath = el("input", { type: "text", value: p.m.repo_path || "", placeholder: "Local clone, like D:\\sites\\outcomora", spellcheck: "false" });
     const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
     const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
@@ -1793,6 +1819,11 @@
       audit: `Follow your ${nm} playbook step 1: products and niche with worker-ecommerce-products, the ${bk === "Store launch" ? "store with worker-ecommerce-store" : "listings with worker-ecommerce-listings"}, and the numbers in the exports, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (6 to 12 months, with an ad test and a budget proposal).`,
       measure: `Follow your ${nm} playbook step 3: write ${R("measure")}: orders, revenue, units, stock left and days of stock from the newest exports; flag products under 14 days of stock.`,
       report: `Follow your ${nm} playbook step 4: write ${R("report")}, one page the client can read: what we did, what changed (numbers with their source), what is next. No other client's name.` };
+    const repoTxt = p.m.repo ? ` Repo: ${p.m.repo}${p.m.repo_path ? " (local clone " + p.m.repo_path + ")" : ""}.` : " Repo: not set yet.";
+    BOOK_TEXT["Web build"] = { name: "Web build", folder: "dev",
+      audit: `Follow your Web build playbook step 1 (the spec):${repoTxt} Give worker-developer-spec the client's ask, check it against the code, then write ${R("scope")} (the spec), ${R("gaps")} (the build tasks, ${GAPLINE}) and ${R("plan")} (milestones and the preview plan).`,
+      measure: `Follow your Web build playbook step 4:${repoTxt} write ${R("measure")}: what merged, what is open, what the previews showed, what is next.`,
+      report: `Write ${R("report")}, one page the client can read: what was built, what is live or in preview, what is next. No other client's name.` };
     const known = BOOK_TEXT[p.m.playbook || ""];
     const bookTask = (step, what) => `${known.name} playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Exports are in ai-team\\inbox\\${known.folder}\\${p.id}\\; where one is missing write needs setup, never a guessed number. Read only; change nothing on the site. End with the DONE line.`;
     const measureTask = known ? bookTask("Measure (weekly)", known.measure)
@@ -1899,10 +1930,13 @@
             el("div", { class: "li" }, el("span", { class: "grow", text: "Mode" }), el("span", { class: "st-chip " + (p.t.mode === "live" ? "s-sent" : "s-ready"), text: p.t.mode === "live" ? "Live drafts" : "Practice mode" })),
             el("div", { class: "li" }, el("span", { class: "grow", text: "Allowed" }), el("span", { class: "sm mut", text: (p.t.allow || []).join(", ") || "nothing" }))]
             : [el("div", { class: "empty", text: "Approve the setup in Settings > Targets first." })]),
+            (p.m.playbook || "") === "Web build" ? el("div", { class: "li", title: "Open the PR pushes branches here with your own git sign-in; gh (GitHub CLI) opens the PR." },
+              el("span", { class: "grow", text: "GitHub repo" }), el("span", { class: "st-chip " + (p.m.repo && p.m.repo_path ? "s-done" : "s-needs"), text: p.m.repo && p.m.repo_path ? p.m.repo : "Needs setup" })) : null,
             el("div", { id: "pj-src" })),
           el("section", { class: "card col" }, el("h2", { text: "Project details" }),
             el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel),
-            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value }).catch(() => {}) }))))),
+            el("label", { class: "lab" }, "GitHub repo (Web build)", repoInput), el("label", { class: "lab" }, "Local folder of the repo", repoPath),
+            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim() }).catch(() => {}) }))))),
     ];
     $("pj-page").replaceChildren(...page);
     invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });
