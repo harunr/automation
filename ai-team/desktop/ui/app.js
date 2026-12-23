@@ -732,6 +732,7 @@
     const filter = $("draft-filter").value;
     const all = await call("list_drafts", { days });
     try { workEntries = await invoke("work_log", { days: 31 }); } catch (_) { /* keep the last list */ }
+    try { waToday = await invoke("whatsapp_list"); } catch (_) { /* no list */ }
     updateCount(all);
     const who = $("draft-agent").value;
     const short = who.replace(/^lead-/, "");
@@ -761,6 +762,7 @@
     if (d.error) { card.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
     if (d.subject) card.append(el("div", { class: "subject", text: d.subject }));
     if (d.why) card.append(el("div", { class: "muted small", text: "Why: " + d.why }));
+    if (d.note) card.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
     if (d.kind === "blog_post" || d.kind === "blog_revision") {
       card.append(...blogPreview(d));
     } else {
@@ -774,6 +776,7 @@
       el("button", { class: "tone t-red", text: "Reject", onclick: () => mark(d, "Rejected") }),
       d.status !== "Pending" ? el("button", { text: "Back to pending", onclick: () => mark(d, "Pending") }) : null,
       draftDidButton(d),
+      ...whatsappButtons(d),
       el("span", { class: "muted small", text: d.file }));
     if (!can) {
       for (const b of actions.querySelectorAll("button")) b.disabled = true;
@@ -1516,6 +1519,41 @@
       $("leads-status").textContent = "Importing. The result shows on the Command tab and here when it is done.";
     } catch (err) { $("leads-status").textContent = String(err); }
   });
+
+
+  // WhatsApp: today's list (state\whatsapp-candidates.json), and Open in WhatsApp / I sent it on a whatsapp draft.
+  let waToday = null;
+  const waDigits = (t) => String(t || "").replace(/\D/g, "");
+  function waLink(number, text) { return "https://wa.me/" + waDigits(number) + (text ? "?text=" + encodeURIComponent(text) : ""); }
+  async function loadWhatsApp() {
+    try { waToday = await invoke("whatsapp_list"); } catch (_) { waToday = null; }
+    const w = waToday || {};
+    const sent = new Set(workEntries.filter((e) => e.kind === "whatsapp").map((e) => waDigits((e.fields || {}).phone)));
+    const items = Array.isArray(w.items) ? w.items : [];
+    if (!w.date) { $("wa-status").textContent = "No list yet. The morning plan makes it, or press the button."; $("wa-list").replaceChildren(); return; }
+    $("wa-status").textContent = w.date !== localDay() ? `That list is from ${w.date}.` : w.note === "day off" ? "Day off: no WhatsApp today."
+      : `${items.length} for today (limit ${w.per_day}, ${w.sent_today || 0} sent today${w.waiting ? ", " + w.waiting + " more waiting for later days" : ""}).`;
+    $("wa-list").replaceChildren(...items.map((i) => el("li", { class: sent.has(waDigits(i.whatsapp)) ? "ok" : "" },
+      el("span", { text: `${i.name || "(no name)"}, ${i.company || ""} (${i.country || "?"}): email 1 on ${i.email_1}` }),
+      sent.has(waDigits(i.whatsapp)) ? el("span", { class: "muted small", text: "  sent" }) : null)));
+  }
+  workLoaders.push(loadWhatsApp);
+  $("wa-refresh").addEventListener("click", () => runScript("whatsapp-candidates", "work out today's WhatsApp list (reads only)"));
+  async function openLink(url, ask) {
+    if (ask && !confirm("Open this link in your browser?\n\n" + url.slice(0, 300))) return;
+    try { await invoke("open_link", { url }); } catch (e) { banner(String(e)); }
+  }
+  function whatsappButtons(d) {
+    if (d.kind !== "whatsapp" || !waDigits(d.to) || d.status === "Rejected") return [];
+    const ref = d.date + "|" + d.file;
+    const done = workEntries.some((e) => (e.fields || {}).draft === ref);
+    const cand = ((waToday && waToday.items) || []).find((i) => waDigits(i.whatsapp) === waDigits(d.to)) || {};
+    return [
+      el("button", { class: "tone t-green", text: "Open in WhatsApp", title: "Opens WhatsApp with this text filled in. Nothing is sent until you press Send there.", onclick: () => openLink(waLink(d.to, d.body), false) }),
+      el("button", { class: "tone t-teal", text: done ? "I sent it (logged)" : "I sent it", disabled: done, title: "You sent it yourself in WhatsApp. This logs it in the Work tab and the tracker (Outreach_Log, Channel WhatsApp).",
+        onclick: () => { goTab("work"); openDidForm("whatsapp", { name: d.to_name || cand.name || "", company: cand.company || "", email: cand.email || "", phone: d.to }, ref); } }),
+    ];
+  }
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };
