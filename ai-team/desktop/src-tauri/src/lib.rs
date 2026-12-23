@@ -33,6 +33,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-fetch-inbox", "Fetch new Zoho mail into ai-team\\inbox"),
     ("zoho-sync-outreach", "Log mail you sent from Zoho into outreach.md (reads Sent only)"),
+    ("zoho-check", "Daily mail check, read only: Inbox (bounces, replies), Sent and Drafts against your leads; the follow-up list"),
+    ("drafts-mark-sent", "Mark drafts you already sent from Zoho as Sent, reject leftover versions and drafts to suppressed addresses (this PC only)"),
     ("push-drafts", "Queue today's drafts for approval (Outcomora or approvals.csv)"),
     ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
     ("zoho-test", "Zoho key test: saves one test draft to yourself"),
@@ -886,6 +888,51 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
 
 /// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
 /// for zoho-make-drafts.ps1, which saves a Zoho DRAFT. Mosharaf still opens Zoho and presses Send.
+const EMAIL_KINDS: &[&str] = &["email", "follow_up", "invoice_reminder"];
+
+/// Address -> dates you sent mail to it (state\memory\outreach.md, written from Zoho Sent).
+fn outreach_sent(t: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let Ok(text) = fs::read_to_string(t.join("state").join("memory").join("outreach.md")) else { return m };
+    for line in text.lines() {
+        let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(|c| c.trim()).collect();
+        if cells.len() >= 3 && valid_date(cells[0]) && cells[2].contains('@') {
+            m.entry(cells[2].to_lowercase()).or_default().push(cells[0].to_string());
+        }
+    }
+    m
+}
+
+/// Why approving this email would make a second one to the same person, if it would.
+fn duplicate_email(rows: &[BTreeMap<String, String>], file: &str, to: &str, date: &str, sent: &BTreeMap<String, Vec<String>>) -> Option<String> {
+    let to = to.trim().to_lowercase();
+    if to.is_empty() || !valid_date(date) {
+        return None;
+    }
+    let d0 = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    let near = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|x| (x - d0).num_days().abs() <= 7).unwrap_or(false);
+    if let Some(days) = sent.get(&to) {
+        if let Some(d) = days.iter().filter(|d| d.as_str() >= date).min() {
+            return Some(format!("You already emailed {to} on {d} (Zoho Sent). Reject this draft instead."));
+        }
+    }
+    for r in rows {
+        let same = r.get("To").map(|x| x.trim().to_lowercase() == to).unwrap_or(false);
+        let other = r.get("File").map(|f| f != file).unwrap_or(true);
+        let st = r.get("Status").map(|s| s.as_str()).unwrap_or("");
+        let kind = r.get("Kind").map(|s| s.as_str()).unwrap_or("");
+        if same && other && EMAIL_KINDS.contains(&kind) && ["Approved", "InZoho", "Sent"].contains(&st) && near(r.get("Date").map(|s| s.as_str()).unwrap_or("")) {
+            let what = match st { "Sent" => "was sent", "InZoho" => "is in Zoho Drafts", _ => "is approved" };
+            return Some(format!(
+                "Another email to {to} {what} ({}, {}). Approve only one: reject that one first if this is the better version.",
+                r.get("Date").cloned().unwrap_or_default(),
+                r.get("File").cloned().unwrap_or_default()
+            ));
+        }
+    }
+    None
+}
+
 #[tauri::command]
 fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: String, status: String) -> Result<(), String> {
     if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
@@ -906,6 +953,13 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
 
     let csv_path = approvals_path(&t);
     let mut rows = read_approvals(&csv_path)?;
+    // One email per person per step: no second approval when another email to the same address is already
+    // approved, in Zoho Drafts or sent (on 22 Dec two follow-ups each reached BlueSwitch and Techmac).
+    if status == "Approved" && EMAIL_KINDS.contains(&jstr(&v, "kind").as_str()) {
+        if let Some(why) = duplicate_email(&rows, &file, &jstr(&v, "to"), &date, &outreach_sent(&t)) {
+            return Err(why);
+        }
+    }
     let mut found = false;
     for r in rows.iter_mut() {
         let same_file = r.get("File").map(|f| f == &file).unwrap_or(false);
@@ -1086,7 +1140,8 @@ fn overview(app: AppHandle, state: State<AppState>) -> Result<Overview, String> 
     let mut approved = 0;
     let mut oldest: Option<u64> = None;
     for d in &drafts {
-        if d.status == "Approved" {
+        // Only emails go to Zoho; an approved post, job application or connection note waits for you, not Zoho.
+        if d.status == "Approved" && ["email", "follow_up", "invoice_reminder"].contains(&d.kind.as_str()) {
             approved += 1;
         }
         if d.status != "Pending" || d.error.is_some() {
@@ -2779,6 +2834,10 @@ fn log_work(app: AppHandle, state: State<AppState>, kind: String, fields: serde_
     let id = format!("w{}-{:04x}", now.format("%Y%m%d%H%M%S"), (now.timestamp_subsec_nanos() ^ std::process::id()) & 0xffff);
     let entry = build_work_entry(&kind, &fields, now, id.clone())?;
     append_line(&work_log_path(&t), &entry)?;
+    let dref = jstr(&entry["fields"], "draft");
+    if !dref.is_empty() {
+        mark_draft_done(&t, &dref);
+    }
     let q = serde_json::json!({ "event": entry["event"], "key": format!("work|{id}"), "date": entry["date"], "fields": entry["fields"] });
     append_line(&t.join("state").join("tracker-queue.jsonl"), &q)?;
     let what: String = ["name", "company", "lead", "task", "url", "platform"]
@@ -2945,6 +3004,97 @@ fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<
 #[tauri::command]
 fn dashboard(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     read_json_bom(&team(&app, &state).join("state").join("dashboard.json"))
+}
+
+// ---------- drop a lead (declined, bad lead, bounced): suppression list, drafts rejected, tracker marked ----------
+
+/// An email address or a domain (example.com or @example.com), lower case.
+fn lead_key(s: &str) -> Option<String> {
+    let k = s.trim().trim_start_matches('@').to_lowercase();
+    let ok = !k.is_empty()
+        && k.len() <= 200
+        && k.contains('.')
+        && k.chars().all(|c| c.is_ascii_alphanumeric() || "._%+-@".contains(c))
+        && k.matches('@').count() <= 1
+        && !k.starts_with('.')
+        && !k.ends_with('.');
+    ok.then_some(k)
+}
+
+/// Puts an address or domain on state\suppression.csv (no agent drafts to it again), rejects its pending and approved
+/// email and WhatsApp drafts, and queues "Dropped: <reason>" for the lead's Leads_Final row. Your press only.
+#[tauri::command]
+fn drop_lead(app: AppHandle, state: State<AppState>, lead: String, reason: String) -> Result<u32, String> {
+    let key = lead_key(&lead).ok_or("Type the lead's email address or website domain.")?;
+    let reason: String = reason.chars().filter(|c| !c.is_control() && *c != ',' && *c != '"').take(80).collect::<String>().trim().to_string();
+    let reason = if reason.is_empty() { "dropped by you".to_string() } else { reason };
+    let t = team(&app, &state);
+    let supp = t.join("state").join("suppression.csv");
+    let have = fs::read_to_string(&supp).unwrap_or_default();
+    let already = have.lines().any(|l| l.split(',').next().map(|a| a.trim().trim_matches('"').trim_start_matches('@').to_lowercase() == key).unwrap_or(false));
+    if !already {
+        use std::io::Write;
+        let new = !supp.exists() || have.trim().is_empty();
+        let mut f = fs::OpenOptions::new().create(true).append(true).open(&supp).map_err(|e| e.to_string())?;
+        if new {
+            writeln!(f, "address,reason,date").map_err(|e| e.to_string())?;
+        } else if !have.ends_with('\n') {
+            writeln!(f).map_err(|e| e.to_string())?;
+        }
+        writeln!(f, "{key},{reason},{}", today()).map_err(|e| e.to_string())?;
+    }
+    // Reject its drafts that could still go out.
+    let csv_path = approvals_path(&t);
+    let mut rows = read_approvals(&csv_path)?;
+    let mut n = 0;
+    for r in rows.iter_mut() {
+        let to = r.get("To").map(|x| x.trim().to_lowercase()).unwrap_or_default();
+        let hit = if key.contains('@') { to == key } else { to.ends_with(&format!("@{key}")) };
+        let kind = r.get("Kind").map(|s| s.as_str()).unwrap_or("");
+        let st = r.get("Status").map(|s| s.as_str()).unwrap_or("");
+        if hit && (EMAIL_KINDS.contains(&kind) || kind == "whatsapp") && ["Pending", "Approved"].contains(&st) {
+            r.insert("Status".into(), "Rejected".into());
+            n += 1;
+        }
+    }
+    if n > 0 {
+        write_approvals(&csv_path, &rows)?;
+    }
+    if key.contains('@') {
+        let q = serde_json::json!({ "event": "lead_dropped", "key": format!("dropped|{key}"), "date": today(), "fields": { "date": today(), "email": key, "reason": reason } });
+        append_line(&t.join("state").join("tracker-queue.jsonl"), &q)?;
+    }
+    write_audit(&t, &[("Action", "lead_dropped"), ("File", key.as_str()), ("Note", &format!("{reason}; {n} draft(s) rejected; by you in the app"))]);
+    Ok(n)
+}
+
+/// Last daily mail check (state\zoho-check.json from scripts\zoho-check.ps1): follow-ups, bounces, replies, Zoho drafts.
+#[tauri::command]
+fn mail_check(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    read_json_bom(&team(&app, &state).join("state").join("zoho-check.json"))
+}
+
+/// Marks an approved post, job application, connection note, bid or WhatsApp draft as done (Sent) once you logged
+/// that you did it yourself, so it no longer waits in Drafts.
+fn mark_draft_done(t: &Path, draft_ref: &str) {
+    let Some((date, file)) = draft_ref.split_once('|') else { return };
+    if !valid_date(date) || !safe_name(file) {
+        return;
+    }
+    let p = approvals_path(t);
+    let Ok(mut rows) = read_approvals(&p) else { return };
+    let mut changed = false;
+    for r in rows.iter_mut() {
+        if r.get("File").map(|f| f == file).unwrap_or(false) && r.get("Date").map(|d| d == date).unwrap_or(true) {
+            if ["Pending", "Approved", "InZoho"].contains(&r.get("Status").map(|s| s.as_str()).unwrap_or("")) {
+                r.insert("Status".into(), "Sent".into());
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let _ = write_approvals(&p, &rows);
+    }
 }
 
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
@@ -3432,7 +3582,9 @@ pub fn run() {
             whatsapp_list,
             save_jobs,
             jobs_found,
-            dashboard
+            dashboard,
+            drop_lead,
+            mail_check
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");
@@ -3450,6 +3602,25 @@ mod tests {
         assert!(!safe_name("a\\b.json"));
         assert!(!safe_name(".."));
         assert!(!safe_name(""));
+    }
+
+    #[test]
+    fn one_email_per_person() {
+        let row = |file: &str, to: &str, st: &str, date: &str| -> BTreeMap<String, String> {
+            [("File", file), ("To", to), ("Status", st), ("Date", date), ("Kind", "follow_up")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let rows = vec![row("a.json", "Piyush@techmac.com", "InZoho", "2026-12-22"), row("b.json", "x@y.com", "Rejected", "2026-12-22")];
+        let mut sent = BTreeMap::new();
+        assert!(duplicate_email(&rows, "c.json", "piyush@techmac.com", "2026-12-22", &sent).is_some());
+        assert!(duplicate_email(&rows, "a.json", "piyush@techmac.com", "2026-12-22", &sent).is_none());
+        assert!(duplicate_email(&rows, "c.json", "x@y.com", "2026-12-22", &sent).is_none());
+        sent.insert("x@y.com".to_string(), vec!["2026-12-23".to_string()]);
+        assert!(duplicate_email(&rows, "c.json", "x@y.com", "2026-12-22", &sent).unwrap().contains("already emailed"));
+        assert!(duplicate_email(&rows, "c.json", "x@y.com", "2026-12-27", &sent).is_none());
+        assert_eq!(lead_key(" Hello@RetentionControl.com "), Some("hello@retentioncontrol.com".into()));
+        assert_eq!(lead_key("@maple.ca"), Some("maple.ca".into()));
+        assert!(lead_key("a,b@c.com").is_none());
+        assert!(lead_key("nodot").is_none());
     }
 
     #[test]

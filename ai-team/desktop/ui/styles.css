@@ -231,3 +231,5 @@ table.audit td.mono { font-family: var(--mono); }
 .tgt-grid { display: grid; grid-template-columns: 1fr 2.4fr repeat(6, minmax(60px, .8fr)); gap: 3px 10px; font-size: 13px; align-items: baseline; }
 .tgt-grid .h { font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
 .bad-text { color: var(--danger); font-weight: 600; } .ok-text { color: var(--ok); }
+.mc-grid { margin-top: 6px; }
+.mc-grid h3 { margin: 6px 0 4px; font-size: 13px; }

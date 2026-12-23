@@ -197,6 +197,34 @@
 
     <!-- Drafts -->
     <section class="view" id="view-work" hidden>
+      <div class="card" id="mail-card">
+        <div class="row between">
+          <h2>Follow-ups and mail check <span class="muted small" id="mc-when"></span></h2>
+          <button class="tone t-indigo" id="mc-run" data-runs="1" title="Reads Zoho Sent, Inbox and Drafts (read only), then matches them with your leads. Sends nothing.">Check Zoho now</button>
+        </div>
+        <div class="small" id="mc-sum"></div>
+        <div class="grid2 mc-grid">
+          <div>
+            <h3>Follow-ups due</h3>
+            <ul class="glist scrollbox short" id="mc-due"></ul>
+            <h3 class="gap">Coming up</h3>
+            <ul class="glist scrollbox short" id="mc-next"></ul>
+          </div>
+          <div>
+            <h3>Zoho drafts to delete (already sent or dropped)</h3>
+            <ul class="glist scrollbox short" id="mc-stale"></ul>
+            <h3 class="gap">Replied · Bounced</h3>
+            <ul class="glist scrollbox short" id="mc-rb"></ul>
+            <h3 class="gap">Drop a lead</h3>
+            <div class="row">
+              <input type="text" id="drop-lead" placeholder="email or domain" style="flex:1;min-width:160px">
+              <select id="drop-why" style="min-width:120px"><option>declined</option><option>bad lead</option><option>bounced</option><option>not a fit</option></select>
+              <button class="tone t-red" id="drop-go">Drop</button>
+            </div>
+            <div class="small muted" id="drop-status">No more emails or WhatsApp to them; their waiting drafts are rejected and Leads_Final says Dropped.</div>
+          </div>
+        </div>
+      </div>
       <div class="card" id="targets-card">
         <div class="row between">
           <h2>Targets vs actual <span class="muted small" id="tgt-when"></span></h2>

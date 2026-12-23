@@ -99,6 +99,33 @@ the desktop app's Scripts list. Mail to your own domains is skipped; add other a
 .\ai-team\scripts\zoho-sync-outreach.ps1
 ```
 
+## 4d. Sent mail, bounces, replies and follow-ups (daily mail check)
+
+Every morning and night `scripts\zoho-check.ps1` reads your Zoho **Inbox, Sent and Drafts** (read only: it never
+sends, moves, marks or deletes mail) and matches them with the leads you emailed:
+
+- A draft whose mail is already in Zoho Sent turns **Sent** and leaves the Approved list. A leftover pending version
+  of the same mail is rejected.
+- A bounce notice in the Inbox puts the address on `state\suppression.csv` and marks the lead **Dropped** in
+  Leads_Final. No agent drafts to it again, and its waiting drafts are rejected.
+- A reply from a lead stops its follow-ups: waiting follow-ups to that person are rejected (answer the reply).
+- A Zoho draft to someone you have already emailed since is listed as "delete this Zoho draft" (the app never
+  deletes it for you).
+- **Work tab > Follow-ups and mail check** shows who is due their next email, who is coming up, replies and bounces.
+  **Check Zoho now** runs it at once. **Drop a lead** (or **Drop lead** on a draft) is for a lead who declined or is
+  a bad lead.
+- Approving a second email to the same person within 7 days, or to someone Zoho Sent shows you already emailed, is
+  refused with the reason. Reject the other version first if the new one is better.
+- "I posted it", "I applied", "I sent it" on a draft also mark that draft Sent.
+
+Run it by hand:
+
+```powershell
+cd D:\automation
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-sync-outreach.ps1
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\zoho-check.ps1
+```
+
 ## 4c. Your Google Sheets tracker and Outcomora get the same updates
 - **Outcomora:** each outreach sync sends that day's sent-mail count to the Automation 90D KPIs
   (`/api/agent/metrics`), and the night run sends the full KPI row. Needs `OUTCOMORA_URL` and `AGENT_TOKEN`.

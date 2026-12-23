@@ -15,7 +15,8 @@
     "work_hunt": "A marketplace bid, DM or other client-hunt step you did yourself",
     "work_seo": "An SEO or client work task you did (Type SEO or Client work)",
     "lead_added": "A new lead from a list you imported (Work tab > Import leads)",
-    "site_draft": "A website draft the team put on your site as an unpublished draft (you publish it)"
+    "site_draft": "A website draft the team put on your site as an unpublished draft (you publish it)",
+    "lead_dropped": "A lead you dropped in the app (declined, bad lead) or whose email bounced"
   },
   "rules": [
     {
@@ -142,6 +143,12 @@
       "what": "One row per website draft put on a site (Type SEO for your sites, Client work for a client's)",
       "match": { "Date": "{e.date}", "Site or client": "{e.site}", "Task": "{e.task}" },
       "set": { "Type": "{e.type}", "Link or PR": "{e.link}", "Status": "{e.status}" }
+    },
+    {
+      "id": "lead-dropped", "event": "lead_dropped", "tab": "Leads_Final", "mode": "update",
+      "what": "Marks the lead dropped (found by Email): no more emails or WhatsApp to them",
+      "match": { "Email": "{e.email}" },
+      "set": { "Status": "Dropped: {e.reason}", "Next action": "None (dropped {e.date})" }
     }
   ]
 }
