@@ -1443,6 +1443,7 @@
         el("button", { class: "primary", text: "Save", onclick: saveDid }),
         el("button", { text: "Cancel", onclick: () => { box.hidden = true; didKind = null; } })));
     box.hidden = false;
+    box.scrollIntoView({ block: "nearest" });
     const first = box.querySelector("input,select"); if (first) first.focus();
   }
 
@@ -1554,6 +1555,41 @@
         onclick: () => { goTab("work"); openDidForm("whatsapp", { name: d.to_name || cand.name || "", company: cand.company || "", email: cand.email || "", phone: d.to }, ref); } }),
     ];
   }
+
+
+  // Jobs: paste jobs, let lead-growth find more, see each application and mark it applied yourself.
+  async function loadJobs() {
+    const [drafts, found] = await Promise.all([invoke("list_drafts", { days: 14 }), invoke("jobs_found", { days: 7 })]);
+    const apps = drafts.filter((d) => d.kind === "job_application");
+    const logged = new Set(workEntries.filter((e) => e.kind === "applied").map((e) => (e.fields || {}).draft).filter(Boolean));
+    $("jobs-apps").replaceChildren(...(apps.length ? apps.map((d) => {
+      const ref = d.date + "|" + d.file, done = logged.has(ref);
+      const link = d.target_url || (/^https:\/\//.test(d.to || "") ? d.to : "");
+      const state = done ? "Applied" : d.status;
+      return el("li", { class: "work-item " + (done ? "ok" : d.risk_flags.includes("region_check") ? "warn" : "") },
+        el("span", {}, el("span", { class: "w-kind", text: state }), el("span", { text: `${d.to_name || "(company?)"}: ${d.subject || ""}` }), el("span", { class: "muted small", text: "  " + d.date + (d.risk_flags.includes("region_check") ? "  region_check" : "") })),
+        el("span", {},
+          link ? el("button", { text: "Open", onclick: () => openLink(link, true) }) : null,
+          done ? null : el("button", { class: "tone t-teal", text: "I applied", onclick: () => openDidForm("applied", { company: d.to_name || "", role: d.subject || "", link, platform: d.channel === "upwork" ? "Upwork" : d.channel || "" }, ref) }),
+          d.status === "Pending" && !done ? el("button", { text: "Skip", title: "Rejects the draft.", onclick: async () => { await call("set_draft_status", { date: d.date, file: d.file, status: "Rejected" }); loadJobs(); } }) : null));
+    }) : [el("li", { class: "muted", text: "No job application drafts in the last 14 days." })]));
+    const draftedLinks = new Set(apps.map((d) => d.target_url || d.to).filter(Boolean));
+    $("jobs-found").replaceChildren(...(found.length ? found.map((j) => el("li", { class: "work-item" },
+      el("span", { text: `${j.title || "(no title)"}, ${j.company || ""} · ${j.platform || ""} · ${j.location || ""}${draftedLinks.has(j.link) ? "  (drafted)" : ""}` }),
+      /^https:\/\//.test(j.link || "") ? el("button", { text: "Open", onclick: () => openLink(j.link, true) }) : null)) : [el("li", { class: "muted", text: "Nothing found yet. Press Find jobs now, or the evening plan does it." })]));
+  }
+  workLoaders.push(loadJobs);
+  $("jobs-save").addEventListener("click", async () => {
+    try { const n = await invoke("save_jobs", { text: $("jobs-paste").value }); $("jobs-paste").value = ""; $("jobs-status").textContent = "Saved as " + n + ". The evening plan drafts applications for them."; }
+    catch (e) { $("jobs-status").textContent = String(e); }
+  });
+  $("jobs-find").addEventListener("click", () => {
+    if (!confirm("Ask lead-growth to find today's jobs and draft applications now? It reads job boards and writes drafts. It never applies.")) return;
+    addItem({ kind: "agent", agent: "lead-growth", engine: "auto", files: [], links: [], target: "",
+      task: "Find today's jobs (write outbox\\reports\\<today>-jobs.csv), then draft job applications for today's job list. Draft only.",
+      label: "lead-growth: find today's jobs and draft applications" });
+    $("jobs-status").textContent = "Queued. Results show here when it is done.";
+  });
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
   const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"] };

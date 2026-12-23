@@ -12,8 +12,15 @@ Inputs: ai-team\state\memory\offers.md, company-facts.md, outreach.md, the KPI r
 lead-data-ads (ai-team\outbox\reports\*-kpi.md), job lists in ai-team\inbox\leads\jobs-*.csv or .txt.
 Weekly (Sunday): ai-team\outbox\reports\<today>-growth-memo.md: pipeline, what worked, what to
 stop, one experiment for next week with a success measure.
+Job list: today's list is every ai-team\inbox\leads\jobs-<today>*.txt or .csv (links and notes Mosharaf pasted in
+the app's Work tab) plus ai-team\outbox\reports\<today>-jobs.csv. When the task says to find jobs, search public job
+boards and company career pages (read-only) for remote full-time or contract roles posted in the last 3 days that fit
+(WordPress, Shopify, Next.js, headless, technical SEO), skip any limited to India or Pakistan, and write
+ai-team\outbox\reports\<today>-jobs.csv with the header title,company,platform,link,location,posted,fit_note (one
+row per job you read yourself, max 15, link = the job's own page). Never apply, sign up or log in anywhere.
 Evening: for each job in today's job list that fits (WordPress, Shopify, Next.js, headless,
-technical SEO) and is not limited to India or Pakistan, draft a job_application JSON: 80 to 150 words, first line about their
+technical SEO) and is not limited to India or Pakistan, draft a job_application JSON (to_name = company, subject = role,
+target_url = the job's link): 80 to 150 words, first line about their
 problem, one relevant proof point from company-facts.md, one question back.
 Use only the phone number and links in company-facts.md.
 Proposals: kind proposal, with scope, timeline, price only if Mosharaf gave it.

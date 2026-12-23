@@ -851,7 +851,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
-                    note: ["duplicate_note", "whatsapp_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                 }),
                 Err(e) => out.push(Draft {
@@ -2894,6 +2894,52 @@ fn whatsapp_list(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     read_json_bom(&team(&app, &state).join("state").join("whatsapp-candidates.json"))
 }
 
+// ---------- jobs (Work tab): jobs you paste, jobs the team found, and the ones you applied to ----------
+
+/// Saves the job links or notes you pasted as ai-team\inbox\leads\jobs-<today>-<time>.txt (lead-growth reads it).
+#[tauri::command]
+fn save_jobs(app: AppHandle, state: State<AppState>, text: String) -> Result<String, String> {
+    let clean: String = text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\r' || *c == '\t').collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return Err("Paste at least one job link or title.".into());
+    }
+    if clean.len() > 20_000 {
+        return Err("That is over 20,000 characters. Paste fewer jobs at a time.".into());
+    }
+    let t = team(&app, &state);
+    let dir = t.join("inbox").join("leads");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = format!("jobs-{}-{}.txt", today(), chrono::Local::now().format("%H%M%S"));
+    fs::write(dir.join(&name), clean.replace("\r\n", "\n").replace('\n', "\r\n") + "\r\n").map_err(|e| e.to_string())?;
+    write_audit(&t, &[("Action", "jobs_saved"), ("File", name.as_str()), ("Note", &format!("{} line(s)", clean.lines().count()))]);
+    Ok(name)
+}
+
+/// Jobs the team found (outbox\reports\<date>-jobs.csv), newest day first, last `days` days.
+#[tauri::command]
+fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
+    let dir = team(&app, &state).join("outbox").join("reports");
+    let now = chrono::Local::now().date_naive();
+    let mut out = vec![];
+    for i in 0..days.unwrap_or(7).clamp(1, 31) as i64 {
+        let d = (now - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+        let Ok(mut rdr) = csv::ReaderBuilder::new().flexible(true).from_path(dir.join(format!("{d}-jobs.csv"))) else { continue };
+        let headers: Vec<String> = rdr.headers().map(|h| h.iter().map(|x| x.trim().to_lowercase()).collect()).unwrap_or_default();
+        for rec in rdr.records().flatten().take(50) {
+            let mut o = serde_json::Map::new();
+            o.insert("date".into(), serde_json::Value::String(d.clone()));
+            for (h, v) in headers.iter().zip(rec.iter()) {
+                if ["title", "company", "platform", "link", "location", "posted", "fit_note"].contains(&h.as_str()) {
+                    o.insert(h.clone(), serde_json::Value::String(v.chars().take(300).collect()));
+                }
+            }
+            out.push(serde_json::Value::Object(o));
+        }
+    }
+    out
+}
+
 // ---------- reliability: Pause all, job state, audit log, days off, alerts, start with Windows ----------
 
 fn new_job_id() -> String {
@@ -3376,7 +3422,9 @@ pub fn run() {
             import_leads,
             leads_summary,
             open_link,
-            whatsapp_list
+            whatsapp_list,
+            save_jobs,
+            jobs_found
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Webtricker AI Team app");

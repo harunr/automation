@@ -226,6 +226,22 @@
           <ul class="glist" id="wa-list"></ul>
         </div>
       </div>
+      <div class="card" id="jobs-card">
+        <div class="row between">
+          <h2>Jobs</h2>
+          <div class="row">
+            <button class="tone t-indigo" id="jobs-find" data-runs="1" title="lead-growth searches job boards (read only), writes today's list and drafts applications. It never applies.">Find jobs now</button>
+          </div>
+        </div>
+        <p class="muted small">No India or Pakistan jobs (drafts that mention them are flagged region_check). The team finds and drafts; you apply yourself, then press I applied.</p>
+        <label for="jobs-paste">Add jobs you found (one link or title per line)</label>
+        <textarea id="jobs-paste" rows="3" placeholder="https://www.upwork.com/jobs/... or Company - Role - link"></textarea>
+        <div class="row"><button id="jobs-save">Save to today's job list</button><span class="small" id="jobs-status"></span></div>
+        <h3 class="gap">Applications (last 14 days)</h3>
+        <ul class="glist scrollbox" id="jobs-apps"></ul>
+        <h3 class="gap">Found by the team (last 7 days)</h3>
+        <ul class="glist scrollbox short" id="jobs-found"></ul>
+      </div>
     </section>
 
     <section class="view" id="view-drafts" hidden>
