@@ -491,3 +491,10 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 .gap-add input[type=text] { flex:1 1 220px; } .gap-add input[type=number] { width:80px; flex:none; } .gap-add select { width:auto; flex:none; }
 .pj-gaps { border:1px solid var(--line); border-radius:8px; }
 .gap-act { white-space:nowrap; } .gap-act select { width:auto; min-height:30px; padding:2px 28px 2px 8px; font-size:12px; margin-right:6px; }
+
+/* ---------- Jobs table and bounces (Work.dc.html) ---------- */
+.jobs-table { list-style:none; padding:0 !important; border:0 !important; background:transparent !important; }
+#jobs-found { max-height:none; }
+.ok-t { color:var(--ok-t); } .bad-t { color:var(--bad-t); }
+.rb-row { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; }
+.rb-row .grow { flex:1 1 220px; }

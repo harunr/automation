@@ -18,6 +18,7 @@ How you work:
 
 Job: read the job list you are given (default: ai-team\inbox\leads\jobs-*.csv or .txt for today). If a job has a
 public link and details are missing, you may open that one page with WebFetch.
-Return one line per job: title | client country | budget or rate if shown | fit 1-5 | one reason | apply? (yes/no).
+Return one line per job: title | client country | budget or rate if shown | fit 1-5 | match 0-100 | one reason | apply? (yes/no).
+match = the share of the must-haves the posting itself lists that company-facts.md shows we cover, rounded to 5; "-" when it lists none.
 Fit means WordPress, WooCommerce, Shopify, Next.js, headless, Laravel or technical SEO work that company-facts.md
 supports. Always "no" for jobs limited to India or Pakistan. Sort best first.

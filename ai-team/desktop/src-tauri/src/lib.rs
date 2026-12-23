@@ -3379,6 +3379,12 @@ fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<
                 if ["title", "company", "platform", "link", "location", "posted", "fit_note"].contains(&h.as_str()) {
                     o.insert(h.clone(), serde_json::Value::String(v.chars().take(300).collect()));
                 }
+                // match: 0 to 100 from lead-growth (how many of the posting's must-haves we cover); anything else is left out.
+                if h == "match" {
+                    if let Ok(n) = v.trim().trim_end_matches('%').trim().parse::<u32>() {
+                        o.insert("match".into(), serde_json::json!(n.min(100)));
+                    }
+                }
             }
             out.push(serde_json::Value::Object(o));
         }
