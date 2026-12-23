@@ -202,3 +202,54 @@ main { padding:24px; }
 .session-btn:hover:not(:disabled) { background:var(--s2); border-color:transparent; color:var(--ink); }
 .session-btn:active:not(:disabled) { transform:none; box-shadow:none; }
 .session-btn.active { background:var(--pri-s); border-color:var(--pri); }
+
+/* ---------- Command screen (Command.dc.html): task and live output on the left, history and runs on the right ---------- */
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.xs { font-size:12px; line-height:16px; } .dim { color:var(--ink3); } .sp { flex:1 1 auto; }
+.row.nw { flex-wrap:nowrap; } .row.nw select { flex:1 1 auto; min-width:0; }
+button.lg { min-height:44px; padding:11px 18px; font-size:15px; }
+button.s { min-height:30px; padding:4px 10px; font-size:13px; }
+.glance-strip { margin:0 0 16px; }
+.cmd-grid { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+.cmd-main { flex:2 1 560px; min-width:0; display:flex; flex-direction:column; gap:24px; }
+.cmd-side { flex:1 1 340px; min-width:0; display:flex; flex-direction:column; gap:24px; }
+.cmd-grid .card { margin:0; padding:20px; }
+.task-card { display:flex; flex-direction:column; gap:16px; }
+.task-card h1 { margin:0; }
+.task-card textarea#task { font-size:15px; line-height:24px; padding:12px; width:100%; }
+.lead-picks { display:flex; flex-wrap:wrap; gap:8px; }
+.pick { appearance:none; display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--sf);
+  color:var(--ink); font:600 13px/18px Inter,"Segoe UI",sans-serif; cursor:pointer; box-shadow:none; }
+.pick:hover:not(:disabled) { border-color:var(--c); background:var(--sf); color:var(--ink); }
+.pick:active:not(:disabled) { transform:none; background:var(--sf); color:var(--c); box-shadow:inset 0 0 0 1px var(--c),inset 0 3px 4px rgba(10,8,40,.14); }
+.pick[aria-pressed="true"], .pick[aria-pressed="true"]:hover:not(:disabled) { border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c),inset 0 3px 4px rgba(10,8,40,.14); color:var(--c); }
+.pick .rh { --c:inherit; background:var(--c); }
+.agent-select { max-width:320px; font-size:13px; }
+.task-card .quick { display:flex; flex-wrap:wrap; gap:8px; margin:0; }
+.task-card .quick:empty { display:none; }
+.task-card .quick button { min-height:30px; padding:4px 10px; font-size:13px; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.pair { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+.pair .lab, .lab { display:flex; flex-direction:column; gap:6px; flex:1 1 160px; margin:0; font:600 13px/18px Inter,"Segoe UI",sans-serif; }
+.pair select { width:100%; min-width:0; }
+.act-row { border-top:1px solid var(--line); padding-top:16px; margin-top:0; gap:8px; align-items:center; }
+.act-row #voice-lang { min-width:0; width:auto; font-size:13px; min-height:36px; }
+.task-card .chips { margin:0; } .task-card .voice-status { margin:0; min-height:0; } .task-card .voice-status:empty { display:none; }
+.task-card .link-row { margin:0; }
+.session-card { display:flex; flex-direction:column; gap:12px; }
+.head-row { margin:0; gap:8px; align-items:center; } .head-row h2 { margin:0; }
+.session-card .runstat { margin:0; }
+.output.thread { height:400px; min-height:240px; max-height:none; resize:vertical; padding:16px; border-radius:8px; }
+.thread .item { border:1px solid rgba(213,218,238,.14); border-radius:8px; padding:10px 12px; margin:0 0 10px; background:rgba(255,255,255,.02); }
+.thread .item.running { border-color:#918DFA; }
+.thread .item.failed, .thread .item.stopped, .thread .item.interrupted { border-color:#F5757F; }
+.thread .item-head strong { color:#ECEEF8; }
+.thread .status { font:600 11px/16px Inter,"Segoe UI",sans-serif; padding:1px 8px; border-radius:999px; background:rgba(255,255,255,.08); color:#D5DAEE; }
+.thread .status.done { background:#12382C; color:#74DDAE; } .thread .status.failed, .thread .status.stopped { background:#45202A; color:#FFA1A8; } .thread .status.running { background:#292857; color:#B4B1FE; }
+.thread .muted, .output .muted { color:#8E97B8; }
+.cmd-side .history { border:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:8px; }
+.cmd-side .session-list { max-height:420px; }
+.runs-card { display:flex; flex-direction:column; gap:12px; }
+.runs-card h2, .runs-card h3 { margin:0; } .runs-card .row { margin:0; }
+.runs-card .row button { min-width:112px; }
+.runs-card .agents { margin:0; }
+@media (max-width:1100px) { .cmd-main, .cmd-side { flex-basis:100%; } }

@@ -91,6 +91,7 @@
     }
   }
   addEventListener("click", (e) => {
+    if (!e.isTrusted && clickBtn) return;   // a button that presses another (Run script): the state stays on the one you pressed
     const b = e.target && e.target.closest ? e.target.closest("button") : null;
     clickBtn = b && !b.classList.contains("tab") && !b.classList.contains("tx") && !b.disabled ? b : null;
     clickTrack = clickBtn ? track(clickBtn) : null;
@@ -167,5 +168,69 @@
     wired = true;
     const tb = document.getElementById("theme-toggle");
     if (tb) tb.addEventListener("click", toggleTheme);
+  });
+})();
+
+// ---------- Command screen helpers (design look; the app's own controls stay the source of truth) ----------
+(() => {
+  "use strict";
+  const LEAD_CLASS = { engineer: "L-eng", seo: "L-seo", growth: "L-gro", marketing: "L-mar", ecommerce: "L-eco", developer: "L-dev", collections: "L-col", communication: "L-com", "data-ads": "L-dat" };
+  const NICE = { seo: "SEO", "data-ads": "Data & Ads" };
+  const nice = (k) => NICE[k] || k.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  window.wtLeadClass = (agent) => { const k = String(agent || "").replace(/^(lead|worker)-/, ""); return LEAD_CLASS[k.startsWith("data-ads") ? "data-ads" : k.split("-")[0]] || "L-eng"; };
+  // Lead buttons: one per lead in the Agent list. A press sets the Agent list, as if you picked it there.
+  function drawPicks() {
+    const sel = document.getElementById("agent"), box = document.getElementById("lead-picks");
+    if (!sel || !box) return;
+    const leads = [...sel.options].map((o) => o.value).filter((v) => v.startsWith("lead-"));
+    const have = [...box.children].map((b) => b.dataset.agent).join("|");
+    if (have !== leads.join("|")) {
+      box.replaceChildren(...leads.map((a) => {
+        const k = a.slice(5), b = document.createElement("button");
+        b.type = "button"; b.className = "pick " + (LEAD_CLASS[k] || "L-eng"); b.dataset.agent = a;
+        const r = document.createElement("span"); r.className = "rh"; r.setAttribute("aria-hidden", "true");
+        b.append(r, document.createTextNode(nice(k)));
+        b.addEventListener("click", () => { sel.value = a; sel.dispatchEvent(new Event("change", { bubbles: true })); syncPicks(); });
+        return b;
+      }));
+    }
+    syncPicks();
+  }
+  function syncPicks() {
+    const sel = document.getElementById("agent"), box = document.getElementById("lead-picks");
+    if (!sel || !box) return;
+    for (const b of box.children) b.setAttribute("aria-pressed", b.dataset.agent === sel.value ? "true" : "false");
+  }
+  // Scripts as a list and one Run script button: it presses that script's own button, so the run is the same.
+  function drawScripts() {
+    const box = document.getElementById("scripts"), pick = document.getElementById("script-pick");
+    if (!box || !pick) return;
+    const btns = [...box.querySelectorAll("button")];
+    const names = btns.map((b) => b.textContent.trim());
+    if ([...pick.options].map((o) => o.value).join("|") === names.join("|")) return;
+    const prev = pick.value;
+    pick.replaceChildren(...btns.map((b) => { const o = document.createElement("option"); o.value = b.textContent.trim(); o.textContent = o.value; o.title = b.title || ""; return o; }));
+    if (names.includes(prev)) pick.value = prev;
+    noteScript();
+  }
+  function noteScript() {
+    const box = document.getElementById("scripts"), pick = document.getElementById("script-pick"), note = document.getElementById("script-note");
+    if (!box || !pick || !note) return;
+    const b = [...box.querySelectorAll("button")].find((x) => x.textContent.trim() === pick.value);
+    note.textContent = b && b.title ? b.title : "Pick a script to see what it does.";
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    const sel = document.getElementById("agent"), box = document.getElementById("scripts");
+    if (sel) { new MutationObserver(drawPicks).observe(sel, { childList: true, subtree: true }); sel.addEventListener("change", syncPicks); }
+    if (box) new MutationObserver(drawScripts).observe(box, { childList: true, subtree: true });
+    const pick = document.getElementById("script-pick"), run = document.getElementById("script-run");
+    if (pick) pick.addEventListener("change", noteScript);
+    if (run) run.addEventListener("click", () => {
+      const b = [...(box ? box.querySelectorAll("button") : [])].find((x) => x.textContent.trim() === (pick && pick.value));
+      if (b) b.click();
+    });
+    // the app sets the Agent list from a quick task or a hand-off without an event; keep the buttons in step
+    setInterval(syncPicks, 600);
+    drawPicks(); drawScripts();
   });
 })();
