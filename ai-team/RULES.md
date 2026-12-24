@@ -66,6 +66,8 @@ Website drafts (blog_post, blog_revision) add: "target" (id from config\targets.
 is allowed only for these two kinds; no <script>, no iframes, no AggregateRating or Review schema). A blog_revision
 names an existing slug from the target's content list and holds only the fields it changes; "why" says why.
 Website drafts reach the site only as UNPUBLISHED drafts after Mosharaf approves them; he publishes.
+A job_application draft also carries "cv_markdown": the CV tailored to that job, from state\memory\cv-facts.md only.
+The runner flags anything cv-facts.md doesn't show (cv_check, which blocks sending) and prints it to a PDF for review.
 A citation draft (kind citation, channel browser) is one directory or profile listing: "target" (project id),
 "target_url" = the submit or claim page, "subject" = the directory name, "body" = the listing text ready to paste
 (name, URL, descriptions, category, and address and phone only as written in state\memory\company-facts.md).

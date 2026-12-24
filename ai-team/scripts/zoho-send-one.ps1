@@ -37,15 +37,16 @@ $toLow = "$to".Trim().ToLower()
 $other = $rows | Where-Object { "$($_.To)".Trim().ToLower() -eq $toLow -and @('Sent', 'InZoho') -contains "$($_.Status)" -and "$($_.Date)" -ge $cut -and $_.File -ne $File } | Select-Object -First 1
 if ($other) { throw "Another email to $to is already $($other.Status) ($($other.Date) $($other.File)). Not sent; reject one of them first." }
 
-# A job application goes with your CV (JOB_CV_FILE), or not at all.
+# A job application goes with its tailored CV (or your default base CV), or not at all.
 $cv = $null
 if ("$($d.kind)" -eq 'job_application') {
-  $cv = Get-JobCv
-  if (-not $cv) { throw 'No CV to attach: set JOB_CV_FILE in config\.env to the full path of your CV (PDF or Word, up to 10 MB). Not sent.' }
+  $c = Get-DraftCv $d
+  if (-not $c) { throw 'No CV to attach: this job has no tailored CV and JOB_CV_FILE (your default CV in JOB_CV_DIR) is not set. Not sent.' }
+  $cv = $c.file
 }
 $h = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken)" }
 $msg = [ordered]@{ fromAddress = $env:ZOHO_FROM_ADDRESS; toAddress = $to; subject = "$($d.subject)"; content = "$($d.body)"; mailFormat = 'plaintext' }
-if ($cv) { $msg.attachments = @(Add-ZohoAttachment $cv $h) }
+if ($cv) { $msg.attachments = @(Add-ZohoAttachment $cv $h -AsCv) }
 $body = $msg | ConvertTo-Json -Depth 5
 Invoke-RestMethod -Method Post -Uri "$(Get-ZohoBase)/accounts/$($env:ZOHO_ACCOUNT_ID)/messages" -Headers $h `
   -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null

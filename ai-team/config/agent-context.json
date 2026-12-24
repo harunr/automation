@@ -10,7 +10,7 @@
     "lead-collections":   { "memory": ["outreach.md", "offers.md", "company-facts.md", "targets.md"], "inbox": ["leads"] },
     "lead-communication": { "memory": ["brand-voice.md", "company-facts.md", "outreach.md", "offers.md"], "inbox": ["mail", "chats"] },
     "lead-data-ads":      { "memory": ["outreach.md", "targets.md"], "inbox": ["ads"] },
-    "lead-growth":        { "memory": ["offers.md", "company-facts.md", "outreach.md", "targets.md"], "inbox": ["leads", "growth"] },
+    "lead-growth":        { "memory": ["offers.md", "company-facts.md", "outreach.md", "targets.md", "cv-facts.md"], "inbox": ["leads", "growth"] },
     "lead-marketing":     { "memory": ["brand-voice.md", "case-studies.md", "company-facts.md", "offers.md"], "inbox": ["marketing"] },
     "lead-seo":           { "memory": ["company-facts.md", "seo-*.md"], "inbox": ["seo"] },
     "lead-developer":     { "memory": ["company-facts.md"], "inbox": [] },
