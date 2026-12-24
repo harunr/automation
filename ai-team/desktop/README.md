@@ -318,8 +318,9 @@ Once set up, every Sunday's SEO run first reads Search Console and saves Dates.c
 Pages.csv (28 days) into `ai-team\inbox\seo\<project>\`. The Projects page draws Clicks from search from it.
 
 1. Google Cloud console: make a project, enable **Google Search Console API**, set up the OAuth consent screen
-   (External, Testing, add your own Google account as a test user), then Credentials > Create credentials >
-   OAuth client ID > **Desktop app**.
+   (External), then press **Publish app** so it is In production: a Testing app's sign-in stops working after 7 days.
+   Then Credentials > Create credentials > OAuth client ID > **Desktop app**. At sign-in Google says the app is not
+   verified, because it is your own: Advanced > Go to (your app's name).
 2. Put its client ID and secret in `config\.env` as `GSC_CLIENT_ID` and `GSC_CLIENT_SECRET`.
 3. Run `scripts\gsc-auth.ps1` once, sign in with the Google account that sees your sites, allow
    "View Search Console data". It saves the refresh token in Windows Credential Manager.
