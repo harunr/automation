@@ -30,6 +30,16 @@
   }
   window.wtToggleTheme = toggleTheme;
   applyTheme();
+  // Wire the switch now (this file loads at the end of <body>, so the button is there), before anything below can
+  // fail; DOMContentLoaded below is only the fallback.
+  let wired = false;
+  function wireTheme() {
+    const tb = document.getElementById("theme-toggle");
+    if (!tb || wired) return;
+    wired = true;
+    tb.addEventListener("click", toggleTheme);
+  }
+  wireTheme();
   if (media && media.addEventListener) media.addEventListener("change", () => { if (!chosen) applyTheme(); });
 
   // ---------- toasts ----------
@@ -106,9 +116,12 @@
   });
 
   const T = window.__TAURI__;
+  // Tauri 2 hands out window.__TAURI__.core frozen, so its invoke cannot be replaced (in strict mode that throws and
+  // stopped everything below it, the theme switch included). A new core object with the wrapped invoke takes its
+  // place on window.__TAURI__, which is not frozen; app.js reads invoke from it after this file runs.
   if (T && T.core && T.core.invoke) {
     const raw = T.core.invoke.bind(T.core);
-    T.core.invoke = function (cmd, args, opts) {
+    const wrapped = function (cmd, args, opts) {
       const p = raw(cmd, args, opts);
       const b = clickBtn, st = clickTrack;
       if (!b || !st || st.queued) return p;   // not from a click, or a queued run (its result comes with the run)
@@ -119,6 +132,11 @@
              (err) => { st.pending--; st.failed = st.failed == null ? err : st.failed; clearTimeout(lt); settle(b, st); });
       return p;
     };
+    try {
+      T.core = Object.assign({}, T.core, { invoke: wrapped });
+    } catch (_) {
+      try { Object.defineProperty(T, "core", { value: Object.assign({}, T.core, { invoke: wrapped }), configurable: true, writable: true }); } catch (_) { /* buttons keep their plain look; nothing else changes */ }
+    }
   }
   // A finished run says how it went, wherever you are in the app.
   if (T && T.event && T.event.listen) {
@@ -161,13 +179,9 @@
     if (b) b.textContent = total ? pct + "%" : "\u2013";
     if (f) f.style.width = (total ? pct : 0) + "%";
   };
-  let wired = false;
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme();
-    if (wired) return;
-    wired = true;
-    const tb = document.getElementById("theme-toggle");
-    if (tb) tb.addEventListener("click", toggleTheme);
+    wireTheme();
   });
 })();
 
