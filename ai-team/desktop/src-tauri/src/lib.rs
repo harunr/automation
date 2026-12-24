@@ -2938,14 +2938,16 @@ fn set_project(
     if !target_id_ok(&id) {
         return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
     }
-    let goal = goal.map(|g| g.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string());
-    if goal.as_ref().map(|g| g.chars().count() > 300).unwrap_or(false)
+    // A goal can be several lines: one numbered line per target ("1. ..."), each tracked on its own.
+    let goal = goal.map(|g| g.replace("\r\n", "\n").chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect::<String>()
+        .lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n").trim().to_string());
+    if goal.as_ref().map(|g| g.chars().count() > 2000 || g.lines().count() > 30).unwrap_or(false)
         || playbook.as_deref().map(|p| !PLAYBOOKS.contains(&p)).unwrap_or(false)
         || kind.as_deref().map(|k| !["own", "client"].contains(&k)).unwrap_or(false)
         || stage.map(|x| x > 5).unwrap_or(false)
         || url.as_deref().map(|u| !u.is_empty() && !web_url_ok(u)).unwrap_or(false)
     {
-        return Err("Check the goal (300 characters at most), playbook, type and stage.".into());
+        return Err("Check the goal (2,000 characters and 30 lines at most), playbook, type and stage.".into());
     }
     if repo.as_deref().map(|r| !r.is_empty() && !repo_ok(r)).unwrap_or(false) {
         return Err("The GitHub repo is owner/name, like harunr/outcomora.".into());
@@ -3254,6 +3256,20 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
     let rdir = t.join("outbox").join("reports");
     let mut names: Vec<String> = fs::read_dir(&rdir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
     names.sort();
+    // The newest <date>-<project>-kpis.json the lead wrote: one row per numbered goal (now, target, status, source).
+    let kpis: Vec<serde_json::Value> = names.iter().rev().find(|n| n.ends_with(&format!("-{id}-kpis.json")))
+        .and_then(|n| fs::read(rdir.join(n)).ok())
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
+        .and_then(|v| v.as_array().cloned())
+        .map(|a| a.iter().take(30).filter_map(|k| {
+            let n = k.get("n").and_then(|x| x.as_u64())?;
+            let cut = |key: &str, max: usize| jstr(k, key).chars().map(|c| if c.is_control() { ' ' } else { c }).take(max).collect::<String>();
+            let st = jstr(k, "status").to_lowercase();
+            let status = if ["done", "on track", "behind", "needs setup", "not started"].contains(&st.as_str()) { st } else { "not started".to_string() };
+            Some(serde_json::json!({ "n": n, "now": cut("now", 120), "target": cut("target", 120), "status": status, "source": cut("source", 160) }))
+        }).collect())
+        .unwrap_or_default();
+    let kpi_date = names.iter().rev().find(|n| n.ends_with(&format!("-{id}-kpis.json"))).map(|n| n.chars().take(10).collect::<String>()).unwrap_or_default();
     let mut reports = serde_json::Map::new();
     for kind in ["scope", "gaps", "plan", "measure", "report"] {
         let suffix = format!("-{id}-{kind}.md");
@@ -3268,6 +3284,8 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
         "sources": sources,
         "reports": reports,
         "gsc_weeks": weeks,
+        "kpis": kpis,
+        "kpi_date": kpi_date,
         "sales_weeks": sales,
     }))
 }

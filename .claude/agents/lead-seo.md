@@ -52,6 +52,11 @@ ai-team\inbox\seo\<project>\ (Search Console, GA4, Bing Webmaster, Ahrefs or Sem
 Dates.csv, Queries.csv and Pages.csv are written every Sunday by gsc-pull.ps1 from Search Console itself, so use their
 numbers as they are and say the date range: Dates.csv is the last 90 days, the other two the last 28).
 If a source is missing, write "needs setup: <source>" where its numbers would go. Never guess a number.
+Numbered goals: a project's goal can list numbered targets, one per line ("1. Domain Rating 0 to 10", "2. 30 citations
+live"). Treat each as its own KPI: the plan gives each one its gaps and a 30/60/90-day milestone, and each weekly measure
+writes outbox\reports\<today>-<project>-kpis.json, one object per numbered line: {"n", "now", "target", "status"
+(on track, behind, done, needs setup, not started), "source"}. A number comes only from an export, a tool you ran or
+a live page you read, named in source; with no data the status is needs setup. The project page shows this file.
 Steps:
 1. Audit (read only): give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, the market
    and up to 3 competitors (workers in parallel when you can). Check what they return, then write three reports:
