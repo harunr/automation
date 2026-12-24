@@ -1847,6 +1847,8 @@ struct TargetInfo {
     /// own or client (from onboarding), and which lead does what there.
     owner: String,
     leads: serde_json::Value,
+    /// Website plans that run for this site (website_new_post, website_refresh), as run-plan.ps1 reads them.
+    schedule: Vec<String>,
 }
 
 fn target_id_ok(id: &str) -> bool {
@@ -1893,6 +1895,7 @@ fn list_targets_in(t: &Path) -> Vec<TargetInfo> {
             snapshot_at,
             owner: jstr(cfg, "owner"),
             leads: cfg.get("leads").cloned().filter(|x| x.is_object()).unwrap_or_else(|| serde_json::json!({})),
+            schedule: target_schedule(cfg),
         });
     }
     out
@@ -2532,8 +2535,8 @@ fn clean_target_entry(e: &serde_json::Value, schedule: &[String]) -> Result<serd
         }
     }
     out["leads"] = serde_json::Value::Object(leads);
-    let can_write = adapter != "read-only";
-    let sched: Vec<String> = schedule.iter().filter(|p| SITE_PLANS.contains(&p.as_str()) && can_write).cloned().collect();
+    // A read-only site can have the plans too: its drafts stay in the app for you to copy (push-target-drafts skips it).
+    let sched: Vec<String> = schedule.iter().filter(|p| SITE_PLANS.contains(&p.as_str())).cloned().collect();
     out["schedule"] = serde_json::json!(sched);
     Ok(out)
 }
@@ -3362,6 +3365,44 @@ fn set_target_publish(app: AppHandle, state: State<AppState>, id: String, on: bo
     e.insert("allow".into(), serde_json::json!(allow));
     write_json_atomic(&p, &v)?;
     write_audit(&t, &[("Action", if on { "target_publish_on" } else { "target_publish_off" }), ("Target", id.as_str())]);
+    Ok(())
+}
+
+/// The website plans a target runs. No "schedule" key: sites the team can write drafts to get both (as run-plan.ps1).
+fn target_schedule(cfg: &serde_json::Value) -> Vec<String> {
+    match cfg.get("schedule").and_then(|s| s.as_array()) {
+        Some(a) => a.iter().filter_map(|x| x.as_str()).filter(|x| SITE_PLANS.contains(x)).map(|x| x.to_string()).collect(),
+        None if cfg.get("schedule").is_none() && ["agent-api", "wordpress"].contains(&jstr(cfg, "adapter").as_str()) => {
+            SITE_PLANS.iter().map(|x| x.to_string()).collect()
+        }
+        None => vec![],
+    }
+}
+
+/// Turns one website plan on or off for a site (config\\targets.json "schedule"). Drafts still wait for your Approve;
+/// a read-only site keeps them in the app.
+#[tauri::command]
+fn set_target_schedule(app: AppHandle, state: State<AppState>, id: String, plan: String, on: bool) -> Result<(), String> {
+    if !target_id_ok(&id) || !SITE_PLANS.contains(&plan.as_str()) {
+        return Err("Bad target or plan.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("config").join("targets.json");
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("That target is not in config\\targets.json.")?;
+    if e.get("type").and_then(|x| x.as_str()) != Some("site") {
+        return Err("Website plans are for sites only.".into());
+    }
+    let cfg = serde_json::Value::Object(e.clone());
+    let mut sched = target_schedule(&cfg);
+    sched.retain(|x| x != &plan);
+    if on {
+        sched.push(plan.clone());
+    }
+    sched.sort_by_key(|x| SITE_PLANS.iter().position(|p| p == x));
+    e.insert("schedule".into(), serde_json::json!(sched));
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", if on { "target_plan_on" } else { "target_plan_off" }), ("Target", id.as_str()), ("Note", plan.as_str())]);
     Ok(())
 }
 
@@ -4378,6 +4419,7 @@ pub fn run() {
             open_project_folder,
             set_target_paused,
             set_target_publish,
+            set_target_schedule,
             open_cv,
             gsc_sites,
             get_schedule,
@@ -4785,6 +4827,14 @@ mod tests {
     }
 
     #[test]
+    fn target_schedules() {
+        assert_eq!(target_schedule(&serde_json::json!({ "adapter": "wordpress" })), vec!["website_new_post", "website_refresh"]);
+        assert!(target_schedule(&serde_json::json!({ "adapter": "read-only" })).is_empty());
+        assert_eq!(target_schedule(&serde_json::json!({ "adapter": "read-only", "schedule": ["website_refresh", "deploy"] })), vec!["website_refresh"]);
+        assert!(target_schedule(&serde_json::json!({ "adapter": "wordpress", "schedule": [] })).is_empty());
+    }
+
+    #[test]
     fn onboarding_entries() {
         let e = serde_json::json!({ "name": "markupmarvel.com", "type": "site", "adapter": "wordpress", "site_url": "https://markupmarvel.com",
             "privacy": "public", "owner": "own", "mode": "live", "allow": ["read", "draft", "revise", "publish", "delete"],
@@ -4801,7 +4851,7 @@ mod tests {
         assert_eq!(clean_target_entry(&client, &[]).unwrap()["privacy"], "private");
         let mut ro = e.clone();
         ro["adapter"] = "read-only".into();
-        assert_eq!(clean_target_entry(&ro, &["website_refresh".into()]).unwrap()["schedule"], serde_json::json!([]));
+        assert_eq!(clean_target_entry(&ro, &["website_refresh".into(), "night".into()]).unwrap()["schedule"], serde_json::json!(["website_refresh"]));
         let mut bad = e.clone();
         bad["adapter"] = "ftp".into();
         assert!(clean_target_entry(&bad, &[]).is_err());

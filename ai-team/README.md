@@ -238,7 +238,10 @@ revise only), privacy (client sites are always private), leads and website sched
 what to change. Nothing is switched on until you press **Approve setup**: that adds the entry to
 `config\targets.json` in dry-run (old file kept as `targets.json.bak`) and starts `state\targets\<id>\rules.md`.
 Live mode stays your own edit. Website plans run for every site whose `schedule` lists them, each with the lead its
-`leads` names (`schedule.json` uses `"target": "*"`).
+`leads` names (`schedule.json` uses `"target": "*"`). Turn a plan on or off later with the **New post Tue + Thu** and
+**Refresh Wed** boxes on the site's row in Settings > Targets. A site with no write access (read-only, for example a
+headless Next.js site) can run them too: its drafts stay in Review for you to copy into the site, and its content list
+comes from the public sitemap (**Read post lists**).
 
 ## 5b3. Projects (a site with a goal, from audit to report)
 

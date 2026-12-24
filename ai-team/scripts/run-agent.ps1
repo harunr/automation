@@ -59,6 +59,9 @@ if ($Target) {
   $tb.Add("You may: $($allow -join ', '). Publishing, sending, deleting and deploying are always Mosharaf's. Put ""target"": ""$Target"" in every draft.")
   if ("$($targetCfg.type)" -eq 'site') {
     $tb.Add('Website drafts: kind blog_post (new post: subject = title, body = full HTML content, plus slug, seo_title <=60, seo_description <=160, focus_keyword, excerpt) or blog_revision (change to an existing post: slug from the snapshot, only the fields you change, why = the reason). channel website.')
+    if (@('agent-api', 'wordpress') -notcontains "$($targetCfg.adapter)") {
+      $tb.Add('This site has no write access: Mosharaf copies the approved draft into the site by hand, so give the full ready-to-paste content. Its content list comes from the public sitemap (titles from the address): open the page itself before you draft a blog_revision, and put its address in why.')
+    }
   }
   if ("$($targetCfg.type)" -eq 'research') {
     $tb.Add("Research target. Topics: $(@($targetCfg.topics) -join '; '). Write a report only, no drafts, to ai-team\outbox\reports\$Today-$Target-research.md (on engines that cannot write files, put the report in your answer; the runner saves it). Format: ## Question, ## Findings with one bullet per claim, each ending with (source: <URL>, read $Today), ## Not clear yet. A claim without a source does not go in. Never invent numbers or names.")

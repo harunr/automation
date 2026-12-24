@@ -1142,6 +1142,13 @@
           try { await call("set_target_publish", { id: t.id, on }); } catch (_) { e.target.checked = !on; }
           loadTargets();
         } }), " Publish after my Approve") : null,
+      ...(t.kind === "site" ? [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh Wed"]].map(([k, label]) =>
+        el("label", { class: "sm", title: (t.adapter === "agent-api" || t.adapter === "wordpress") ? "Drafts go to the site unpublished after your Approve." : "No write access: drafts stay in the app (Review) for you to copy." },
+          el("input", { type: "checkbox", "data-plan": k, checked: (t.schedule || []).includes(k), onchange: async (ev) => {
+            const on = ev.target.checked;
+            try { await invoke("set_target_schedule", { id: t.id, plan: k, on }); banner(`${t.name || t.id}: ${label} ${on ? "on" : "off"}.`); }
+            catch (err) { ev.target.checked = !on; banner(String(err)); }
+          } }), " " + label)) : []),
       el("button", { class: "tone t-violet", type: "button", text: "Board", title: "Jobs the leads handed each other on this target", onclick: () => showBoard(t.id, t.name || t.id) }))));
   }
   async function showBoard(id, name) {
@@ -1250,15 +1257,15 @@
       const e = p.entry || {}, f = p.facts || {};
       const canWrite = e.adapter === "agent-api" || e.adapter === "wordpress";
       const plans = [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh an old post Wed"]];
-      const checks = plans.map(([k, label]) => el("label", { class: "inline dayoff" },
-        el("input", { type: "checkbox", "data-plan": k, checked: (e.schedule || []).includes(k), disabled: !canWrite }), " " + label));
+      const checks = plans.map(([k, label]) => el("label", { class: "inline dayoff", title: canWrite ? "Drafts go to the site unpublished after your Approve." : "No write access: drafts stay in the app (Review) for you to copy." },
+        el("input", { type: "checkbox", "data-plan": k, checked: (e.schedule || []).includes(k) }), " " + label));
       const card = el("div", { class: "card proposal" },
         el("div", { class: "row between" }, el("b", { text: `${e.name || p.id} (${p.id})` }), el("span", { class: "flag", text: `${f.stack || "unknown"} · ${e.adapter} · ${e.privacy} · dry run` })),
         el("div", { class: "small", text: `${p.url}${f.title ? " · " + f.title : ""}` }),
         el("div", { class: "small", text: "May: " + (e.allow || []).join(", ") + " (never publish, send, delete or deploy). Leads: " + Object.entries(e.leads || {}).map(([k, v]) => `${k} ${v}`).join(", ") }),
         el("ul", { class: "glist" }, ...(f.signals || []).map((x) => el("li", { class: "muted", text: x })), ...(p.notes || []).map((x) => el("li", { text: x }))),
         el("div", { class: "small" }, el("b", { text: "Your part: " }), (p.setup_steps || []).join(" ")),
-        el("div", { class: "row wrap" }, ...checks),
+        el("div", { class: "row wrap" }, ...checks, canWrite ? null : el("span", { class: "small muted", text: "Drafts stay in the app for you to copy." })),
         el("div", { class: "row" },
           el("button", { class: "tone t-teal solid", type: "button", text: "Approve setup", onclick: async () => {
             const schedule = [...card.querySelectorAll("input[data-plan]")].filter((x) => x.checked).map((x) => x.dataset.plan);
