@@ -48,7 +48,9 @@ number or name you did not read on that page. A claim you cannot source stays ou
 
 ## SEO growth playbook (projects)
 A task that starts "SEO playbook" or "SEO growth playbook" names a project id, its site, goal and step. Data for the project lives in
-ai-team\inbox\seo\<project>\ (Search Console, GA4, Bing Webmaster, Ahrefs or Semrush exports Mosharaf saves there).
+ai-team\inbox\seo\<project>\ (Search Console, GA4, Bing Webmaster, Ahrefs or Semrush exports Mosharaf saves there;
+Dates.csv, Queries.csv and Pages.csv are written every Sunday by gsc-pull.ps1 from Search Console itself, so use their
+numbers as they are and say the date range: Dates.csv is the last 90 days, the other two the last 28).
 If a source is missing, write "needs setup: <source>" where its numbers would go. Never guess a number.
 Steps:
 1. Audit (read only): give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, the market

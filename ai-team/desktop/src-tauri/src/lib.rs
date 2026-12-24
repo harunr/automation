@@ -50,6 +50,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
     ("whatsapp-candidates", "Work out today's WhatsApp list: email 1 sent 3+ days ago, no reply, a published WhatsApp number, max 3 (reads only)"),
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
+    ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
@@ -3110,7 +3111,7 @@ fn playbook_area(playbook: &str) -> &'static str {
 
 /// Data a playbook can read, with the words that mark its export files. needs = what you set up once.
 const SEO_SOURCES: &[(&str, &str, &[&str], &str)] = &[
-    ("gsc", "Search Console", &["dates", "queries", "pages", "search-console", "gsc", "coverage", "links"], "Search Console > Performance > Export > CSV, unzip into the folder (one Google sign-in per project)."),
+    ("gsc", "Search Console", &["dates", "queries", "pages", "search-console", "gsc", "coverage", "links"], "Automatic every Sunday once you connect Search Console (scripts\\gsc-auth.ps1, once), or Settings > Scripts > gsc-pull now. By hand: Search Console > Performance > Export > CSV, unzip into the folder."),
     ("ga4", "Google Analytics 4", &["ga4", "analytics"], "GA4 > Reports > Share > Download CSV into the folder."),
     ("bing", "Bing Webmaster", &["bing"], "Bing Webmaster Tools > Search Performance > Export into the folder."),
     ("backlinks", "Ahrefs or Semrush (optional, paid)", &["ahrefs", "semrush", "backlink"], "Optional: connect the Ahrefs tools or save a backlink export. Search Console Links covers the basics."),

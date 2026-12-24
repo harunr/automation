@@ -1,0 +1,55 @@
+# One-time Google sign-in for Search Console (read only). You run it yourself once, after GSC_CLIENT_ID and
+# GSC_CLIENT_SECRET (a Google Cloud "Desktop app" OAuth client) are in config\.env. It opens Google's sign-in page in
+# your browser, you allow "View Search Console data", and it saves the refresh token in Windows Credential Manager
+# (WebtrickerAI:GSC_REFRESH_TOKEN). The token is never printed. Scope: webmasters.readonly (it can't change anything).
+. "$PSScriptRoot\lib.ps1"
+Import-Env
+if (-not $env:GSC_CLIENT_ID -or -not $env:GSC_CLIENT_SECRET) { throw 'Put GSC_CLIENT_ID and GSC_CLIENT_SECRET in config\.env first (Google Cloud > APIs and services > Credentials > OAuth client, type Desktop app).' }
+$port = Get-Random -Minimum 49200 -Maximum 49900
+$redirect = "http://127.0.0.1:$port/"
+Add-Type -AssemblyName System.Web
+$rb = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rb)
+$verifier = [Convert]::ToBase64String($rb).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$sha = [Security.Cryptography.SHA256]::Create()
+$challenge = [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$state = [guid]::NewGuid().ToString('N')
+$q = @{ client_id = $env:GSC_CLIENT_ID; redirect_uri = $redirect; response_type = 'code'; scope = 'https://www.googleapis.com/auth/webmasters.readonly'
+  access_type = 'offline'; prompt = 'consent'; state = $state; code_challenge = $challenge; code_challenge_method = 'S256' }
+$url = 'https://accounts.google.com/o/oauth2/v2/auth?' + (($q.GetEnumerator() | ForEach-Object { "$($_.Key)=$([uri]::EscapeDataString("$($_.Value)"))" }) -join '&')
+
+$l = New-Object Net.HttpListener
+$l.Prefixes.Add($redirect)
+$l.Start()
+Write-Host 'Opening Google sign-in in your browser. Sign in with the Google account that sees your sites in Search Console, then allow "View Search Console data".'
+Start-Process $url
+$code = $null
+try {
+  $task = $l.GetContextAsync()
+  if (-not $task.Wait([TimeSpan]::FromMinutes(5))) { throw 'No answer from the browser in 5 minutes. Run this again.' }
+  $ctx = $task.Result
+  $p = [Web.HttpUtility]::ParseQueryString($ctx.Request.Url.Query)
+  $ok = ($p['state'] -eq $state) -and $p['code']
+  $msg = if ($ok) { 'Search Console is connected. You can close this tab and go back to PowerShell.' } else { 'Sign-in did not finish. Go back to PowerShell.' }
+  $bytes = [Text.Encoding]::UTF8.GetBytes("<html><body style='font-family:sans-serif'><p>$msg</p></body></html>")
+  $ctx.Response.ContentType = 'text/html; charset=utf-8'
+  $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $ctx.Response.Close()
+  if (-not $ok) { throw "Google answered: $(if ($p['error']) { $p['error'] } else { 'state did not match' }). Nothing was saved." }
+  $code = $p['code']
+} finally { $l.Stop() }
+
+$r = Invoke-RestMethod -Method Post -Uri 'https://oauth2.googleapis.com/token' -Body @{ code = $code; client_id = $env:GSC_CLIENT_ID
+  client_secret = $env:GSC_CLIENT_SECRET; redirect_uri = $redirect; grant_type = 'authorization_code'; code_verifier = $verifier }
+if (-not $r.refresh_token) { throw 'Google gave no refresh token. Remove the app at myaccount.google.com > Security > Third-party access, then run this again.' }
+if (Initialize-CredApi) {
+  if (-not [WtCred]::Write('WebtrickerAI:GSC_REFRESH_TOKEN', "$($r.refresh_token)")) { throw 'Could not save the token in Credential Manager.' }
+  $list = Join-Path $Team 'config\keys-stored.txt'
+  $names = @(); if (Test-Path $list) { $names = @(Get-Content $list | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+  if ($names -notcontains 'GSC_REFRESH_TOKEN') { $names += 'GSC_REFRESH_TOKEN'; Set-Content -Path $list -Value $names -Encoding ASCII }
+  Write-Host 'Saved in Windows Credential Manager as WebtrickerAI:GSC_REFRESH_TOKEN.'
+} else {
+  Add-Content -Path (Join-Path $Team 'config\.env') -Value "GSC_REFRESH_TOKEN=$($r.refresh_token)" -Encoding UTF8
+  Write-Host 'Saved as GSC_REFRESH_TOKEN in config\.env (Credential Manager was not available).'
+}
+$r = $null
+Write-Audit 'gsc_connected' 'lead-seo' 'google' '' '' 'Search Console read-only sign-in saved'
+Write-Host 'Done. Next: run gsc-pull.ps1 (or wait for the Sunday SEO run).'

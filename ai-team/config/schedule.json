@@ -98,7 +98,7 @@
     ]
   },
   "weekly_sunday": {
-    "before": [],
+    "before": ["gsc-pull.ps1"],
     "agents": [
       {
         "agent": "lead-seo",
