@@ -1,8 +1,9 @@
 # Reads Search Console for your SEO projects (read only) and writes, per project, into ai-team\inbox\seo\<project>\
 # the same files a Search Console export gives: Dates.csv (last 90 days by day), Queries.csv and Pages.csv (last 28
 # days, top 1,000). The Projects page draws Clicks from search from Dates.csv, and lead-seo reads all three.
-# Needs gsc-auth.ps1 done once. A project's property: gsc_site in projects.json if set (like sc-domain:webtricker.com),
-# otherwise the one in your Search Console list that matches the project's site address.
+# Needs gsc-auth.ps1 done once. Projects are the ones on the app's Projects page: config\projects.json and the sites in
+# config\targets.json. A project's property: the Search Console site you picked on its page (gsc_site), otherwise the
+# one in your Search Console list that matches its site address. Your site list is saved in state\gsc-sites.json.
 param([string]$Project = '')
 . "$PSScriptRoot\lib.ps1"
 Import-Env
@@ -18,6 +19,8 @@ $api = if ($env:GSC_API_BASE) { $env:GSC_API_BASE.TrimEnd('/') } else { 'https:/
 $h = @{ Authorization = "Bearer $tok" }
 $sites = @((Invoke-RestMethod -Uri "$api/sites" -Headers $h).siteEntry | Where-Object { $_ -and "$($_.permissionLevel)" -ne 'siteUnverifiedUser' } | ForEach-Object { "$($_.siteUrl)" })
 Write-Host "Search Console shows $($sites.Count) site(s) for this Google account."
+$sf = Join-Path $Team 'state\gsc-sites.json'
+[IO.File]::WriteAllText($sf, (@{ read_at = (Get-Date).ToString('s'); sites = @($sites) } | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding $false))
 
 function Get-Host1([string]$Url) { try { return ([uri]$Url).Host.ToLower() -replace '^www\.', '' } catch { return '' } }
 function Find-Property($Meta, [string]$Id) {
@@ -47,11 +50,23 @@ function Save-Rows($Rows, [string]$First, [string]$Path) {
   Move-Item $tmp $Path -Force
 }
 
+# The Projects page's list: projects.json plus every site in targets.json.
+$list = [ordered]@{}
 $projects = Get-Projects
-if (-not $projects) { Write-Host 'No projects yet (config\projects.json).'; exit 0 }
+if ($projects) { foreach ($pp in $projects.PSObject.Properties) { if ($pp.Name -notlike '_*') { $list[$pp.Name] = $pp.Value } } }
+$tf = Join-Path $Team 'config\targets.json'
+if (Test-Path $tf) {
+  try {
+    foreach ($tp in (Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) {
+      if ($tp.Name -like '_*' -or $list.Contains($tp.Name) -or -not "$($tp.Value.site_url)") { continue }
+      $list[$tp.Name] = [pscustomobject]@{ url = "$($tp.Value.site_url)" }
+    }
+  } catch { Write-Log 'gsc' "targets.json not read: $_" }
+}
+if (-not $list.Count) { Write-Host 'No projects yet: add one on the Projects page (Add project).'; exit 0 }
 $done = 0; $none = @()
-foreach ($pp in $projects.PSObject.Properties) {
-  $id = $pp.Name; $m = $pp.Value
+foreach ($id in @($list.Keys)) {
+  $m = $list[$id]
   if ($id -notmatch '^[a-z0-9][a-z0-9-]{0,40}$' -or ($Project -and $id -ne $Project)) { continue }
   if (@('Store launch', 'Amazon selling', 'Client hunt', 'Business growth', 'Marketing', 'Web build', 'Research') -contains "$($m.playbook)") { continue }
   $prop = Find-Property $m $id
@@ -71,5 +86,5 @@ foreach ($pp in $projects.PSObject.Properties) {
     Write-Log 'gsc' "$id $prop failed ($code)"
   }
 }
-if ($none.Count) { Write-Host "No Search Console property matches: $($none -join ', '). Add the site in Search Console, or set gsc_site for it in config\projects.json." }
+if ($none.Count) { Write-Host "No Search Console property matches: $($none -join ', '). Add the site in Search Console, or pick its Search Console site on its project page (Projects > the project > Project details)." }
 Write-Host "Done: $done project(s) read from Search Console."

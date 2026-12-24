@@ -325,8 +325,10 @@ Pages.csv (28 days) into `ai-team\inbox\seo\<project>\`. The Projects page draws
    "View Search Console data". It saves the refresh token in Windows Credential Manager.
 4. Read now: Settings > Scripts > gsc-pull, or `scripts\gsc-pull.ps1`.
 
-A project uses the Search Console property that matches its site address (domain property first). Set `gsc_site`
-in `config\projects.json` to pick another one.
+Projects are the ones on the Projects page: those you added there and every site in Settings > Targets. A project uses
+the Search Console site that matches its address (domain property first), or the one you pick on its page under
+Project details > Search Console site (the list is filled by the first gsc-pull run). Read Search Console now on that
+page runs gsc-pull.
 
 ## A CV made for each job
 

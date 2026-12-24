@@ -1846,6 +1846,14 @@
     const book = el("select", {}, ...["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
     const repoInput = el("input", { type: "text", value: p.m.repo || "", placeholder: "owner/name, like harunr/outcomora", spellcheck: "false" });
     const repoPath = el("input", { type: "text", value: p.m.repo_path || "", placeholder: "Local clone, like D:\\sites\\outcomora", spellcheck: "false" });
+    // Search Console site for this project: picked from your sites (gsc-pull saves the list), or matched by address.
+    const gscSel = el("select", {}, el("option", { value: "", text: "Match by the site's address" }));
+    if (p.m.gsc_site) gscSel.append(el("option", { value: p.m.gsc_site, text: p.m.gsc_site }));
+    gscSel.value = p.m.gsc_site || "";
+    invoke("gsc_sites").then((g) => {
+      for (const site of (g && g.sites) || []) if (site !== p.m.gsc_site) gscSel.append(el("option", { value: site, text: site }));
+      if (!((g && g.sites) || []).length) gscSel.title = "Run gsc-pull once (Read Search Console now) to fill this list.";
+    }).catch(() => {});
     const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
     const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
@@ -1989,8 +1997,10 @@
             el("div", { id: "pj-src" })),
           el("section", { class: "card col" }, el("h2", { text: "Project details" }),
             el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel),
+            el("label", { class: "lab" }, "Search Console site", gscSel),
             el("label", { class: "lab" }, "GitHub repo (Web build)", repoInput), el("label", { class: "lab" }, "Local folder of the repo", repoPath),
-            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim() }).catch(() => {}) }))))),
+            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim(), gsc_site: gscSel.value }).catch(() => {}) }),
+              el("button", { class: "s", type: "button", "data-runs": "1", text: "Read Search Console now", title: "Saves Dates, Queries and Pages for your SEO projects into their folders. Read only.", onclick: () => runScript("gsc-pull", "read Search Console for the SEO projects").catch(() => {}) }))))),
     ];
     $("pj-page").replaceChildren(...page);
     invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });

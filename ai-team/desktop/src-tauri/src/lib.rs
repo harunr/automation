@@ -2901,6 +2901,25 @@ fn get_projects(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     if v.is_object() { v } else { serde_json::json!({}) }
 }
 
+/// A Search Console property: sc-domain:<host> or an https:// / http:// URL prefix ending in /.
+fn gsc_site_ok(s: &str) -> bool {
+    if s.len() > 200 || s.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>".contains(c)) {
+        return false;
+    }
+    if let Some(h) = s.strip_prefix("sc-domain:") {
+        return !h.is_empty() && h.contains('.') && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    }
+    (s.starts_with("https://") || s.starts_with("http://")) && s.ends_with('/')
+}
+
+/// Your Search Console sites, as gsc-pull.ps1 last read them (state\\gsc-sites.json). Read only.
+#[tauri::command]
+fn gsc_sites(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let v = read_json_bom(&team(&app, &state).join("state").join("gsc-sites.json"));
+    let sites: Vec<String> = str_list(&v, "sites").into_iter().filter(|s| gsc_site_ok(s)).take(200).collect();
+    serde_json::json!({ "read_at": jstr(&v, "read_at"), "sites": sites })
+}
+
 #[tauri::command]
 fn set_project(
     app: AppHandle,
@@ -2914,6 +2933,7 @@ fn set_project(
     plan_approved: Option<bool>,
     repo: Option<String>,
     repo_path: Option<String>,
+    gsc_site: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if !target_id_ok(&id) {
         return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
@@ -2933,6 +2953,9 @@ fn set_project(
     if repo_path.as_deref().map(|r| !r.is_empty() && !repo_path_ok(r)).unwrap_or(false) {
         return Err("The local folder is a full path to a git clone on this PC, like D:\\sites\\outcomora.".into());
     }
+    if gsc_site.as_deref().map(|g| !g.is_empty() && !gsc_site_ok(g)).unwrap_or(false) {
+        return Err("Pick the Search Console site from the list.".into());
+    }
     let t = team(&app, &state);
     let p = projects_path(&t);
     let mut v = read_json_bom(&p);
@@ -2948,6 +2971,7 @@ fn set_project(
     if let Some(x) = kind { what.push(format!("{x}")); o.insert("kind".into(), serde_json::json!(x)); }
     if let Some(x) = url { if !x.is_empty() { o.insert("url".into(), serde_json::json!(x)); } }
     if let Some(x) = repo { what.push("repo".into()); if x.is_empty() { o.remove("repo"); } else { o.insert("repo".into(), serde_json::json!(x)); } }
+    if let Some(x) = gsc_site { what.push("Search Console site".into()); if x.is_empty() { o.remove("gsc_site"); } else { o.insert("gsc_site".into(), serde_json::json!(x)); } }
     if let Some(x) = repo_path { what.push("repo folder".into()); if x.is_empty() { o.remove("repo_path"); } else { o.insert("repo_path".into(), serde_json::json!(x.trim())); } }
     // Approval 1: you approve the plan. The project then goes to Daily work and its gaps reach the to-do.
     let mut stage = stage;
@@ -4337,6 +4361,7 @@ pub fn run() {
             set_target_paused,
             set_target_publish,
             open_cv,
+            gsc_sites,
             get_schedule,
             set_schedule,
             set_root,
@@ -4697,6 +4722,15 @@ mod tests {
         assert!(!target_id_ok("../x"));
         assert!(!target_id_ok("-x"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gsc_sites_check() {
+        assert!(gsc_site_ok("sc-domain:webtricker.com"));
+        assert!(gsc_site_ok("https://www.markupmarvel.com/"));
+        assert!(!gsc_site_ok("sc-domain:"));
+        assert!(!gsc_site_ok("https://x.com"));
+        assert!(!gsc_site_ok("javascript:alert(1)/"));
     }
 
     #[test]
