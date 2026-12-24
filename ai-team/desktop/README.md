@@ -288,3 +288,25 @@ midday, evening and night plans, saves `state\dashboard.json` and writes `outbox
 
 The Work tab's first card shows that table; a measure behind its week target is red. **Update and read the tracker**
 sends what you logged and reads the numbers again. Targets come only from Weekly_KPI; the app never makes one up.
+
+## Phone and submit after your Approve
+
+Each item still needs your Approve, one at a time. Nothing is posted, sent or published before it.
+
+- **Phone list and Run now:** Outcomora's Phone remote card shows today's to-do as Now, Next, Ready for review, Blocked
+  and Done. Run now on a waiting item starts it in this app's queue at the next sync (about every 5 minutes).
+- **Approve from the phone** (Settings > Approvals = this app): the last 7 days' waiting drafts also show on
+  Outcomora's Review queue. Approve or Reject there starts a 2-minute Undo. After that, this app applies it with its own
+  buttons (Approve, Approve and send in send mode, Reject with your reason), once, if the draft is still waiting here.
+- **Website posts:** 2 minutes after you approve a blog draft (Undo on the draft stops it), it goes to its site as an
+  unpublished draft. For a site with its own agent API, tick **Publish after my Approve** in Settings > Targets to have
+  a new post published as well (the site must have `WEBTRICKER_AGENT_PUBLISH=true`, and it allows 2 a day). Revisions
+  always wait for you in the site's admin.
+- **LinkedIn posts:** approve them on Outcomora's Review queue. With `LINKEDIN_AUTO_PUBLISH=true` and
+  `LINKEDIN_PUBLISH_ENABLED=true` in Vercel, Outcomora posts one 2 minutes after your Approve (Undo stops it), 2 a day at
+  most. A post approved only in this app is not posted for you, because only Outcomora holds the LinkedIn connection.
+- **Job applications:** when the job asks for applications by email, the draft has that address in To and works like
+  any email (Zoho Drafts, or Approve and send, under the daily cap of 6). A job applied for on its own site stays yours:
+  accounts, terms and declarations there are never done by the app.
+
+Every step is in the audit log (site_push, site_publish, email_sent, linkedin_published, remote_command).

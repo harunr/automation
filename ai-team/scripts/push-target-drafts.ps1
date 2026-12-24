@@ -1,13 +1,15 @@
 # Sends APPROVED website drafts (kind blog_post / blog_revision) to their target as UNPUBLISHED drafts.
-# Never publishes, deletes or sends anything else. A target in mode dry-run only logs what it would send.
-# Marks sent rows Status=InSite in outbox\approvals.csv. No argument needed.
+# A new post you approved is then published only when the target allows 'publish' (Settings > Targets, agent-api
+# sites only) and the site itself has publishing on; the site allows 2 a day. Revisions are never applied here.
+# Never deletes or sends anything else. A target in mode dry-run only logs what it would send.
+# Marks sent rows Status=InSite (or Published) in outbox\approvals.csv. No argument needed.
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 $csv = Join-Path $Team 'outbox\approvals.csv'
 if (-not (Test-Path $csv)) { Write-Host 'No approvals.csv yet.'; return }
 $rows = @(Import-Csv $csv -Encoding UTF8)
 $kinds = @('blog_post', 'blog_revision')
-$sent = 0; $dry = 0; $failed = 0
+$sent = 0; $dry = 0; $failed = 0; $published = 0
 
 function Read-Draft($Row) {
   $f = Join-Path $Team "outbox\drafts\$($Row.Date)\$($Row.File)"
@@ -70,6 +72,22 @@ foreach ($r in $rows) {
     Write-Host "SENT $id ${action}: '$($payload.title)' -> $where (unpublished)"
     Write-Log 'targets' "sent $action $id $($r.File)"
     Write-Audit 'site_push' $r.Agent $t.adapter $id $r.File "$action, unpublished"
+    # Publish after your Approve: only a new post, only where you allowed it for this target.
+    if ($action -eq 'draft' -and "$($t.adapter)" -eq 'agent-api' -and (Test-TargetAllows $t 'publish') -and "$($res.slug)" -match '^[a-z0-9-]{1,120}$') {
+      try {
+        $pub = Send-Json 'Post' "$($t.api_url)/$($res.slug)/publish" $h ([ordered]@{ agent = "$($d.agent)"; approval_ref = "$($r.Date)|$($r.File)" })
+        if ($pub.published) {
+          $r.Status = 'Published'; $published++
+          Write-Host "PUBLISHED $id '$($payload.title)' -> $($t.site_url)/blog/$($res.slug)"
+          Write-Audit 'site_publish' $r.Agent $t.adapter $id $r.File "published /blog/$($res.slug) after your Approve"
+        }
+      } catch {
+        $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+        $why = switch ($code) { 403 { 'publishing is off on the site (WEBTRICKER_AGENT_PUBLISH)' } 429 { 'the site''s daily limit of 2 is reached' } default { "HTTP $code" } }
+        Write-Host "NOT PUBLISHED $id '$($payload.title)': $why. It is on the site as an unpublished draft."
+        Write-Audit 'site_publish_failed' $r.Agent $t.adapter $id $r.File $why
+      }
+    }
   } catch {
     $failed++
     $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
@@ -79,5 +97,5 @@ foreach ($r in $rows) {
   }
 }
 if ($sent) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
-Write-Host "Done: $sent sent as unpublished drafts, $dry dry run, $failed failed."
+Write-Host "Done: $sent sent to the site, $published of them published after your Approve, $dry dry run, $failed failed."
 if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." 'failed' }

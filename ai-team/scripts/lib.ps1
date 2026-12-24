@@ -294,6 +294,17 @@ function Get-EngineConfig {
 }
 
 # Drafts go to Outcomora's approval queue only when Outcomora is set up AND you chose to approve there.
+# An email the app may put in Zoho Drafts or send after your Approve: the email kinds, and a job application whose job
+# asks for applications by email (one address in To, no region_check / injected? / invalid flag). Other job
+# applications stay drafts for you to submit on the job's site (accounts, terms and declarations are yours).
+function Test-MailDraft([string]$Kind, [string]$To, $Flags) {
+  $to = "$To".Trim()
+  if (@('email', 'follow_up', 'invoice_reminder') -contains $Kind) { return [bool]$to }
+  if ($Kind -ne 'job_application' -or $to -notmatch '^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$') { return $false }
+  $f = @($Flags) | ForEach-Object { "$_" -split ';' } | Where-Object { $_ }
+  return -not (@($f | Where-Object { @('region_check', 'injected?', 'invalid') -contains $_ }).Count)
+}
+
 function Use-OutcomoraApprovals { return ((Use-Outcomora) -and (Get-EngineConfig).approvals -eq 'outcomora') }
 
 # Drafts must sit in outbox\drafts\<date>\. Moves any .json an agent left directly in outbox\drafts\ into
@@ -491,7 +502,9 @@ function Get-TargetDir([string]$Id) {
 }
 # Only read, draft and revise can ever be allowed; anything else in targets.json is ignored.
 function Test-TargetAllows($T, [string]$Action) {
-  if (@('read','draft','revise') -notcontains $Action) { return $false }
+  if (@('read','draft','revise','publish') -notcontains $Action) { return $false }
+  # publish: only a site's own agent API, and only when you turned it on in the app (Settings > Targets).
+  if ($Action -eq 'publish' -and "$($T.adapter)" -ne 'agent-api') { return $false }
   return (@($T.allow) -contains $Action)
 }
 

@@ -1,4 +1,5 @@
 # Turns APPROVED email items into Zoho DRAFTS. It never sends: mode is always 'draft'. You send from Zoho.
+# Email items: the email kinds, and job applications the job takes by email (Test-MailDraft in lib.ps1).
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 if (-not $env:ZOHO_REFRESH_TOKEN) { Write-Log 'zoho' 'No Zoho key; drafts skipped'; return }
@@ -19,7 +20,7 @@ $cut = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
 if (Use-OutcomoraApprovals) {
   $items = (Invoke-Outcomora 'Get' '/api/agent/drafts?status=approved').drafts
   foreach ($i in $items) {
-    if ($emailKinds -notcontains $i.kind -or -not $i.recipient) { continue }
+    if (-not (Test-MailDraft "$($i.kind)" "$($i.recipient)" $i.flags)) { continue }
     if (Test-Suppressed $i.recipient) { Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'rejected'; reason = 'on suppression list' } | Out-Null; continue }
     $key = "$($i.recipient)".Trim().ToLower()
     if ($recent.ContainsKey($key)) {
@@ -40,7 +41,7 @@ if (Use-OutcomoraApprovals) {
     if (@('InZoho', 'Sent') -contains "$($r.Status)" -and "$($r.Date)" -ge $cut -and $r.To) { $recent["$($r.To)".Trim().ToLower()] = "$($r.File)" }
   }
   foreach ($r in $rows) {
-    if ($r.Status -ne 'Approved' -or $emailKinds -notcontains $r.Kind -or -not $r.To) { continue }
+    if ($r.Status -ne 'Approved' -or -not (Test-MailDraft "$($r.Kind)" "$($r.To)" "$($r.Flags)")) { continue }
     if (Test-Suppressed $r.To) { $r.Status = 'Rejected'; continue }
     $key = "$($r.To)".Trim().ToLower()
     if ($recent.ContainsKey($key)) {

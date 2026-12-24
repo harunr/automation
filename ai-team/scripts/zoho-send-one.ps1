@@ -13,7 +13,10 @@ $emailKinds = @('email', 'follow_up', 'invoice_reminder')
 $draftPath = Join-Path $Team "outbox\drafts\$Date\$File"
 if (-not (Test-Path $draftPath)) { throw "Draft not found: $Date\$File" }
 $d = Get-Content $draftPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($emailKinds -notcontains "$($d.kind)") { throw "Only emails can be sent this way (this is $($d.kind))." }
+if (-not (Test-MailDraft "$($d.kind)" "$($d.to)" $d.risk_flags)) {
+  if ("$($d.kind)" -eq 'job_application') { throw "This job application is not one the job takes by email (or it is flagged). Apply on the job's site yourself." }
+  throw "Only emails can be sent this way (this is $($d.kind))."
+}
 $to = "$($d.to)".Trim()
 if ($to -notmatch '^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$') { throw "This draft has no single valid recipient: '$to'." }
 if (Test-Suppressed $to) { throw "$to is on the suppression list. Not sent." }
