@@ -4135,6 +4135,23 @@ fn parse_remote_line(text: &str) -> serde_json::Value {
     let ids: Vec<serde_json::Value> = v.get("run_now").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str())
         .filter(|x| todo_id_ok(x)).take(10).map(|x| serde_json::json!(x)).collect()).unwrap_or_default();
     v["run_now"] = serde_json::json!(ids);
+    // Approve / Reject pressed on the phone: only for a well-formed draft reference; the app then applies it with
+    // its own set_draft_status, exactly like its buttons, and only while that draft is still waiting.
+    let decisions: Vec<serde_json::Value> = v.get("decisions").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|d| {
+        let id = jstr(d, "id");
+        let pc_ref = jstr(d, "pc_ref");
+        let status = jstr(d, "status");
+        let (date, file) = pc_ref.split_once('|')?;
+        let id_ok = id.starts_with("hitl-") && id.len() <= 48 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !id_ok || !valid_date(date) || !safe_name(file) || !file.ends_with(".json") || !(status == "Approved" || status == "Rejected") {
+            return None;
+        }
+        let reason: String = if status == "Rejected" {
+            jstr(d, "reason").chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(200).collect()
+        } else { String::new() };
+        Some(serde_json::json!({ "id": id, "date": date, "file": file, "status": status, "reason": reason }))
+    }).take(50).collect()).unwrap_or_default();
+    v["decisions"] = serde_json::json!(decisions);
     v
 }
 
@@ -4524,6 +4541,10 @@ mod tests {
         let rv = parse_remote_line("Phone remote: 1\nREMOTE: {\"on\":true,\"pulled\":2,\"run_now\":[\"rc-abc123\",\"x; rm\",\"plan-1a\"],\"reported\":0}\n");
         assert_eq!(rv["pulled"], 2);
         assert_eq!(rv["run_now"], serde_json::json!(["rc-abc123", "plan-1a"]));
+        let dv = parse_remote_line("REMOTE: {\"on\":true,\"decisions\":[{\"id\":\"hitl-ab12\",\"pc_ref\":\"2026-12-24|e1.json\",\"status\":\"Approved\",\"reason\":\"x\"},{\"id\":\"hitl-cd\",\"pc_ref\":\"2026-12-24|../x.json\",\"status\":\"Approved\"},{\"id\":\"hitl-ef\",\"pc_ref\":\"2026-12-24|e2.json\",\"status\":\"Sent\"},{\"id\":\"hitl-gh\",\"pc_ref\":\"2026-12-24|e3.json\",\"status\":\"Rejected\",\"reason\":\"too long\\nok\"}]}");
+        assert_eq!(dv["decisions"].as_array().unwrap().len(), 2);
+        assert_eq!(dv["decisions"][0]["reason"], "");
+        assert_eq!(dv["decisions"][1]["reason"], "too long ok");
         assert_eq!(parse_remote_line("junk")["error"], "no answer from remote-sync");
         let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
         let rep = root.join("outbox").join("reports");

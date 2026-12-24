@@ -4,14 +4,17 @@
 #  2. Tells Outcomora how each to-do you sent from the phone is going (running, ready for review, done, failed).
 #  3. Takes the to-dos and run-now asks you sent from the phone and puts them on today's to-do (source remote).
 #     A remote item is only ever a lead's task that drafts: nothing here sends, posts or runs a script.
-# Last line: REMOTE: {"on":..,"pulled":..,"run_now":[ids],"reported":..}
+#  4. With Settings > Approvals = this app: puts the last 7 days' waiting drafts on the phone's Review queue, tells
+#     it what became of them here, and reads the Approve / Reject you pressed on the phone (after its 2-minute Undo).
+#     The app then does exactly what its own Approve or Reject button does. Nothing here approves or sends.
+# Last line: REMOTE: {"on":..,"pulled":..,"run_now":[ids],"reported":..,"decisions":[{id,pc_ref,status,reason}]}
 param([switch]$Quiet)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Done([hashtable]$R) { [Console]::Out.WriteLine('REMOTE: ' + ($R | ConvertTo-Json -Compress -Depth 4)); exit 0 }
 if (-not (Use-Outcomora)) { Done @{ on = $false; pulled = 0; run_now = @(); reported = 0 } }
 $rules = Get-TodoRules
-$res = @{ on = $true; pulled = 0; run_now = @(); reported = 0; error = '' }
+$res = @{ on = $true; pulled = 0; run_now = @(); reported = 0; error = ''; decisions = @(); mirrored = 0 }
 
 # Phone "Run now" on a to-do item: which command asked for which item (status goes back to that command).
 $runFile = Join-Path $Team 'state\remote-run-items.json'
@@ -118,5 +121,63 @@ try {
   }
   Invoke-Outcomora 'Post' '/api/agent/todo' @{ date = $Today; items = $items; today = @{ done = $dayC[0]; total = $dayC[1] }; week = @{ done = $wk[0]; total = $wk[1] }; month = @{ done = $mo[0]; total = $mo[1] } } | Out-Null
 } catch { $res.error = (@($res.error, "to-do: $($_.Exception.Message)") | Where-Object { $_ }) -join '; '; Write-Log 'remote' "to-do not sent: $($_.Exception.Message)" }
+# 4. drafts on the phone and your decisions there
+if (-not (Use-OutcomoraApprovals)) {
+  try {
+    $mirFile = Join-Path $Team 'state\remote-drafts.json'
+    $mir = @{}
+    if (Test-Path $mirFile) { try { (Get-Content $mirFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $mir[$_.Name] = "$($_.Value)" } } catch {} }
+    $csvStat = @{}
+    $csv = Join-Path $Team 'outbox\approvals.csv'
+    if (Test-Path $csv) { foreach ($r in @(Import-Csv $csv -Encoding UTF8)) { if ($r.File) { $csvStat["$($r.Date)|$($r.File)"] = "$($r.Status)" } } }
+    $new = @(); $changes = @(); $seen = @{}
+    for ($n = 0; $n -lt 7; $n++) {
+      $day = (Get-Date).Date.AddDays(-$n).ToString('yyyy-MM-dd')
+      $ddir = Join-Path $Team "outbox\drafts\$day"
+      if (-not (Test-Path $ddir)) { continue }
+      foreach ($f in Get-ChildItem $ddir -Filter *.json -File) {
+        if ($f.Name -notmatch '^[A-Za-z0-9._-]{1,150}\.json$') { continue }
+        $ref = "$day|$($f.Name)"
+        $st = if ($csvStat.ContainsKey($ref) -and $csvStat[$ref]) { $csvStat[$ref] } else { 'Pending' }
+        if ($st -notmatch '^[A-Za-z]{2,20}$') { continue }
+        $seen[$ref] = $true
+        if (-not $mir.ContainsKey($ref)) {
+          if ($st -ne 'Pending') { continue }
+          try { $d = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+          if (-not $d -or -not "$($d.body)".Trim()) { continue }
+          if ($d.to -and (Test-Suppressed "$($d.to)")) { continue }
+          $new += [ordered]@{ pc_ref = $ref; source_file = $f.Name; kind = "$($d.kind)"; channel = "$($d.channel)"; to = "$($d.to)"; subject = "$($d.subject)"
+            body = "$($d.body)"; agent = "$($d.agent)"; why = "$($d.why)"; risk_flags = @($d.risk_flags | Where-Object { $_ }); target_url = "$($d.target_url)" }
+        } elseif ($mir[$ref] -ne $st) {
+          $changes += [ordered]@{ pc_ref = $ref; pc_status = $st; _st = $st }
+        }
+      }
+    }
+    for ($k = 0; $k -lt $new.Count; $k += 40) {
+      $batch = @($new[$k..([Math]::Min($k + 39, $new.Count - 1))])
+      $r = Invoke-Outcomora 'Post' '/api/agent/drafts' @{ drafts = $batch }
+      $bad = @($r.rejected | ForEach-Object { "$_" })
+      foreach ($b in $batch) { if ($bad -notcontains $b.source_file) { $mir[$b.pc_ref] = 'Pending'; $res.mirrored++ } }
+    }
+    if ($changes.Count) {
+      $send = @($changes | ForEach-Object { @{ pc_ref = $_.pc_ref; pc_status = $_.pc_status } })
+      Invoke-Outcomora 'Post' '/api/agent/drafts/mirror' @{ items = $send } | Out-Null
+      foreach ($c in $changes) { $mir[$c.pc_ref] = $c._st }
+    }
+    # Your Approve / Reject on the phone, for drafts still waiting here.
+    $dec = Invoke-Outcomora 'Get' '/api/agent/decisions'
+    foreach ($x in @($dec.decisions | Where-Object { $_ })) {
+      $ref = "$($x.pc_ref)"
+      if (-not $mir.ContainsKey($ref) -or -not $seen.ContainsKey($ref)) { continue }
+      $cur = if ($csvStat.ContainsKey($ref) -and $csvStat[$ref]) { $csvStat[$ref] } else { 'Pending' }
+      if ($cur -ne 'Pending') { continue }
+      $stx = switch ("$($x.status)") { 'approved' { 'Approved' } 'rejected' { 'Rejected' } default { '' } }
+      if (-not $stx) { continue }
+      $res.decisions += [ordered]@{ id = "$($x.id)"; pc_ref = $ref; status = $stx; reason = (Get-Short1 ("$($x.reject_reason)" -replace '[\r\n\t]+', ' ') 200) }
+    }
+    $keepM = [ordered]@{}; foreach ($k in @($mir.Keys)) { if ($seen.ContainsKey($k)) { $keepM[$k] = $mir[$k] } }
+    [IO.File]::WriteAllText($mirFile, ($keepM | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
+  } catch { $res.error = (@($res.error, "drafts: $($_.Exception.Message)") | Where-Object { $_ }) -join '; '; Write-Log 'remote' "drafts not mirrored: $($_.Exception.Message)" }
+}
 if (-not $Quiet -and $res.pulled) { [Console]::Out.WriteLine("Phone remote: $($res.pulled) new item(s) from your phone.") }
 Done $res
