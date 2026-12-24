@@ -1724,6 +1724,21 @@
   const BOOK_LEAD = { "SEO growth": "lead-seo", "Business growth": "lead-growth", Marketing: "lead-marketing", "Store launch": "lead-ecommerce", "Amazon selling": "lead-ecommerce", "Client hunt": "lead-growth", "Web build": "lead-developer", Research: "lead-engineer" };
   const GAP_CHIP = { pending: ["s-pending", "Pending"], running: ["s-running", "Running"], review: ["s-ready", "Ready for review"], done: ["s-done", "Done"], blocked: ["s-blocked", "Blocked"] };
   let pj = { targets: [], meta: {}, proposals: [], drafts: [] }, pjFilter = "all", pjOpen = null, pjStageView = null;
+  // A goal can hold numbered targets, one per line ("1. Domain Rating 0 to 10"): each is tracked on its own.
+  function goalLines(goal) {
+    const lines = String(goal || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const kpis = [];
+    for (const l of lines) { const m = /^(\d{1,2})[.)]\s+(.+)$/.exec(l); if (m) kpis.push({ n: Number(m[1]), text: m[2] }); }
+    const head = lines.find((l) => !/^\d{1,2}[.)]\s/.test(l)) || "";
+    const summary = kpis.length ? `${head ? head.replace(/[:.]$/, "") + ": " : ""}${kpis.length} numbered target(s)` : lines.join(" ");
+    return { lines, kpis, summary };
+  }
+  // The goal as tasks carry it: one line, at most 700 characters; the full list stays in config\projects.json.
+  function goalForTask(p) {
+    const g = String(p.m.goal || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join("; ").replace(/\.$/, "");
+    if (!g) return "not set";
+    return g.length > 600 ? g.slice(0, 600) + ` ... (the full goal list is in ai-team\\config\\projects.json, project ${p.id})` : g;
+  }
   async function loadProjectsData() {
     const [targets, meta, proposals, drafts] = await Promise.all([
       invoke("list_targets").catch(() => []), invoke("get_projects").catch(() => ({})), invoke("list_proposals").catch(() => []), invoke("list_drafts", { days: 30 }).catch(() => [])]);
@@ -1755,7 +1770,7 @@
       const done = p.gaps.filter((g) => g.status === "done").length;
       return el("article", { class: "card pj" },
         el("div", { class: "row" }, el("h2", { text: p.name }), el("span", { class: "sp" }), el("span", { class: "st-chip " + p.st[0], text: p.st[1] })),
-        el("p", { class: "mut pj-goal", text: p.m.goal || "No goal yet. Open the project to add one." }),
+        el("p", { class: "mut pj-goal", text: p.m.goal ? goalLines(p.m.goal).summary : "No goal yet. Open the project to add one." }),
         el("div", { class: "col pj-stage" },
           el("div", { class: "stg", role: "img", "aria-label": `Stage ${p.stage + 1} of 6: ${STAGES[p.stage][0]}` }, ...STAGES.map((_, i) => el("i", { class: i < p.stage ? "d" : i === p.stage ? "n" : "" }))),
           el("div", { class: "row sm" }, el("span", { class: "b", text: STAGES[p.stage][0] }), el("span", { class: "sp" }), el("span", { class: "num mut", text: p.gaps.length ? `${Math.round((done / p.gaps.length) * 100)}% of plan` : "No gap list yet" }))),
@@ -1770,6 +1785,20 @@
   // Exports you saved for the project, which still need setup, the lead's newest reports, and Search Console clicks.
   function fillProjectData(p, d) {
     if (pjOpen !== p.id || !d) return;
+    const kbox = $("pj-kpis");
+    if (kbox) {
+      const rows = d.kpis || [];
+      const chip = { "done": "s-done", "on track": "s-approved", "behind": "s-blocked", "needs setup": "s-needs", "not started": "s-pending" };
+      kbox.replaceChildren(...goalLines(p.m.goal).kpis.map((k) => {
+        const r = rows.find((x) => x.n === k.n);
+        return el("div", { class: "li", title: r && r.source ? "From " + r.source : "" },
+          el("span", { class: "num b", text: k.n + "." }),
+          el("span", { class: "grow col" }, el("span", { class: "sm", text: k.text }),
+            r && (r.now || r.target) ? el("span", { class: "xs mut num", text: `${r.now || "?"} now, target ${r.target || "?"}` }) : null),
+          el("span", { class: "st-chip " + (chip[r ? r.status : "not started"] || "s-pending"), text: r ? r.status : "not measured yet" }));
+      }));
+      const sub = $("pj-kpi-sub"); if (sub) sub.textContent = d.kpi_date ? "measured " + d.kpi_date : "Measure this week fills it in";
+    }
     for (const b of document.querySelectorAll("#pj-page [data-doc]")) {
       const name = d.reports && d.reports[b.dataset.doc];
       b.hidden = !name;
@@ -1842,7 +1871,8 @@
     if (!p) { pjOpen = null; return loadProjects(); }
     $("pj-list-view").hidden = true; $("pj-page").hidden = false;
     const view = pjStageView == null ? p.stage : pjStageView;
-    const goalInput = el("input", { type: "text", value: p.m.goal || "", placeholder: "What should be true in 90 days?" });
+    const goalInput = el("textarea", { rows: "6", maxlength: "2000", placeholder: "What should be true in 90 days? One numbered line per target, like 1. Domain Rating 0 to 10." });
+    goalInput.value = p.m.goal || "";
     const book = el("select", {}, ...["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"].map((b) => el("option", { value: b, text: b, ...(b === (p.m.playbook || "") ? { selected: true } : {}) })));
     const repoInput = el("input", { type: "text", value: p.m.repo || "", placeholder: "owner/name, like harunr/outcomora", spellcheck: "false" });
     const repoPath = el("input", { type: "text", value: p.m.repo_path || "", placeholder: "Local clone, like D:\\sites\\outcomora", spellcheck: "false" });
@@ -1859,14 +1889,15 @@
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
     const seo = (p.m.playbook || "") === "SEO growth";
     const site = p.t?.site_url || p.m.url || "";
-    const goalTxt = (p.m.goal || "not set").replace(/\.$/, "");
+    const goalTxt = goalForTask(p);
     const R = (kind) => `ai-team\\outbox\\reports\\${info.today}-${p.id}-${kind}.md`;
     const GAPLINE = "one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>";
+    const KPIJSON = `ai-team\\outbox\\reports\\${info.today}-${p.id}-kpis.json: a JSON array with one object per numbered goal line, {"n": <number>, "now": "<today's value with its unit>", "target": "<the goal's target>", "status": "on track|behind|done|needs setup|not started", "source": "<file or tool the number came from>"}; a goal with no data is needs setup and now stays empty, never a guess.`;
     // Playbooks whose lead has a written playbook (.claude\agents\lead-*.md): the task names the playbook and step.
     const BOOK_TEXT = {
       "SEO growth": { name: "SEO", folder: "seo",
         audit: `Follow your SEO growth playbook step 1: give worker-seo-technical, worker-seo-authority and worker-seo-citations the site, its market and up to 3 competitors, check what they return, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (30/60/90 days).`,
-        measure: `Follow your SEO growth playbook step 3: from the newest exports write ${R("measure")} against the start in the scope report.`,
+        measure: `Follow your SEO growth playbook step 3: from the newest exports write ${R("measure")} against the start in the scope report, and ${KPIJSON}`,
         report: `Follow your SEO growth playbook step 4: write ${R("report")}, one page Mosharaf can send: what we did, what changed (numbers with their source), what is next. No other client's name.` },
       "Business growth": { name: "Business growth", folder: "growth",
         audit: `Follow your Business growth playbook step 1: study offers, prices, customers, channels and the figures you have, then write ${R("scope")}, ${R("gaps")} (${GAPLINE}) and ${R("plan")} (90 and 180 days).`,
@@ -1888,11 +1919,11 @@
       report: `Write ${R("report")}, one page the client can read: what was built, what is live or in preview, what is next. No other client's name.` };
     const known = BOOK_TEXT[p.m.playbook || ""];
     const bookTask = (step, what) => `${known.name} playbook, project ${p.id}${site ? " (" + site + ")" : ""}, step ${step}. Goal: ${goalTxt}. ${what} Exports are in ai-team\\inbox\\${known.folder}\\${p.id}\\; where one is missing write needs setup, never a guessed number. Read only; change nothing on the site. End with the DONE line.`;
-    const measureTask = known ? bookTask("Measure (weekly)", known.measure)
-      : `Measure project ${p.id} for the ${p.m.playbook || "set"} playbook against its start. Goal: ${goalTxt}. Write ${R("measure")} with numbers only from data you have (name the file each came from); where data is missing write needs setup. Read only. End with the DONE line.`;
+    const measureTask = known ? bookTask("Measure (weekly)", known.measure + (seo ? "" : ` Also write ${KPIJSON}`))
+      : `Measure project ${p.id} for the ${p.m.playbook || "set"} playbook against its start. Goal: ${goalTxt}. Write ${R("measure")} with numbers only from data you have (name the file each came from); where data is missing write needs setup. Also write ${KPIJSON} Read only. End with the DONE line.`;
     const reportTask = known ? bookTask("Report (monthly)", known.report)
       : `Write the monthly report for project ${p.id}: ${R("report")}, one page: what was done, what changed (numbers with their source only), what is next. No other client's name. Read only. End with the DONE line.`;
-    const auditTaskGeneric = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
+    const auditTaskGeneric = `Audit project ${p.id}${p.t?.site_url ? " (" + p.t.site_url + ")" : ""} for the ${p.m.playbook || "SEO growth"} playbook. Goal: ${goalForTask(p)}. Find the gaps that stand between the site and the goal (pages, technical, off-site, offers). Write the gap list to ai-team\\outbox\\reports\\${info.today}-${p.id}-gaps.md, one gap per line exactly like: - [P1] <gap in plain words> | <days to fix> | <lead-name>. P1 = costs the most, P3 = nice to have. Read only; change nothing on the site. End with the DONE line.`;
     const auditTask = known ? bookTask("Audit", known.audit) : auditTaskGeneric;
     const runLead = (task, label) => addItem({ kind: "agent", agent: leadFor, task, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label });
     // gap list
@@ -1909,7 +1940,7 @@
         el("td", {}, el("span", { class: "st-chip " + sc, text: sl })),
         el("td", { class: "gap-act" }, stSel, g.status === "pending" || g.status === "blocked"
           ? el("button", { class: "s", type: "button", text: "Start", title: `Runs ${shortOf(g.lead)} on this gap now. It drafts only; changes come to Review.`, onclick: () => {
-            addItem({ kind: "agent", agent: g.lead, task: `Project ${p.id}: fix this gap: ${g.title} (${g.priority}, about ${g.days} day(s)). Goal: ${(p.m.goal || "not set").replace(/\.$/, "")}. Draft the fix; every change comes to Mosharaf's Review first, nothing is published. End with the DONE line.`, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label: `${shortOf(g.lead)} on ${p.id}: ${g.title}` });
+            addItem({ kind: "agent", agent: g.lead, task: `Project ${p.id}: fix this gap: ${g.title} (${g.priority}, about ${g.days} day(s)). Goal: ${goalForTask(p)}. Draft the fix; every change comes to Mosharaf's Review first, nothing is published. End with the DONE line.`, engine: "auto", files: [], links: [], target: p.t ? p.id : "", label: `${shortOf(g.lead)} on ${p.id}: ${g.title}` });
             const gs = p.gaps.map((x) => Object.assign({}, x)); gs[k].status = "running"; saveGaps(gs).catch(() => {}); } }) : null));
     });
     const newTitle = el("input", { type: "text", placeholder: "Gap, in plain words" });
@@ -1958,7 +1989,10 @@
     const shop = (p.m.playbook || "") === "Store launch";
     const salesCard = shop ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Sales by week" }), el("span", { class: "sm mut", id: "pj-sales-sub", text: "Reading..." })), el("div", { id: "pj-sales" })) : null;
     const clicksCard = seo ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Clicks from search" }), el("span", { class: "sm mut", id: "pj-clicks-sub", text: "Reading..." })), el("div", { id: "pj-clicks" })) : null;
-    const stageCard = el("div", { class: "col pj-stack" }, view !== 3 || !approved ? stepCard : null, view === 3 || p.gaps.length ? gapsCard : null, clicksCard, salesCard);
+    const gk = goalLines(p.m.goal).kpis;
+    const goalsCard = gk.length ? el("section", { class: "card" }, el("div", { class: "head" }, el("h2", { text: "Goals" }), el("span", { class: "sm mut", id: "pj-kpi-sub", text: "Reading..." })),
+      el("div", { id: "pj-kpis" }, ...gk.map((k) => el("div", { class: "li" }, el("span", { class: "num b", text: k.n + "." }), el("span", { class: "grow sm", text: k.text }))))) : null;
+    const stageCard = el("div", { class: "col pj-stack" }, view !== 3 || !approved ? stepCard : null, goalsCard, view === 3 || p.gaps.length ? gapsCard : null, clicksCard, salesCard);
     const pend = p.pending[0];
     const page = [
       el("div", { class: "row sm crumb" }, el("button", { class: "txt s", type: "button", text: "Projects", onclick: () => { pjOpen = null; loadProjects(); } }), el("span", { class: "dim", text: "/" }), el("span", { class: "mut", text: p.name })),
@@ -1966,7 +2000,7 @@
         el("span", { class: "sm mut", text: `${p.kind === "client" ? "Client" : "Own"} project · ${p.m.playbook || "no playbook yet"}` }), el("span", { class: "sp" }),
         p.t ? el("button", { type: "button", text: p.t.paused ? "Resume project" : "Pause project", title: "A paused project gets no scheduled runs", onclick: async () => { await call("set_target_paused", { id: p.id, paused: !p.t.paused }); await loadProjects(); } }) : null,
         el("button", { class: "primary", type: "button", text: "Give a task", onclick: () => { goTab("command"); if (p.t && $("target").querySelector(`option[value="${p.id}"]`)) $("target").value = p.id; $("task").focus(); } })),
-      el("p", { class: "mut pj-goal-line", text: p.m.goal ? `Goal: ${p.m.goal}` : "No goal yet. Add it under Project details." }),
+      el("p", { class: "mut pj-goal-line", text: p.m.goal ? `Goal: ${goalLines(p.m.goal).summary}` : "No goal yet. Add it under Project details." }),
       el("section", { class: "card stp-card" }, el("div", { class: "stp-grid", role: "group", "aria-label": "Stages" }, ...STAGES.map(([name], i) => {
         const dt = p.m.stage_dates && p.m.stage_dates[i];
         return el("button", { class: "stp", type: "button", "aria-pressed": String(i === view), onclick: () => { pjStageView = i; renderProjectPage(); } },

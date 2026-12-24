@@ -93,7 +93,8 @@ try {
       $room = $perDay - $open
       if ($room -le 0) { continue }
       $book = if ("$($pm.playbook)") { "$($pm.playbook)" } else { 'SEO growth' }
-      $goal = ("$($pm.goal)" -replace '\.$', ''); if (-not $goal) { $goal = 'not set' }
+      $goal = ((("$($pm.goal)" -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join '; ') -replace '\.$', ''
+      if (-not $goal) { $goal = 'not set' } elseif ($goal.Length -gt 600) { $goal = $goal.Substring(0, 600) + " ... (full goal list: config\projects.json, project $pid0)" }
       $gaps = @($pm.gaps | Where-Object { $_ -and "$($_.status)" -eq 'pending' -and "$($_.id)" -match '^[a-z0-9-]{1,60}$' -and "$($_.lead)" -match '^lead-[a-z-]+$' } |
         Sort-Object @{ e = { $prank["$($_.priority)"] } }, title)
       foreach ($g in @($gaps | Select-Object -First $room)) {
