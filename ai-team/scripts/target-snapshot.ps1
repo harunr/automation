@@ -1,4 +1,4 @@
-# Reads each target's content list (read only) into state\targets\<id>\snapshot\posts.json, so every engine
+# Reads each target's content list (read only; a read-only site from its public sitemap) into state\targets\<id>\snapshot\posts.json, so every engine
 # (also text-only ones) gets the post list in its prompt. -Target <id> for one target; no argument = all active.
 param([string]$Target = '')
 . "$PSScriptRoot\lib.ps1"
@@ -8,6 +8,43 @@ function Get-WpAuth($T) {
   $u = [Environment]::GetEnvironmentVariable("$($T.user_env)"); $p = [Environment]::GetEnvironmentVariable("$($T.key_env)")
   if (-not $u -or -not $p) { return $null }
   return 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$p"))
+}
+
+function Get-Xml([string]$Url) {
+  try {
+    $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 30 -MaximumRedirection 3 -UserAgent 'WebtrickerAI-site-check/1.0'
+    $c = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { "$($r.Content)" }
+    if ($c -match '<(urlset|sitemapindex)') { return $c }
+  } catch {}
+  return ''
+}
+function Get-SitemapPosts([string]$Site) {
+  $site = $Site.TrimEnd('/'); $siteHost = ([Uri]$site).Host
+  $xml = ''
+  foreach ($p in '/sitemap.xml', '/sitemap_index.xml', '/wp-sitemap.xml') { $xml = Get-Xml "$site$p"; if ($xml) { break } }
+  if (-not $xml) { return @() }
+  $entries = New-Object System.Collections.Generic.List[object]
+  $add = {
+    param($x)
+    foreach ($m in [regex]::Matches($x, '(?is)<url>(.*?)</url>')) {
+      $loc = [regex]::Match($m.Groups[1].Value, '(?is)<loc>\s*(.*?)\s*</loc>').Groups[1].Value.Trim()
+      $mod = [regex]::Match($m.Groups[1].Value, '(?is)<lastmod>\s*(.*?)\s*</lastmod>').Groups[1].Value.Trim()
+      if ($loc -match '^https?://' -and ([Uri]$loc).Host -eq $siteHost) { $entries.Add([pscustomobject]@{ loc = $loc; mod = $mod }) }
+    }
+  }
+  if ($xml -match '<sitemapindex') {
+    # One level of child sitemaps on the same host, post/blog ones first, 10 at most.
+    $kids = @([regex]::Matches($xml, '(?is)<loc>\s*(.*?)\s*</loc>') | ForEach-Object { $_.Groups[1].Value.Trim() } |
+      Where-Object { $_ -match '^https?://' -and ([Uri]$_).Host -eq $siteHost } |
+      Sort-Object { if ($_ -match 'post|blog|article|news') { 0 } else { 1 } } | Select-Object -First 10)
+    foreach ($k in $kids) { $cx = Get-Xml $k; if ($cx) { & $add $cx } }
+  } else { & $add $xml }
+  $blog = @($entries | Where-Object { ([Uri]$_.loc).AbsolutePath -match '/(blog|blogs|post|posts|article|articles|news|insights)/[^/]+' })
+  $list = if ($blog.Count) { $blog } else { @($entries | Where-Object { ([Uri]$_.loc).AbsolutePath.Trim('/') }) }
+  return @($list | Select-Object -First 200 | ForEach-Object {
+    $slug = (([Uri]$_.loc).AbsolutePath.TrimEnd('/') -split '/')[-1]
+    $title = (Get-Culture).TextInfo.ToTitleCase((($slug -replace '\.[a-z]{2,5}$', '') -replace '[-_]+', ' '))
+    [ordered]@{ title = $title; slug = $slug; published = $true; updated = $_.mod; url = $_.loc; source = 'sitemap' } })
 }
 
 $ids = if ($Target) { @($Target) } else { Get-TargetIds }
@@ -36,7 +73,14 @@ foreach ($id in $ids) {
         $r = Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/posts?per_page=100&status=publish,draft,pending&context=edit&_fields=id,slug,status,title,modified,link" -Headers @{ Authorization = $auth } -TimeoutSec 60
         $posts = @($r | ForEach-Object { [ordered]@{ id = $_.id; title = "$($_.title.raw)"; slug = $_.slug; published = ($_.status -eq 'publish'); updated = $_.modified; url = $_.link } })
       }
-      default { Write-Host "${id}: adapter $($t.adapter) has no snapshot (read-only or research)"; continue }
+      'read-only' {
+        # No API: the public sitemap gives the page list (blog pages when the site has them). Titles come from the
+        # address; the agent opens a page itself before it drafts a refresh.
+        if ("$($t.type)" -ne 'site' -or "$($t.site_url)" -notmatch '^https?://') { Write-Host "${id}: no site address, skipped"; continue }
+        $posts = @(Get-SitemapPosts "$($t.site_url)")
+        if (-not $posts.Count) { Write-Host "${id}: no sitemap found (tried /sitemap.xml, /sitemap_index.xml, /wp-sitemap.xml)"; continue }
+      }
+      default { Write-Host "${id}: adapter $($t.adapter) has no snapshot (research)"; continue }
     }
     $out = [ordered]@{ target = $id; read_at = (Get-Date).ToString('s'); count = $posts.Count; posts = $posts }
     [IO.File]::WriteAllText((Join-Path $dir 'posts.json'), ($out | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
