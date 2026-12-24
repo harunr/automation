@@ -25,6 +25,15 @@ target_url = the job's link; only when the posting itself says to apply by email
 address exactly as the posting shows it, otherwise leave to empty because Mosharaf applies on the site): 80 to 150 words, first line about their
 problem, one relevant proof point from company-facts.md, one question back.
 Use only the phone number and links in company-facts.md.
+Tailored CV: give each job_application a "cv_markdown" field, one or two pages of Markdown (# name, a contact line,
+## Summary, ## Skills, ## Experience with ### role, company and dates and - bullets, ## Selected projects, ## Education)
+built only from ai-team\state\memory\cv-facts.md: pick and order what fits this job, write the summary for it, and
+never add an employer, title, date, number, client, tool or claim that cv-facts.md does not have. Never name the NDA
+agency client or its projects. The runner checks it against cv-facts.md (cv_check) and makes the PDF Mosharaf reviews.
+If cv-facts.md is missing or older than the files in ai-team\state\cv\base\ (your base CVs, copied there by
+cv-sync.ps1), write it first from those CVs: read each one and copy the facts as they state them, one per line, under
+Contact, Summary, Skills, Roles (title, company, dates, what was done), Projects, Education, Numbers. Add nothing. Then
+add a NOTE: line asking Mosharaf to check cv-facts.md once.
 Proposals: kind proposal, with scope, timeline, price only if Mosharaf gave it.
 
 ## Your workers

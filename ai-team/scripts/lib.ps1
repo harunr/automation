@@ -245,25 +245,56 @@ function Get-ZohoToken {
   return $r.access_token
 }
 
-# Your CV for job applications by email: JOB_CV_FILE in config\.env, the full path of a PDF or Word file up to
-# 10 MB. Returns the file, or $null when it is not set or not there.
+# Your CVs: JOB_CV_DIR in config\.env is the folder that holds your base CVs (outside this repo, like D:\cv).
+# Tailored CVs, one per job application, are written to <JOB_CV_DIR>\generated. JOB_CV_FILE is your default base CV
+# (a file name in JOB_CV_DIR, or a full path), sent when a job application has no tailored CV.
+function Get-CvDir {
+  $d = "$($env:JOB_CV_DIR)".Trim().Trim('"')
+  if ($d -and (Test-Path -LiteralPath $d -PathType Container)) { return (Get-Item -LiteralPath $d).FullName }
+  return $null
+}
+function Test-CvFile($f) {
+  return ($f -and @('.pdf', '.doc', '.docx') -contains $f.Extension.ToLower() -and $f.Length -gt 0 -and $f.Length -le 10MB)
+}
 function Get-JobCv {
   $p = "$($env:JOB_CV_FILE)".Trim().Trim('"')
   if (-not $p) { return $null }
-  if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $Team $p }
+  if (-not [IO.Path]::IsPathRooted($p)) { $dir = Get-CvDir; $p = if ($dir) { Join-Path $dir $p } else { Join-Path $Team $p } }
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
   $f = Get-Item -LiteralPath $p
-  if (@('.pdf', '.doc', '.docx') -notcontains $f.Extension.ToLower() -or $f.Length -gt 10MB -or $f.Length -eq 0) { return $null }
+  if (-not (Test-CvFile $f)) { return $null }
   return $f
+}
+# The CV that goes with one job application: its tailored CV (only if the PDF is still the one built for this draft,
+# so what you reviewed is what is sent), else your default base CV. Returns @{ file; tailored } or $null.
+function Get-DraftCv($D) {
+  $name = "$($D.cv_pdf)"
+  if ($name) {
+    $dir = Get-CvDir
+    if (-not $dir -or $name -notmatch '^[A-Za-z0-9._-]{1,160}\.pdf$') { throw 'The tailored CV is not where the app keeps it (JOB_CV_DIR\generated).' }
+    $p = Join-Path $dir "generated\$name"
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "The tailored CV $name is missing from $dir\generated." }
+    $f = Get-Item -LiteralPath $p
+    $sha = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower()
+    if ($sha -ne "$($D.cv_sha256)".ToLower()) { throw "The tailored CV $name changed after it was made for this draft. Not attached." }
+    if (-not (Test-CvFile $f)) { throw "The tailored CV $name is empty or over 10 MB." }
+    return @{ file = $f; tailored = $true }
+  }
+  $b = Get-JobCv
+  if ($b) { return @{ file = $b; tailored = $false } }
+  return $null
 }
 
 # Uploads one file to Zoho Mail and returns what a message needs to carry it (storeName, attachmentPath, attachmentName).
-function Add-ZohoAttachment($File, [hashtable]$Headers) {
-  $u = "$(Get-ZohoBase)/accounts/$($env:ZOHO_ACCOUNT_ID)/messages/attachments?fileName=$([uri]::EscapeDataString($File.Name))"
+# The name the employer sees is JOB_CV_ATTACH_NAME (like Mosharaf-Hossain-CV.pdf) for a CV, else the file's own name.
+function Add-ZohoAttachment($File, [hashtable]$Headers, [switch]$AsCv) {
+  $shown = $File.Name
+  if ($AsCv -and "$($env:JOB_CV_ATTACH_NAME)" -match '^[A-Za-z0-9._ ()-]{1,80}$') { $shown = [IO.Path]::GetFileNameWithoutExtension($env:JOB_CV_ATTACH_NAME) + $File.Extension.ToLower() }
+  $u = "$(Get-ZohoBase)/accounts/$($env:ZOHO_ACCOUNT_ID)/messages/attachments?fileName=$([uri]::EscapeDataString($shown))"
   $r = Invoke-RestMethod -Method Post -Uri $u -Headers $Headers -ContentType 'application/octet-stream' -InFile $File.FullName -TimeoutSec 120
   $d = @($r.data)[0]
   if (-not $d -or -not $d.storeName -or -not $d.attachmentPath) { throw "Zoho did not take the attachment $($File.Name)." }
-  return [ordered]@{ storeName = "$($d.storeName)"; attachmentPath = "$($d.attachmentPath)"; attachmentName = "$(if ($d.attachmentName) { $d.attachmentName } else { $File.Name })" }
+  return [ordered]@{ storeName = "$($d.storeName)"; attachmentPath = "$($d.attachmentPath)"; attachmentName = "$(if ($d.attachmentName) { $d.attachmentName } else { $shown })" }
 }
 
 function Get-ZohoBase { $dc = if ($env:ZOHO_DC) { $env:ZOHO_DC } else { 'com' }; return "https://mail.zoho.$dc/api" }
@@ -316,14 +347,14 @@ function Get-EngineConfig {
 
 # Drafts go to Outcomora's approval queue only when Outcomora is set up AND you chose to approve there.
 # An email the app may put in Zoho Drafts or send after your Approve: the email kinds, and a job application whose job
-# asks for applications by email (one address in To, no region_check / injected? / invalid flag). Other job
+# asks for applications by email (one address in To, no region_check / injected? / invalid / cv_check flag). Other job
 # applications stay drafts for you to submit on the job's site (accounts, terms and declarations are yours).
 function Test-MailDraft([string]$Kind, [string]$To, $Flags) {
   $to = "$To".Trim()
   if (@('email', 'follow_up', 'invoice_reminder') -contains $Kind) { return [bool]$to }
   if ($Kind -ne 'job_application' -or $to -notmatch '^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$') { return $false }
   $f = @($Flags) | ForEach-Object { "$_" -split ';' } | Where-Object { $_ }
-  return -not (@($f | Where-Object { @('region_check', 'injected?', 'invalid') -contains $_ }).Count)
+  return -not (@($f | Where-Object { @('region_check', 'injected?', 'invalid', 'cv_check') -contains $_ }).Count)
 }
 
 function Use-OutcomoraApprovals { return ((Use-Outcomora) -and (Get-EngineConfig).approvals -eq 'outcomora') }

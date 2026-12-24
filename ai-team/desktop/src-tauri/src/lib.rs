@@ -50,6 +50,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("push-target-drafts", "Send APPROVED website drafts to their site as UNPUBLISHED drafts (dry-run targets only log)"),
     ("whatsapp-candidates", "Work out today's WhatsApp list: email 1 sent 3+ days ago, no reply, a published WhatsApp number, max 3 (reads only)"),
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
+    ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
@@ -208,6 +209,9 @@ struct Draft {
     branch: String,
     files: Vec<String>,
     checks: Vec<String>,
+    /// job_application: the CV tailored to this job (Markdown) and its PDF in JOB_CV_DIR\\generated.
+    cv_markdown: String,
+    cv_pdf: String,
 }
 
 #[derive(Serialize)]
@@ -878,12 +882,14 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
-                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                     reject_reason: jstr(&v, "reject_reason"),
                     branch: jstr(&v, "branch"),
                     files: str_list(&v, "files").into_iter().chain(str_list(&v, "delete").into_iter().map(|x| format!("{x} (delete)"))).take(60).collect(),
                     checks: str_list(&v, "checks").into_iter().take(10).collect(),
+                    cv_markdown: jstr(&v, "cv_markdown").chars().take(20000).collect(),
+                    cv_pdf: jstr(&v, "cv_pdf"),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -911,6 +917,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     branch: String::new(),
                     files: vec![],
                     checks: vec![],
+                    cv_markdown: String::new(),
+                    cv_pdf: String::new(),
                 }),
             }
         }
@@ -933,7 +941,7 @@ fn is_mail_draft(kind: &str, to: &str, flags: &[String]) -> bool {
     if EMAIL_KINDS.contains(&kind) {
         return !to.is_empty();
     }
-    kind == "job_application" && one && !flags.iter().any(|f| ["region_check", "injected?", "invalid"].contains(&f.as_str()))
+    kind == "job_application" && one && !flags.iter().any(|f| ["region_check", "injected?", "invalid", "cv_check"].contains(&f.as_str()))
 }
 
 /// Address -> dates you sent mail to it (state\memory\outreach.md, written from Zoho Sent).
@@ -3255,6 +3263,38 @@ fn open_project_folder(app: AppHandle, state: State<AppState>, id: String) -> Re
     Ok(dir.to_string_lossy().to_string())
 }
 
+/// Opens the tailored CV of one job_application draft (JOB_CV_DIR\\generated\\<cv_pdf>) in your PDF viewer.
+#[tauri::command]
+fn open_cv(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<(), String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let t = team(&app, &state);
+    let text = fs::read_to_string(t.join("outbox").join("drafts").join(&date).join(&file)).map_err(|e| format!("Draft not found: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+    let name = jstr(&v, "cv_pdf");
+    if !safe_name(&name) || !name.ends_with(".pdf") || !name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+        return Err("This draft has no tailored CV PDF yet.".into());
+    }
+    let dir = env_value(&t, "JOB_CV_DIR").ok_or("JOB_CV_DIR is not set in config\\.env.")?;
+    let p = PathBuf::from(dir.trim().trim_matches('"')).join("generated").join(&name);
+    if !p.is_file() {
+        return Err(format!("{name} is not in JOB_CV_DIR\\generated."));
+    }
+    #[cfg(windows)]
+    { let _ = std::process::Command::new("explorer.exe").arg(&p).spawn(); }
+    Ok(())
+}
+
+/// One value from config\\.env (not a secret: used for folder paths).
+fn env_value(team: &Path, key: &str) -> Option<String> {
+    let text = fs::read_to_string(team.join("config").join(".env")).ok()?;
+    text.lines().filter(|l| !l.trim_start().starts_with('#')).find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == key && !v.trim().is_empty()).then(|| v.trim().to_string())
+    })
+}
+
 /// Lets a site's agent API publish an AI team post after you approve it (adds or removes "publish" in
 /// config\\targets.json). Only for adapter agent-api; the site must also allow it (WEBTRICKER_AGENT_PUBLISH=true).
 #[tauri::command]
@@ -4296,6 +4336,7 @@ pub fn run() {
             open_project_folder,
             set_target_paused,
             set_target_publish,
+            open_cv,
             get_schedule,
             set_schedule,
             set_root,
@@ -4667,6 +4708,7 @@ mod tests {
         assert!(!is_mail_draft("job_application", "a@b.co, c@d.co", &none));
         assert!(!is_mail_draft("job_application", "jobs@acme.com", &["region_check".to_string()]));
         assert!(!is_mail_draft("linkedin_post", "a@b.co", &none));
+        assert!(!is_mail_draft("job_application", "jobs@acme.com", &["cv_check".to_string()]));
     }
 
     #[test]

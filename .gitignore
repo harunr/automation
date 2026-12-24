@@ -49,3 +49,8 @@ ai-team/state/**
 !ai-team/state/targets/rules.example.md
 ai-team/config/projects.json
 ai-team/config/schedule-local.json
+
+# CVs and other personal documents never go in this public repo
+*.pdf
+*.doc
+*.docx

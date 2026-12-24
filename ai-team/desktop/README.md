@@ -306,8 +306,7 @@ Each item still needs your Approve, one at a time. Nothing is posted, sent or pu
   `LINKEDIN_PUBLISH_ENABLED=true` in Vercel, Outcomora posts one 2 minutes after your Approve (Undo stops it), 2 a day at
   most. A post approved only in this app is not posted for you, because only Outcomora holds the LinkedIn connection.
 - **Job applications:** when the job asks for applications by email, the draft has that address in To and works like
-  any email (Zoho Drafts, or Approve and send, under the daily cap of 6), with your CV attached: set `JOB_CV_FILE`
-  in `config\.env` to its full path (PDF or Word, up to 10 MB). Without it the application is not sent. A job applied for on its own site stays yours:
+  any email (Zoho Drafts, or Approve and send, under the daily cap of 6), with a CV attached (see below). A job applied for on its own site stays yours:
   accounts, terms and declarations there are never done by the app.
 
 Every step is in the audit log (site_push, site_publish, email_sent, linkedin_published, remote_command).
@@ -328,3 +327,17 @@ Pages.csv (28 days) into `ai-team\inbox\seo\<project>\`. The Projects page draws
 
 A project uses the Search Console property that matches its site address (domain property first). Set `gsc_site`
 in `config\projects.json` to pick another one.
+
+## A CV made for each job
+
+Your base CVs live outside this repo (it is public), in the folder `JOB_CV_DIR` names (like `D:\cv`). The evening
+job run copies them into `ai-team\state\cv\base` (git-ignored), and lead-growth writes `state\memory\cv-facts.md`
+from them once: check that file one time, because every tailored CV is built only from it.
+
+For each job application the lead writes a CV for that job (`cv_markdown`). The runner checks every number, address,
+link and phone in it against cv-facts.md, and that no NDA-list name is in it (otherwise `cv_check`, which keeps it from
+being sent), then prints it to a PDF in `JOB_CV_DIR\generated`. The draft card shows the CV with Open the CV (PDF), so
+you approve the email and the CV together. Only that exact PDF is attached (its SHA-256 is checked at send). A job with
+no tailored CV gets `JOB_CV_FILE`, your default CV. The employer sees the file as `JOB_CV_ATTACH_NAME`.
+PDF, .doc and .docx files are git-ignored everywhere in this repo.
+

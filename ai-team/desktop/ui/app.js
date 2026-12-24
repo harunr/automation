@@ -879,8 +879,17 @@
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
-    if (d.kind === "job_application" && isMail) main.append(el("div", { class: info.cv_set ? "sm mut" : "small warn-text",
-      text: info.cv_set ? "Your CV (JOB_CV_FILE) is attached when it goes to Zoho." : "No CV set yet: add JOB_CV_FILE to config\\.env. Without it this application is not sent or made a Zoho draft." }));
+    if (d.kind === "job_application") {
+      const cvLine = d.cv_pdf ? "This tailored CV goes with it. Check it as well as the email."
+        : d.cv_markdown ? "The tailored CV has no PDF yet (see the check note), so this application is not sent."
+        : isMail ? (info.cv_set ? "No tailored CV for this job: your default CV (JOB_CV_FILE) goes with it." : "No CV: this job has no tailored CV and JOB_CV_FILE is not set, so it is not sent.")
+        : "";
+      if (d.cv_markdown) main.append(el("details", { class: "cv-box", open: true },
+        el("summary", { class: "sm b", text: "Tailored CV for this job" }),
+        el("pre", { class: "prev body sm", text: d.cv_markdown }),
+        d.cv_pdf ? el("button", { class: "s", type: "button", text: "Open the CV (PDF)", onclick: () => call("open_cv", { date: d.date, file: d.file }).catch(() => {}) }) : null));
+      if (cvLine) main.append(el("div", { class: d.cv_pdf || (isMail && info.cv_set) ? "sm mut" : "small warn-text", text: cvLine }));
+    }
     if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
     if (isWeb) {
       main.append(...blogPreview(d));
@@ -1006,7 +1015,7 @@
   function isMailDraft(d) {
     if (!d || !d.to) return false;
     if (MAIL_KINDS.includes(d.kind)) return true;
-    return d.kind === "job_application" && MAIL_RE.test(String(d.to).trim()) && !(d.risk_flags || []).some((f) => ["region_check", "injected?", "invalid"].includes(f));
+    return d.kind === "job_application" && MAIL_RE.test(String(d.to).trim()) && !(d.risk_flags || []).some((f) => ["region_check", "injected?", "invalid", "cv_check"].includes(f));
   }
 
   async function mark(d, status, reason) {

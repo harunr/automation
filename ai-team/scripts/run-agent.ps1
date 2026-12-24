@@ -904,6 +904,40 @@ if ($newDrafts.Count) {
           Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'whatsapp_check'
         }
       }
+      # Tailored CV (job_application cv_markdown): every number, address, phone and link must be in your CVs' facts
+      # (state\memory\cv-facts.md) or the company facts, and no NDA-list name may appear. Otherwise cv_check, which
+      # keeps it from being sent. Then the CV is printed to a PDF in JOB_CV_DIR\generated for you to review.
+      if ("$($d.kind)" -eq 'job_application' -and "$($d.cv_markdown)".Trim()) {
+        $cvText = "$($d.cv_markdown)"
+        $cvWhy = @()
+        $factsPath = Join-Path $Team 'state\memory\cv-facts.md'
+        $facts = if (Test-Path $factsPath) { Get-Content $factsPath -Raw -Encoding UTF8 } else { '' }
+        if (-not $facts.Trim()) { $cvWhy += 'no cv-facts.md to check it against' }
+        $factsAll = "$facts`n$known"
+        $factsLow = $factsAll.ToLower()
+        $factNums = @{}; foreach ($m in [regex]::Matches($factsAll, '\d+(?:[.,]\d+)*')) { $factNums[($m.Value -replace ',', '')] = $true }
+        foreach ($m in [regex]::Matches($cvText, '\d+(?:[.,]\d+)*')) { $n = $m.Value -replace ',', ''; if (-not $factNums.ContainsKey($n)) { $cvWhy += "number $($m.Value)" } }
+        foreach ($m in [regex]::Matches($cvText, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')) { if (-not $factsLow.Contains($m.Value.ToLower())) { $cvWhy += "address $($m.Value)" } }
+        foreach ($m in [regex]::Matches($cvText, '(?i)\b(?:https?://|www\.)([a-z0-9.-]+\.[a-z]{2,})')) { $hn = $m.Groups[1].Value.ToLower() -replace '^www\.', ''; if (-not $factsLow.Contains($hn)) { $cvWhy += "link to $hn" } }
+        $ndaPath = Join-Path $Team 'state\memory\nda-deny-list.md'
+        if (Test-Path $ndaPath) {
+          foreach ($line in Get-Content $ndaPath -Encoding UTF8) {
+            $nm = ($line -replace '^\s*[-*]\s*', '').Trim()
+            if ($nm.Length -ge 3 -and $nm -notmatch '^#' -and ("$cvText`n$($d.body)").ToLower().Contains($nm.ToLower())) { $cvWhy += 'a name from the NDA list' }
+          }
+        }
+        if ($cvWhy.Count) {
+          $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+          $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'cv_check' | Select-Object -Unique) -Force
+          $d | Add-Member -NotePropertyName cv_note -NotePropertyValue ("tailored CV has what your CVs don't show: " + (($cvWhy | Select-Object -Unique -First 6) -join ', ')) -Force
+          [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+          Say "FLAG: $(Split-Path $p -Leaf) marked cv_check ($(($cvWhy | Select-Object -Unique -First 3) -join ', '))."
+          Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'cv_check'
+        }
+        try { & (Join-Path $PSScriptRoot 'cv-build.ps1') -Date (Split-Path (Split-Path $p -Parent) -Leaf) -File (Split-Path $p -Leaf) | ForEach-Object { Say "$_" } }
+        catch { Say "CV PDF not made for $(Split-Path $p -Leaf): $($_.Exception.Message)" }
+        $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+      }
       # Jobs: no bids or applications for jobs limited to India or Pakistan (business rule).
       if (@('job_application', 'proposal') -contains "$($d.kind)") {
         $jt = "$($d.to) $($d.to_name) $($d.subject) $($d.why) $($d.target_url)"

@@ -8,14 +8,22 @@ $base = Get-ZohoBase; $h = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken)"
 function New-ZohoDraft($to, $subject, $body, $attach = $null) {
   $m = [ordered]@{ fromAddress = $env:ZOHO_FROM_ADDRESS; toAddress = $to; subject = $subject; content = $body
     mailFormat = 'plaintext'; mode = 'draft' }
-  if ($attach) { $m.attachments = @(Add-ZohoAttachment $attach $h) }
+  if ($attach) { $m.attachments = @(Add-ZohoAttachment $attach $h -AsCv) }
   $b = $m | ConvertTo-Json -Depth 5
   Invoke-RestMethod -Method Post -Uri "$base/accounts/$($env:ZOHO_ACCOUNT_ID)/messages" -Headers $h `
     -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b)) | Out-Null
 }
 $made = 0; $skipped = 0; $noCv = 0
-# Job applications by email carry your CV (JOB_CV_FILE). Without one they stay Approved here, not made drafts.
-$cv = Get-JobCv
+# Job applications by email carry their tailored CV (or your default CV). Without one they stay Approved here.
+function Get-RowCv($Date, $File) {
+  try {
+    $dp = Join-Path $Team "outbox\drafts\$Date\$File"
+    $dd = if ($File -and (Test-Path $dp)) { Get-Content $dp -Raw -Encoding UTF8 | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $c = Get-DraftCv $dd
+    if ($c) { return $c.file }
+  } catch { Write-Log 'zoho' "CV for $File not attached: $($_.Exception.Message)" }
+  return $null
+}
 # One email per address: a second approved email to an address that already got a Zoho draft or a send in the
 # last 3 days (or earlier in this batch) is not turned into a Zoho draft. On 22 Dec two follow-ups each reached
 # BlueSwitch and Techmac because both versions of a re-drafted follow-up were approved.
@@ -31,10 +39,11 @@ if (Use-OutcomoraApprovals) {
       Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'rejected'; reason = 'second email to this address in this batch' } | Out-Null
       $skipped++; continue
     }
-    if ("$($i.kind)" -eq 'job_application' -and -not $cv) { $noCv++; continue }
+    $cv = $null
+    if ("$($i.kind)" -eq 'job_application') { $cv = Get-JobCv; if (-not $cv) { $noCv++; continue } }
     $recent[$key] = $true
     $body = if ($i.edited_body) { $i.edited_body } else { $i.prepared_pitch }
-    New-ZohoDraft $i.recipient $i.subject $body $(if ("$($i.kind)" -eq 'job_application') { $cv } else { $null })
+    New-ZohoDraft $i.recipient $i.subject $body $cv
     Invoke-Outcomora 'Post' "/api/agent/drafts/$($i.id)/status" @{ status = 'in_zoho' } | Out-Null
     $made++
   }
@@ -54,8 +63,9 @@ if (Use-OutcomoraApprovals) {
       Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File "second email to $key (first: $($recent[$key]))"
       continue
     }
-    if ("$($r.Kind)" -eq 'job_application' -and -not $cv) { $noCv++; continue }
-    New-ZohoDraft $r.To $r.Subject $r.Body $(if ("$($r.Kind)" -eq 'job_application') { $cv } else { $null })
+    $cv = $null
+    if ("$($r.Kind)" -eq 'job_application') { $cv = Get-RowCv $r.Date $r.File; if (-not $cv) { $noCv++; continue } }
+    New-ZohoDraft $r.To $r.Subject $r.Body $cv
     $recent[$key] = "$($r.File)"
     $r.Status = 'InZoho'; $made++
     Write-Audit 'zoho_draft' $r.Agent 'zoho' '' $r.File "to $($r.To)"
@@ -64,5 +74,5 @@ if (Use-OutcomoraApprovals) {
 }
 Write-Log 'zoho' "Made $made Zoho drafts; skipped $skipped second email(s) to the same address"
 if ($skipped -gt 0) { [Console]::Out.WriteLine("Skipped $skipped approved email(s): another email to the same address was already made a Zoho draft or sent in the last 3 days. They are marked Rejected; approve one again in Drafts if you really want two.") }
-if ($noCv -gt 0) { [Console]::Out.WriteLine("$noCv approved job application(s) not made Zoho drafts: no CV to attach. Set JOB_CV_FILE in config\.env to your CV's full path, then run this again.") }
+if ($noCv -gt 0) { [Console]::Out.WriteLine("$noCv approved job application(s) not made Zoho drafts: no CV to attach (its tailored CV is missing or changed, and no default JOB_CV_FILE). See logs\$Today\zoho.log.") }
 if ($made -gt 0) { Send-Alert "Webtricker AI: $made approved emails are in Zoho Drafts. Check the date and press Send in Zoho." 'summary' }
