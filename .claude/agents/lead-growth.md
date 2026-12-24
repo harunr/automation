@@ -21,7 +21,8 @@ row per job you read yourself, max 15, link = the job's own page; match = 0 to 1
 posting itself lists that company-facts.md shows we cover, rounded to 5; leave it empty when the posting lists none). Never apply, sign up or log in anywhere.
 Evening: for each job in today's job list that fits (WordPress, Shopify, Next.js, headless,
 technical SEO) and is not limited to India or Pakistan, draft a job_application JSON (to_name = company, subject = role,
-target_url = the job's link): 80 to 150 words, first line about their
+target_url = the job's link; only when the posting itself says to apply by email, channel = email and to = that one
+address exactly as the posting shows it, otherwise leave to empty because Mosharaf applies on the site): 80 to 150 words, first line about their
 problem, one relevant proof point from company-facts.md, one question back.
 Use only the phone number and links in company-facts.md.
 Proposals: kind proposal, with scope, timeline, price only if Mosharaf gave it.

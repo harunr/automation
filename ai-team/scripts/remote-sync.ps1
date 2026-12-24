@@ -179,5 +179,11 @@ if (-not (Use-OutcomoraApprovals)) {
     [IO.File]::WriteAllText($mirFile, ($keepM | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
   } catch { $res.error = (@($res.error, "drafts: $($_.Exception.Message)") | Where-Object { $_ }) -join '; '; Write-Log 'remote' "drafts not mirrored: $($_.Exception.Message)" }
 }
+# 5. LinkedIn posts you approved on Outcomora go out 2 minutes after your Approve (Outcomora decides; off unless
+#    LINKEDIN_AUTO_PUBLISH=true there). This only asks whether one is due.
+try {
+  $li = Invoke-Outcomora 'Post' '/api/agent/linkedin/publish-due' @{}
+  if ($li.published) { $res.linkedin = [int]$li.published; Write-Audit 'linkedin_published' 'lead-marketing' 'outcomora' '' '' "$($li.published) post(s) after your Approve on Outcomora" }
+} catch { $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }; if ($code -ne 404) { Write-Log 'remote' "LinkedIn check: $($_.Exception.Message)" } }
 if (-not $Quiet -and $res.pulled) { [Console]::Out.WriteLine("Phone remote: $($res.pulled) new item(s) from your phone.") }
 Done $res

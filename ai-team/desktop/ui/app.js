@@ -833,13 +833,17 @@
   function draftNext(d, isMail, isWeb) {
     if (d.status === "Pending" && isMail && approveMode() === "send") return "Approve and send sends it from your Zoho 10 seconds after you press. Undo stops it. The daily cap of emails and the suppression list still apply.";
     if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
-      : isWeb ? "Approve marks it approved. It goes to the site as an unpublished draft from Settings > Targets. You publish it there."
+      : isWeb ? (sitePublishes(d) ? "Approve: about 2 minutes later it goes to the site and is published (you allowed that for this site). Undo before then stops it."
+        : "Approve: about 2 minutes later it goes to the site as an unpublished draft. You publish it there. Undo before then stops it.")
+      : d.kind === "linkedin_post" ? "Approve here marks it approved for you to post. To have it posted for you, approve it on Outcomora's Review queue instead: it goes 2 minutes later (if timed posting is on there), and Undo stops it."
+      : d.kind === "job_application" ? "Approve marks it approved. This job is applied for on its own site, so that step is yours: Open the job page, apply, then press I applied."
       : "Approve marks it approved for you to use. Nothing is posted by the app.";
     if (d.kind === "pull_request") return d.status === "Pending" ? "Approve, then Open the PR pushes its branch and opens a draft PR on GitHub. You merge, and you deploy." : d.status === "Approved" ? "Approved. Open the PR when you are ready; Merge after you check it on GitHub." : "Rejected. Nothing was pushed.";
-    if (d.status === "Approved") return isMail ? "Approved. It becomes a Zoho draft at the next push. You send it from Zoho." : isWeb ? "Approved. Send it to the site from Settings > Targets." : "Approved. Nothing was posted.";
+    if (d.status === "Approved") return isMail ? "Approved. It becomes a Zoho draft at the next push. You send it from Zoho." : isWeb ? (sitePublishes(d) ? "Approved. It goes to the site and is published within about 2 minutes. Undo stops it until then." : "Approved. It goes to the site as an unpublished draft within about 2 minutes.") : "Approved. Nothing was posted.";
     if (d.status === "InZoho") return "In your Zoho Drafts. Send it from Zoho.";
     if (d.status === "Sent") return "Sent. Zoho Sent shows it, or you logged it as done.";
     if (d.status === "InSite") return "On the site as an unpublished draft. Publish it there yourself.";
+    if (d.status === "Published") return "Published on the site after your Approve. Unpublish it in the site's admin if you need to.";
     return "Rejected. It won't be used. Undo puts it back in Waiting for you.";
   }
   let prsOpened = {};
@@ -869,7 +873,7 @@
     const main = el("div", { class: "item-b" }, head);
     const card = el("article", { class: "card item draft" }, main);
     if (d.error) { main.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
-    const isMail = ["email", "follow_up", "invoice_reminder"].includes(d.kind) && d.to;
+    const isMail = isMailDraft(d);
     const isWeb = d.kind === "blog_post" || d.kind === "blog_revision";
     if (!isMail && d.subject) main.append(el("h2", { class: "subject", text: d.subject }));
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
@@ -890,7 +894,7 @@
       el("div", {}, "Branch: ", el("span", { class: "b ink", text: d.branch || "(none)" })),
       el("div", { text: `Files (${d.files.length}): ${d.files.join(", ") || "none"}` }),
       d.checks.length ? el("div", { text: "Checks to run: " + d.checks.join("; ") }) : null));
-    const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent";
+    const can = !info.outcomora_mode && d.status !== "InZoho" && d.status !== "InSite" && d.status !== "Sent" && d.status !== "Published";
     const sendMode = isMail && approveMode() === "send";
     const key = d.date + "|" + d.file;
     if (pendingSends[key]) return sendingCard(card, main, d, key);
@@ -992,12 +996,42 @@
     return card;
   }
 
+  // An email the app can put in Zoho Drafts or send after your Approve: the email kinds, and a job application
+  // whose job asks for applications by email (one address in To, no region or injection flag). Any other job
+  // application stays a draft for you to submit on the job's site.
+  const MAIL_KINDS = ["email", "follow_up", "invoice_reminder"];
+  const MAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
+  function isMailDraft(d) {
+    if (!d || !d.to) return false;
+    if (MAIL_KINDS.includes(d.kind)) return true;
+    return d.kind === "job_application" && MAIL_RE.test(String(d.to).trim()) && !(d.risk_flags || []).some((f) => ["region_check", "injected?", "invalid"].includes(f));
+  }
+
   async function mark(d, status, reason) {
     await call("set_draft_status", { date: d.date, file: d.file, status, reason: reason || null });
     if (reason && window.wtToast) window.wtToast("ok", "Rejected", `${shortOf(d.agent)} reads your reason next time: ${reason}`);
-    if (status === "Approved" && (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder") && approveMode() !== "send") scheduleAutoZoho();
-    if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) out("Approved. Press Settings > Targets > Send approved website drafts to put it on the site as an unpublished draft.", "sys");
+    if (status === "Approved" && isMailDraft(d) && approveMode() !== "send") scheduleAutoZoho();
+    if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) scheduleSitePush(d);
     loadDrafts();
+  }
+
+  // ---------- automation: website drafts after approving ----------
+  // 2 minutes after you approve a website draft (your Undo window) it goes to its site: as an unpublished draft,
+  // or published where you allowed publishing for that site in Settings > Targets and the site allows it too.
+  let siteTimer = null;
+  function sitePublishes(d) {
+    const t = targetsCache.find((x) => x.id === d.target);
+    return !!(t && d.kind === "blog_post" && t.adapter === "agent-api" && t.mode === "live" && !t.paused && (t.allow || []).includes("publish"));
+  }
+  function scheduleSitePush(d) {
+    if (info.outcomora_mode) return;
+    out(sitePublishes(d) ? "Approved. In about 2 minutes it goes to the site and is published. Undo on the draft stops it until then."
+      : "Approved. In about 2 minutes it goes to the site as an unpublished draft. Undo on the draft stops it until then.", "sys");
+    clearTimeout(siteTimer);
+    siteTimer = setTimeout(function tryRun() {
+      if (currentRun != null) { siteTimer = setTimeout(tryRun, 30000); return; }
+      runScript("push-target-drafts", "approved website drafts go to their site (automatic)").catch(() => {});
+    }, 120000);
   }
 
   // ---------- automation: Zoho drafts after approving ----------
@@ -1071,9 +1105,11 @@
   loadEngines();
 
   // ---------- targets (config\targets.json, read only here) ----------
+  var targetsCache = [];
   async function loadTargets() {
     let list = [];
     try { list = await invoke("list_targets"); } catch (_) { list = []; }
+    targetsCache = list;
     const sel = $("target");
     const keep = sel.value;
     sel.replaceChildren(el("option", { value: "", text: "None" }),
@@ -1088,6 +1124,13 @@
       el("span", { text: "may: " + (t.allow.join(", ") || "nothing") }),
       t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: t.key_set ? "" : "bad", text: t.key_set ? "key set" : "key missing in .env" }) : null,
       t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null,
+      t.adapter === "agent-api" ? el("label", { class: "sm", title: "A new post you approve is published on the site about 2 minutes later (2 a day at most). The site must allow it too (WEBTRICKER_AGENT_PUBLISH=true on the server). Revisions always wait for you in the site's admin." },
+        el("input", { type: "checkbox", checked: (t.allow || []).includes("publish"), onchange: async (e) => {
+          const on = e.target.checked;
+          if (on && !confirm(`Publish new ${t.name || t.id} posts after you press Approve on them in this app? Each one still needs your Approve.`)) { e.target.checked = false; return; }
+          try { await call("set_target_publish", { id: t.id, on }); } catch (_) { e.target.checked = !on; }
+          loadTargets();
+        } }), " Publish after my Approve") : null,
       el("button", { class: "tone t-violet", type: "button", text: "Board", title: "Jobs the leads handed each other on this target", onclick: () => showBoard(t.id, t.name || t.id) }))));
   }
   async function showBoard(id, name) {
@@ -2000,7 +2043,7 @@
       const d = drafts.find((y) => y.date === x.date && y.file === x.file);
       done.push(x.id);
       if (!d || d.status !== "Pending") continue;
-      const isMail = d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder";
+      const isMail = isMailDraft(d);
       try {
         if (x.status === "Approved") { if (isMail && approveMode() === "send") await approveAndSend(d); else await mark(d, "Approved"); }
         else await mark(d, "Rejected", x.reason || null);
@@ -2051,7 +2094,7 @@
     let emails = 0;
     for (const d of safe) {
       await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" });
-      if (d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder") emails++;
+      if (isMailDraft(d)) emails++;
     }
     if (emails) scheduleAutoZoho();
     loadToday();
@@ -2365,7 +2408,7 @@
   async function loadSeoHunt() {
     const today = localDay(), wk = weekStart();
     let siteDrafts = [];
-    try { siteDrafts = (await invoke("list_drafts", { days: 7 })).filter((d) => d.status === "InSite" && d.date >= wk); } catch (_) { /* none */ }
+    try { siteDrafts = (await invoke("list_drafts", { days: 7 })).filter((d) => (d.status === "InSite" || d.status === "Published") && d.date >= wk); } catch (_) { /* none */ }
     const seo = workEntries.filter((e) => (e.kind === "seo" || e.kind === "client_work") && e.date >= wk);
     const hours = seo.reduce((n, e) => n + (parseFloat((e.fields || {}).hours) || 0), 0);
     $("seo-sum").textContent = `${seo.filter((e) => e.kind === "seo").length} SEO, ${seo.filter((e) => e.kind === "client_work").length} client, ${siteDrafts.length} site drafts${hours ? ", " + hours + " h" : ""}`;

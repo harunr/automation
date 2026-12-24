@@ -918,6 +918,20 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
 /// for zoho-make-drafts.ps1, which saves a Zoho DRAFT. Mosharaf still opens Zoho and presses Send.
 const EMAIL_KINDS: &[&str] = &["email", "follow_up", "invoice_reminder"];
 
+/// An email the app may put in Zoho Drafts or send after your Approve: the email kinds, and a job application whose
+/// job asks for applications by email (one address, no region_check / injected? / invalid flag). Other job
+/// applications stay drafts for you to submit on the job's site.
+fn is_mail_draft(kind: &str, to: &str, flags: &[String]) -> bool {
+    let to = to.trim();
+    let one = !to.is_empty() && !to.contains([',', ';', ' ']) && to.split('@').count() == 2
+        && to.split('@').nth(1).map(|d| d.contains('.') && !d.starts_with('.') && !d.ends_with('.')).unwrap_or(false)
+        && !to.starts_with('@');
+    if EMAIL_KINDS.contains(&kind) {
+        return !to.is_empty();
+    }
+    kind == "job_application" && one && !flags.iter().any(|f| ["region_check", "injected?", "invalid"].contains(&f.as_str()))
+}
+
 /// Address -> dates you sent mail to it (state\memory\outreach.md, written from Zoho Sent).
 fn outreach_sent(t: &Path) -> BTreeMap<String, Vec<String>> {
     let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -949,7 +963,7 @@ fn duplicate_email(rows: &[BTreeMap<String, String>], file: &str, to: &str, date
         let other = r.get("File").map(|f| f != file).unwrap_or(true);
         let st = r.get("Status").map(|s| s.as_str()).unwrap_or("");
         let kind = r.get("Kind").map(|s| s.as_str()).unwrap_or("");
-        if same && other && EMAIL_KINDS.contains(&kind) && ["Approved", "InZoho", "Sent"].contains(&st) && near(r.get("Date").map(|s| s.as_str()).unwrap_or("")) {
+        if same && other && (EMAIL_KINDS.contains(&kind) || kind == "job_application") && ["Approved", "InZoho", "Sent"].contains(&st) && near(r.get("Date").map(|s| s.as_str()).unwrap_or("")) {
             let what = match st { "Sent" => "was sent", "InZoho" => "is in Zoho Drafts", _ => "is approved" };
             return Some(format!(
                 "Another email to {to} {what} ({}, {}). Approve only one: reject that one first if this is the better version.",
@@ -988,7 +1002,7 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
     let mut rows = read_approvals(&csv_path)?;
     // One email per person per step: no second approval when another email to the same address is already
     // approved, in Zoho Drafts or sent (on 22 Dec two follow-ups each reached BlueSwitch and Techmac).
-    if status == "Approved" && EMAIL_KINDS.contains(&jstr(&v, "kind").as_str()) {
+    if status == "Approved" && is_mail_draft(&jstr(&v, "kind"), &jstr(&v, "to"), &str_list(&v, "risk_flags")) {
         if let Some(why) = duplicate_email(&rows, &file, &jstr(&v, "to"), &date, &outreach_sent(&t)) {
             return Err(why);
         }
@@ -1645,8 +1659,8 @@ fn send_draft_now(app: AppHandle, state: State<AppState>, date: String, file: St
     let t = team(&app, &state);
     let text = fs::read_to_string(t.join("outbox").join("drafts").join(&date).join(&file)).map_err(|e| format!("Draft not found: {e}"))?;
     let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
-    if !["email", "follow_up", "invoice_reminder"].contains(&jstr(&v, "kind").as_str()) {
-        return Err("Only email drafts can be sent from here.".into());
+    if !is_mail_draft(&jstr(&v, "kind"), &jstr(&v, "to"), &str_list(&v, "risk_flags")) {
+        return Err("Only email drafts (and job applications the job takes by email) can be sent from here.".into());
     }
     let to = jstr(&v, "to");
     let label = format!("Send via Zoho to {to}: {}", jstr(&v, "subject"));
@@ -1853,10 +1867,13 @@ fn list_targets_in(t: &Path) -> Vec<TargetInfo> {
             site_url: jstr(cfg, "site_url"),
             privacy: jstr(cfg, "privacy"),
             mode: if jstr(cfg, "mode") == "live" { "live".into() } else { "dry-run".into() },
+            // "publish" only on the site's own agent API, and only when you turned it on in the app (set_target_publish).
             allow: cfg
                 .get("allow")
                 .and_then(|a| a.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| ["read", "draft", "revise"].contains(x)).map(|x| x.to_string()).collect())
+                .map(|a| a.iter().filter_map(|x| x.as_str())
+                    .filter(|x| ["read", "draft", "revise"].contains(x) || (*x == "publish" && jstr(cfg, "adapter") == "agent-api"))
+                    .map(|x| x.to_string()).collect())
                 .unwrap_or_default(),
             paused: cfg.get("paused").and_then(|p| p.as_bool()).unwrap_or(false),
             key_set,
@@ -3234,6 +3251,34 @@ fn open_project_folder(app: AppHandle, state: State<AppState>, id: String) -> Re
     Ok(dir.to_string_lossy().to_string())
 }
 
+/// Lets a site's agent API publish an AI team post after you approve it (adds or removes "publish" in
+/// config\\targets.json). Only for adapter agent-api; the site must also allow it (WEBTRICKER_AGENT_PUBLISH=true).
+#[tauri::command]
+fn set_target_publish(app: AppHandle, state: State<AppState>, id: String, on: bool) -> Result<(), String> {
+    if !target_id_ok(&id) {
+        return Err("Bad target.".into());
+    }
+    let t = team(&app, &state);
+    let p = t.join("config").join("targets.json");
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("That target is not in config\\targets.json.")?;
+    if e.get("adapter").and_then(|a| a.as_str()) != Some("agent-api") {
+        return Err("Only a site with its own agent API can publish after your Approve.".into());
+    }
+    let mut allow: Vec<String> = e.get("allow").and_then(|a| a.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| *x != "publish").map(|x| x.to_string()).collect()).unwrap_or_default();
+    if on {
+        if !allow.iter().any(|x| x == "draft") {
+            return Err("Allow drafts on this target first.".into());
+        }
+        allow.push("publish".into());
+    }
+    e.insert("allow".into(), serde_json::json!(allow));
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", if on { "target_publish_on" } else { "target_publish_off" }), ("Target", id.as_str())]);
+    Ok(())
+}
+
 /// Pauses or resumes one target (config\\targets.json "paused"). A paused project gets no scheduled runs.
 #[tauri::command]
 fn set_target_paused(app: AppHandle, state: State<AppState>, id: String, paused: bool) -> Result<(), String> {
@@ -4246,6 +4291,7 @@ pub fn run() {
             merge_pr,
             open_project_folder,
             set_target_paused,
+            set_target_publish,
             get_schedule,
             set_schedule,
             set_root,
@@ -4601,11 +4647,22 @@ mod tests {
         assert_eq!(t[0].id, "webtricker");
         assert_eq!(t[0].mode, "live");
         assert!(t[0].key_set);
-        assert_eq!(t[0].allow, vec!["read".to_string(), "draft".to_string()]);
+        assert_eq!(t[0].allow, vec!["read".to_string(), "draft".to_string(), "publish".to_string()]);
         assert!(target_id_ok("client-a1"));
         assert!(!target_id_ok("../x"));
         assert!(!target_id_ok("-x"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mail_drafts() {
+        let none: Vec<String> = vec![];
+        assert!(is_mail_draft("email", "a@b.co", &none));
+        assert!(is_mail_draft("job_application", "jobs@acme.com", &none));
+        assert!(!is_mail_draft("job_application", "https://acme.com/jobs/1", &none));
+        assert!(!is_mail_draft("job_application", "a@b.co, c@d.co", &none));
+        assert!(!is_mail_draft("job_application", "jobs@acme.com", &["region_check".to_string()]));
+        assert!(!is_mail_draft("linkedin_post", "a@b.co", &none));
     }
 
     #[test]
