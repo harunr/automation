@@ -1983,7 +1983,32 @@
         for (const id of r.run_now || []) { const i = items.find((x) => x.id === id && x.status === "pending"); if (i) startTodo(i); }
         if (window.wtToast) window.wtToast("ok", `${r.pulled} item(s) from your phone`, (r.run_now || []).length ? "Run now items are in the queue; the rest are on today's to-do." : "They are on today's to-do.");
       }
+      if ((r.decisions || []).length) await applyPhoneDecisions(r.decisions);
     } catch (_) { /* try again next time */ } finally { remoteBusy = false; }
+  }
+  // Approve / Reject you pressed on the phone (after its 2-minute Undo there): the same as this app's own buttons,
+  // and only for a draft that is still waiting here. Each phone decision is applied once.
+  const PHONE_DONE_KEY = "phoneDecisionsDone";
+  async function applyPhoneDecisions(list) {
+    let done = [];
+    try { done = JSON.parse(localStorage.getItem(PHONE_DONE_KEY) || "[]"); } catch (_) { done = []; }
+    let drafts = [];
+    try { drafts = (await invoke("list_drafts", { days: 7 })) || []; } catch (_) { return; }
+    let n = 0;
+    for (const x of list) {
+      if (done.includes(x.id)) continue;
+      const d = drafts.find((y) => y.date === x.date && y.file === x.file);
+      done.push(x.id);
+      if (!d || d.status !== "Pending") continue;
+      const isMail = d.kind === "email" || d.kind === "follow_up" || d.kind === "invoice_reminder";
+      try {
+        if (x.status === "Approved") { if (isMail && approveMode() === "send") await approveAndSend(d); else await mark(d, "Approved"); }
+        else await mark(d, "Rejected", x.reason || null);
+        n++;
+      } catch (e) { out(`Phone ${x.status === "Approved" ? "approval" : "reject"} not applied: ${String(e)}`, "err"); }
+    }
+    try { localStorage.setItem(PHONE_DONE_KEY, JSON.stringify(done.slice(-300))); } catch (_) { /* this session only */ }
+    if (n && window.wtToast) window.wtToast("ok", `${n} decision(s) from your phone`, "Applied here the same as pressing Approve or Reject.");
   }
   setTimeout(remoteTick, 20000);
   setInterval(remoteTick, 300000);
