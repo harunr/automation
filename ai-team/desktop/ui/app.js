@@ -879,6 +879,8 @@
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
+    if (d.kind === "job_application" && isMail) main.append(el("div", { class: info.cv_set ? "sm mut" : "small warn-text",
+      text: info.cv_set ? "Your CV (JOB_CV_FILE) is attached when it goes to Zoho." : "No CV set yet: add JOB_CV_FILE to config\\.env. Without it this application is not sent or made a Zoho draft." }));
     if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
     if (isWeb) {
       main.append(...blogPreview(d));

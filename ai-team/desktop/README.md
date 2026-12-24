@@ -306,7 +306,8 @@ Each item still needs your Approve, one at a time. Nothing is posted, sent or pu
   `LINKEDIN_PUBLISH_ENABLED=true` in Vercel, Outcomora posts one 2 minutes after your Approve (Undo stops it), 2 a day at
   most. A post approved only in this app is not posted for you, because only Outcomora holds the LinkedIn connection.
 - **Job applications:** when the job asks for applications by email, the draft has that address in To and works like
-  any email (Zoho Drafts, or Approve and send, under the daily cap of 6). A job applied for on its own site stays yours:
+  any email (Zoho Drafts, or Approve and send, under the daily cap of 6), with your CV attached: set `JOB_CV_FILE`
+  in `config\.env` to its full path (PDF or Word, up to 10 MB). Without it the application is not sent. A job applied for on its own site stays yours:
   accounts, terms and declarations there are never done by the app.
 
 Every step is in the audit log (site_push, site_publish, email_sent, linkedin_published, remote_command).

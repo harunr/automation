@@ -245,6 +245,27 @@ function Get-ZohoToken {
   return $r.access_token
 }
 
+# Your CV for job applications by email: JOB_CV_FILE in config\.env, the full path of a PDF or Word file up to
+# 10 MB. Returns the file, or $null when it is not set or not there.
+function Get-JobCv {
+  $p = "$($env:JOB_CV_FILE)".Trim().Trim('"')
+  if (-not $p) { return $null }
+  if (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $Team $p }
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+  $f = Get-Item -LiteralPath $p
+  if (@('.pdf', '.doc', '.docx') -notcontains $f.Extension.ToLower() -or $f.Length -gt 10MB -or $f.Length -eq 0) { return $null }
+  return $f
+}
+
+# Uploads one file to Zoho Mail and returns what a message needs to carry it (storeName, attachmentPath, attachmentName).
+function Add-ZohoAttachment($File, [hashtable]$Headers) {
+  $u = "$(Get-ZohoBase)/accounts/$($env:ZOHO_ACCOUNT_ID)/messages/attachments?fileName=$([uri]::EscapeDataString($File.Name))"
+  $r = Invoke-RestMethod -Method Post -Uri $u -Headers $Headers -ContentType 'application/octet-stream' -InFile $File.FullName -TimeoutSec 120
+  $d = @($r.data)[0]
+  if (-not $d -or -not $d.storeName -or -not $d.attachmentPath) { throw "Zoho did not take the attachment $($File.Name)." }
+  return [ordered]@{ storeName = "$($d.storeName)"; attachmentPath = "$($d.attachmentPath)"; attachmentName = "$(if ($d.attachmentName) { $d.attachmentName } else { $File.Name })" }
+}
+
 function Get-ZohoBase { $dc = if ($env:ZOHO_DC) { $env:ZOHO_DC } else { 'com' }; return "https://mail.zoho.$dc/api" }
 
 function Test-Suppressed([string]$Address) {

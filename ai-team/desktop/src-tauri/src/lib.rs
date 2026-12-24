@@ -97,6 +97,8 @@ struct Info {
     gemini_key: bool,
     /// The mic button works: FreeLLMAPI (OMNIROUTE_BASE_URL) or GROQ_API_KEY is filled in.
     voice_ready: bool,
+    /// JOB_CV_FILE is filled in (the CV that goes with job applications by email).
+    cv_set: bool,
 }
 
 /// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
@@ -372,6 +374,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         engines: read_engines(&t),
         gemini_key,
         voice_ready: voice_ready(&t),
+        cv_set: env_has_value(&t, "JOB_CV_FILE").1,
     }
 }
 
