@@ -50,8 +50,15 @@ $generator = ''; $m = [regex]::Match($html, '(?i)<meta[^>]+name="generator"[^>]+
 
 $is = @{}
 $is.wordpress = ($html -match '/wp-content/|/wp-includes/|wp-json') -or ($generator -match 'WordPress')
-$is.woocommerce = ($html -match 'woocommerce')
+# A store needs real store markup (WooCommerce's plugin files, cart or body classes), not the word in a page's text:
+# an agency page that offers WooCommerce work is not a store.
+$is.woocommerce = ($html -match '/wp-content/plugins/woocommerce/|wc-ajax=|wc-block-|woocommerce-cart|class="[^"]*\bwoocommerce(-page|-no-js)?\b')
 $is.nextjs = ($html -match '/_next/static|__NEXT_DATA__|next-router') -or ($powered -match 'Next\.js')
+# Headless: Next.js renders the pages and WordPress is only the CMS (its media or API on the same or another host).
+$cmsHost = ''
+$hm = [regex]::Match($html, '(?i)https?://([a-z0-9.-]+)/(wp-content|wp-json)/')
+if ($hm.Success) { $cmsHost = $hm.Groups[1].Value.ToLower() }
+$is.headless = $is.nextjs -and ($is.wordpress -or [bool]$cmsHost)
 $is.nuxt = ($html -match '__NUXT__|/_nuxt/')
 $is.shopify = ($html -match 'cdn\.shopify\.com|Shopify\.theme|myshopify\.com') -or [bool](Get-Hdr $front 'X-ShopId')
 $is.webflow = ($html -match 'data-wf-site|webflow\.com') -or ($generator -match 'Webflow')
@@ -60,12 +67,13 @@ $is.wix = ($html -match 'wixstatic\.com|_wixCssImports') -or ($generator -match 
 $is.squarespace = ($html -match 'squarespace\.com|static1\.squarespace') -or ($generator -match 'Squarespace')
 $is.laravel = ((Get-Hdr $front 'Set-Cookie') -match 'laravel_session|XSRF-TOKEN')
 foreach ($k in $is.Keys) { if ($is[$k]) { $signals.Add("looks like $k") } }
+if ($is.headless) { $signals.Add("headless: Next.js renders the pages; WordPress is the CMS$(if ($cmsHost) { " at $cmsHost" })") }
 $cdn = if (Get-Hdr $front 'CF-RAY') { 'Cloudflare' } elseif (Get-Hdr $front 'X-Vercel-Id') { 'Vercel' } elseif (Get-Hdr $front 'X-Nf-Request-Id') { 'Netlify' } else { '' }
 if ($cdn) { $signals.Add("served through $cdn") }
 
 # How the team could reach it.
 $wp = [ordered]@{ rest = $false; posts_public = 0; app_passwords = $false }
-if ($is.wordpress) {
+if ($is.wordpress -and -not $is.headless) {
   $root = Get-Page '/wp-json/'
   if ($root.ok -and $root.body.TrimStart().StartsWith('{')) {
     try {
@@ -92,7 +100,9 @@ foreach ($sm in '/sitemap.xml', '/sitemap_index.xml', '/wp-sitemap.xml') {
 }
 $rss = ($html -match 'application/rss\+xml')
 
-$stack = if ($is.shopify) { 'shopify' } elseif ($is.wordpress) { if ($is.woocommerce) { 'wordpress-woocommerce' } else { 'wordpress' } } elseif ($is.nextjs) { 'nextjs' } elseif ($is.nuxt) { 'nuxt' } elseif ($is.webflow) { 'webflow' } elseif ($is.framer) { 'framer' } elseif ($is.wix) { 'wix' } elseif ($is.squarespace) { 'squarespace' } elseif ($is.laravel) { 'laravel' } else { 'unknown' }
+# Strong signals first: Next.js headers or its build files beat WordPress strings in the HTML (a headless site carries
+# its CMS's media URLs). A store is a store only on Shopify's own signals or WooCommerce markup on a WordPress page.
+$stack = if ($is.shopify) { 'shopify' } elseif ($is.headless) { 'headless-nextjs' } elseif ($is.nextjs) { 'nextjs' } elseif ($is.wordpress) { if ($is.woocommerce) { 'wordpress-woocommerce' } else { 'wordpress' } } elseif ($is.nuxt) { 'nuxt' } elseif ($is.webflow) { 'webflow' } elseif ($is.framer) { 'framer' } elseif ($is.wix) { 'wix' } elseif ($is.squarespace) { 'squarespace' } elseif ($is.laravel) { 'laravel' } else { 'unknown' }
 
 # The proposal: only read and draft; publish, send, delete and deploy can never be allowed.
 $envBase = ($Id -replace '-', '_').ToUpper()
@@ -104,7 +114,7 @@ if ($agentApi -ne 'none') {
   $entry.allow = @('read', 'draft', 'revise')
   $steps.Add("Make a token (32+ characters), put $($entry.key_env)=<token> in config\.env (or Settings > Keys) and the same token as WEBTRICKER_AGENT_TOKEN in the site's server env, then deploy.")
   $notes.Add('The site has the Webtricker agent draft API: new posts and revisions arrive as unpublished drafts; you publish.')
-} elseif ($is.wordpress -and $wp.rest) {
+} elseif ($stack -like 'wordpress*' -and $wp.rest) {
   $entry.adapter = 'wordpress'; $entry.user_env = "${envBase}_WP_USER"; $entry.key_env = "${envBase}_WP_APP_PASSWORD"
   $entry.allow = @('read', 'draft')
   $steps.Add("In WordPress: Users > your user (an Editor is enough) > Application Passwords > add 'Webtricker AI'. Put ${envBase}_WP_USER=<user name> and ${envBase}_WP_APP_PASSWORD=<that password> in config\.env (or Settings > Keys).")
@@ -115,13 +125,14 @@ if ($agentApi -ne 'none') {
   $why = switch ($stack) {
     'shopify' { 'Shopify: blog writes need an Admin API app token (not built yet), so drafts stay in the app for you to paste.' }
     'nextjs' { 'Next.js without the agent draft API: drafts stay in the app. To get site drafts, add the agent API (as on webtricker.com) to its repo.' }
+    'headless-nextjs' { "Headless: Next.js renders the site$(if ($cdn) { " on $cdn" }) and WordPress$(if ($cmsHost) { " ($cmsHost)" }) is the CMS. With no agent draft API, drafts stay in the app. For site drafts, add the agent API to the Next.js repo (as on webtricker.com), or turn on the WordPress REST API with an application password on the CMS." }
     'unknown' { 'The stack was not recognised: audits and ready-to-paste drafts only.' }
     default { "$stack has no draft API the team can use yet: audits and ready-to-paste drafts only." }
   }
   $notes.Add($why)
 }
 $entry.leads = [ordered]@{ new_post = 'lead-marketing'; refresh = 'lead-seo'; audit = 'lead-seo'; fix = 'lead-developer' }
-if ($is.shopify -or $is.woocommerce) { $entry.leads.offers = 'lead-ecommerce'; $notes.Add('Store: lead-ecommerce drafts listings, product research and store fixes; it reads sales numbers only from exports you save in ai-team\inbox\ecommerce\<id>\.') }
+if ($stack -eq 'shopify' -or $stack -eq 'wordpress-woocommerce') { $entry.leads.offers = 'lead-ecommerce'; $notes.Add('Store: lead-ecommerce drafts listings, product research and store fixes; it reads sales numbers only from exports you save in ai-team\inbox\ecommerce\<id>\.') }
 if ($Owner -eq 'client') { $entry.leads.replies = 'lead-communication'; $notes.Add('Client site: private, so only Claude login and Private OK engines work on it. Add the client''s own NDA list to its rules.md.') }
 $entry.schedule = @()
 if (@('agent-api', 'wordpress') -contains $entry.adapter) { $entry.schedule = @('website_new_post', 'website_refresh') }
@@ -133,7 +144,7 @@ $steps.Add("Read $($entry.name)'s post list once it is approved: Settings > Targ
 $proposal = [ordered]@{
   id = $Id; url = $base; owner = $Owner; status = 'proposed'; inspected_at = (Get-Date).ToString('s')
   facts = [ordered]@{ stack = $stack; title = $title; language = $lang; cdn = $cdn; generator = $generator; wordpress = $wp; agent_api = $agentApi
-    shopify_products_public = [bool]$shopProducts; sitemap_entries = $sitemapUrls; robots_txt = $robots.ok; rss = $rss; signals = @($signals) }
+    cms_host = $cmsHost; shopify_products_public = [bool]$shopProducts; sitemap_entries = $sitemapUrls; robots_txt = $robots.ok; rss = $rss; signals = @($signals) }
   entry = $entry; setup_steps = @($steps); notes = @($notes)
 }
 $dir = Join-Path $Team 'state\targets\_proposals'
