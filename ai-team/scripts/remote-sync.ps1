@@ -13,6 +13,11 @@ if (-not (Use-Outcomora)) { Done @{ on = $false; pulled = 0; run_now = @(); repo
 $rules = Get-TodoRules
 $res = @{ on = $true; pulled = 0; run_now = @(); reported = 0; error = '' }
 
+# Phone "Run now" on a to-do item: which command asked for which item (status goes back to that command).
+$runFile = Join-Path $Team 'state\remote-run-items.json'
+$runMap = @{}
+if (Test-Path $runFile) { try { (Get-Content $runFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $runMap[$_.Name] = "$($_.Value)" } } catch {} }
+
 # 3 first, so what you sent shows in the list we send back.
 try {
   $got = Invoke-Outcomora 'Get' '/api/agent/commands'
@@ -30,6 +35,20 @@ try {
       foreach ($c in $cmds) {
         $cid = "$($c.id)"
         if ($cid -notmatch '^rc-[a-z0-9-]{4,40}$') { continue }
+        # Run now on an item already on today's to-do (the phone's Next or Blocked list).
+        if ("$($c.kind)" -eq 'run_item') {
+          $iid = "$($c.item_id)"
+          $it = if ($iid -match '^[a-z0-9-]{3,80}$') { @($list | Where-Object { "$($_.id)" -eq $iid })[0] } else { $null }
+          if ($it -and @('pending', 'blocked') -contains "$($it.status)" -and "$($it.source)" -ne 'schedule' -and "$($it.target)" -ne '*') {
+            $runMap[$cid] = $iid
+            if ("$($it.status)" -eq 'blocked') { $it.status = 'pending' }
+            $res.run_now += $iid; $res.pulled++
+            Write-Audit 'remote_command' "$($it.lead)" '' '' '' "run now: $(Get-Short1 "$($it.title)" 120)"
+          } else {
+            try { Invoke-Outcomora 'Post' "/api/agent/commands/$cid/status" @{ status = 'failed'; note = 'Not waiting on today''s to-do any more.' } | Out-Null } catch {}
+          }
+          continue
+        }
         if (@($list | Where-Object { "$($_.key)" -eq "remote|$cid" }).Count) { continue }
         $text = (Get-Short1 ("$($c.text)" -replace '[\r\n\t]+', ' ') 1000)
         $lead = if ("$($c.lead)" -match '^lead-[a-z-]{2,30}$' -and (Test-Path (Join-Path $Root ".claude\agents\$($c.lead).md"))) { "$($c.lead)" } else { 'lead-engineer' }
@@ -54,8 +73,11 @@ $sentFile = Join-Path $Team 'state\remote-reported.json'
 $sent = @{}
 if (Test-Path $sentFile) { try { (Get-Content $sentFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $sent[$_.Name] = "$($_.Value)" } } catch {} }
 if ($t) {
-  foreach ($i in @($t.items | Where-Object { $_ -and "$($_.key)" -like 'remote|*' })) {
-    $cid = "$($i.key)".Substring(7)
+  $pairs = @()
+  foreach ($i in @($t.items | Where-Object { $_ -and "$($_.key)" -like 'remote|*' })) { $pairs += ,@("$($i.key)".Substring(7), $i) }
+  foreach ($k in @($runMap.Keys)) { $it = @($t.items | Where-Object { $_ -and "$($_.id)" -eq $runMap[$k] })[0]; if ($it) { $pairs += ,@($k, $it) } }
+  foreach ($pr in $pairs) {
+    $cid = $pr[0]; $i = $pr[1]
     $st = switch ("$($i.status)") { 'running' { 'running' } 'review' { 'review' } 'done' { 'done' } 'blocked' { 'failed' } default { '' } }
     if (-not $st -or $sent[$cid] -eq $st) { continue }
     try {
@@ -65,6 +87,9 @@ if ($t) {
   }
   [IO.File]::WriteAllText($sentFile, ($sent | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
 }
+# Keep the last 50 run-now asks.
+$keep = [ordered]@{}; foreach ($k in @($runMap.Keys | Select-Object -Last 50)) { $keep[$k] = $runMap[$k] }
+[IO.File]::WriteAllText($runFile, ($keep | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
 
 # 1. today's to-do and the %
 function Get-DayCount([string]$Date) {
@@ -89,7 +114,7 @@ try {
   $items = @()
   if ($t) {
     $items = @($t.items | Where-Object { $_ } | Select-Object -First 80 | ForEach-Object {
-      [ordered]@{ id = "$($_.id)"; title = "$($_.title)"; lead = "$($_.lead)"; session = "$($_.session)"; priority = "$($_.priority)"; status = "$($_.status)"; source = "$($_.source)"; note = (Get-Short1 "$($_.note)" 200) } })
+      [ordered]@{ id = "$($_.id)"; title = "$($_.title)"; lead = "$($_.lead)"; session = "$($_.session)"; priority = "$($_.priority)"; status = "$($_.status)"; source = "$($_.source)"; note = (Get-Short1 "$($_.note)" 200); detail = (Get-Short1 "$($_.detail)" 160); at = "$($_.at)" } })
   }
   Invoke-Outcomora 'Post' '/api/agent/todo' @{ date = $Today; items = $items; today = @{ done = $dayC[0]; total = $dayC[1] }; week = @{ done = $wk[0]; total = $wk[1] }; month = @{ done = $mo[0]; total = $mo[1] } } | Out-Null
 } catch { $res.error = (@($res.error, "to-do: $($_.Exception.Message)") | Where-Object { $_ }) -join '; '; Write-Log 'remote' "to-do not sent: $($_.Exception.Message)" }
