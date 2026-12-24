@@ -311,3 +311,19 @@ Each item still needs your Approve, one at a time. Nothing is posted, sent or pu
   accounts, terms and declarations there are never done by the app.
 
 Every step is in the audit log (site_push, site_publish, email_sent, linkedin_published, remote_command).
+
+## Search Console for the SEO lead (read only)
+
+Once set up, every Sunday's SEO run first reads Search Console and saves Dates.csv (90 days), Queries.csv and
+Pages.csv (28 days) into `ai-team\inbox\seo\<project>\`. The Projects page draws Clicks from search from it.
+
+1. Google Cloud console: make a project, enable **Google Search Console API**, set up the OAuth consent screen
+   (External, Testing, add your own Google account as a test user), then Credentials > Create credentials >
+   OAuth client ID > **Desktop app**.
+2. Put its client ID and secret in `config\.env` as `GSC_CLIENT_ID` and `GSC_CLIENT_SECRET`.
+3. Run `scripts\gsc-auth.ps1` once, sign in with the Google account that sees your sites, allow
+   "View Search Console data". It saves the refresh token in Windows Credential Manager.
+4. Read now: Settings > Scripts > gsc-pull, or `scripts\gsc-pull.ps1`.
+
+A project uses the Search Console property that matches its site address (domain property first). Set `gsc_site`
+in `config\projects.json` to pick another one.
