@@ -4131,9 +4131,9 @@ async fn remote_sync(app: AppHandle, state: State<'_, AppState>) -> Result<serde
 fn parse_remote_line(text: &str) -> serde_json::Value {
     let v = text.lines().rev().find_map(|l| l.trim().strip_prefix("REMOTE: ").and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok()));
     let mut v = v.filter(|x| x.is_object()).unwrap_or_else(|| serde_json::json!({ "on": true, "pulled": 0, "run_now": [], "reported": 0, "error": "no answer from remote-sync" }));
-    // Only to-do ids it just added may be run: rc-<letters, digits, ->.
+    // Only well-formed to-do ids: the app then runs one only if it is on today's to-do and waiting.
     let ids: Vec<serde_json::Value> = v.get("run_now").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str())
-        .filter(|x| x.starts_with("rc-") && todo_id_ok(x)).map(|x| serde_json::json!(x)).collect()).unwrap_or_default();
+        .filter(|x| todo_id_ok(x)).take(10).map(|x| serde_json::json!(x)).collect()).unwrap_or_default();
     v["run_now"] = serde_json::json!(ids);
     v
 }
@@ -4521,9 +4521,9 @@ mod tests {
         assert!(repo_ok("harunr/outcomora") && !repo_ok("harunr") && !repo_ok("a/b/c") && !repo_ok("a/b c"));
         assert!(repo_path_ok("D:\\sites\\outcomora") && repo_path_ok("/home/x/repo"));
         assert!(!repo_path_ok("sites\\x") && !repo_path_ok("D:\\a\\..\\b") && !repo_path_ok("D:\\a\"b"));
-        let rv = parse_remote_line("Phone remote: 1\nREMOTE: {\"on\":true,\"pulled\":2,\"run_now\":[\"rc-abc123\",\"x; rm\",\"plan-1\"],\"reported\":0}\n");
+        let rv = parse_remote_line("Phone remote: 1\nREMOTE: {\"on\":true,\"pulled\":2,\"run_now\":[\"rc-abc123\",\"x; rm\",\"plan-1a\"],\"reported\":0}\n");
         assert_eq!(rv["pulled"], 2);
-        assert_eq!(rv["run_now"], serde_json::json!(["rc-abc123"]));
+        assert_eq!(rv["run_now"], serde_json::json!(["rc-abc123", "plan-1a"]));
         assert_eq!(parse_remote_line("junk")["error"], "no answer from remote-sync");
         let root = std::env::temp_dir().join(format!("aiteam-hunt-{}", std::process::id()));
         let rep = root.join("outbox").join("reports");
