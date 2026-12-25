@@ -4,6 +4,7 @@
 #     with P1 (overdue or due today), P2 (due within p2_days, or a job waiting on you) or P3.
 #  3. Open P1 work the night run carried over from yesterday (already in today's file).
 #  4. The next waiting gaps of each project whose plan you approved (Projects tab), project_gaps_per_day a day.
+#  5. New high and medium findings of today's daily SEO check (seo-daily.ps1), 3 a project at most, for lead-seo.
 # Run it again at any time: items already there keep their status, session and priority; only new ones are added.
 param([switch]$Quiet)
 . "$PSScriptRoot\lib.ps1"
@@ -106,6 +107,29 @@ try {
         $task = "$book playbook, project $pid0$site, daily work. Fix this gap from the approved plan: $($g.title) ($pri, about $($g.days) day(s)). Goal: $goal. Do your part as drafts (content, citations, a spec as HANDOFF to lead-developer for code); every change comes to Mosharaf's Review first, nothing is published, sent or submitted. If an account, key or sign-in only Mosharaf has blocks it, say so in a NOTE: line. End with the DONE line."
         $tgt = if ($tg) { $pid0 } else { '' }
         Add-Todo $tid "$($g.title)" "$pid0, $book plan, about $($g.days) day(s)" "$($g.lead)" $ses $pri 'gap' '' "gap|$pid0|$($g.id)" $task $tgt
+      }
+    }
+  }
+  # 5. today's daily SEO check (state\seo\<project>\daily.json): only findings that were not there the day before.
+  if (-not (Test-DayOff)) {
+    $seoRoot = Join-Path $Team 'state\seo'
+    foreach ($sd in @(Get-ChildItem $seoRoot -Directory -ErrorAction SilentlyContinue)) {
+      $pid1 = "$($sd.Name)"
+      if ($pid1 -notmatch '^[a-z0-9][a-z0-9-]{0,40}$') { continue }
+      $df = Join-Path $sd.FullName 'daily.json'
+      if (-not (Test-Path $df)) { continue }
+      try { $dj = Get-Content $df -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+      if ("$($dj.date)" -ne $Today) { continue }
+      $tg1 = Get-Target $pid1
+      if ($tg1 -and $tg1.paused) { continue }
+      $ses1 = "$($rules.lead_session.'lead-seo')"; if (@('morning', 'midday', 'evening') -notcontains $ses1) { $ses1 = 'midday' }
+      foreach ($f in @($dj.findings | Where-Object { $_ -and $_.new -and @('high', 'medium') -contains "$($_.severity)" -and "$($_.id)" -match '^[a-z0-9-]{1,40}$' } | Select-Object -First 3)) {
+        $fid = "seo-$pid1-$($f.id)"; if ($fid.Length -gt 80) { $fid = $fid.Substring(0, 80).TrimEnd('-') }
+        $pri1 = if ("$($f.severity)" -eq 'high') { 'P1' } else { 'P2' }
+        $where = if ("$($f.url)") { " Page: $($f.url)." } else { '' }
+        $task1 = "Daily SEO check, project $pid1 ($($dj.site)), $Today. Finding ($($f.severity), $($f.area)): $($f.text)$where Find the cause from the files in ai-team\inbox\seo\$pid1\ (Search Console), state\seo\$pid1\daily.json and the live page, and draft the fix: content or meta changes as drafts on this target, code or server changes as a HANDOFF to lead-developer. Nothing is published or changed on the site without Mosharaf's Approve. If the finding is a false alarm, say so in a NOTE: line. End with the DONE line."
+        $tgt1 = if ($tg1) { $pid1 } else { '' }
+        Add-Todo $fid "SEO: $(Get-Short1 "$($f.text)" 120)" "$pid1, daily SEO check$(if ("$($f.url)") { ", $($f.url)" })" 'lead-seo' $ses1 $pri1 'seo_daily' '' "seo|$pid1|$($f.id)" $task1 $tgt1
       }
     }
   }

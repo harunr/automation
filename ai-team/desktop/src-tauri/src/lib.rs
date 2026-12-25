@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
@@ -3274,7 +3275,7 @@ fn project_sources(app: AppHandle, state: State<AppState>, id: String) -> Result
         .unwrap_or_default();
     let kpi_date = names.iter().rev().find(|n| n.ends_with(&format!("-{id}-kpis.json"))).map(|n| n.chars().take(10).collect::<String>()).unwrap_or_default();
     let mut reports = serde_json::Map::new();
-    for kind in ["scope", "gaps", "plan", "measure", "report"] {
+    for kind in ["scope", "gaps", "plan", "measure", "report", "seo-daily"] {
         let suffix = format!("-{id}-{kind}.md");
         if let Some(n) = names.iter().rev().find(|n| n.ends_with(&suffix) && n.len() > suffix.len()) {
             reports.insert(kind.into(), serde_json::json!(n));

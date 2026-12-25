@@ -1564,7 +1564,7 @@
         el("span", { class: "sp" }),
         el("span", { class: "pr " + p.toLowerCase(), title: "Priority " + p }, el("i"), el("i"), el("i"), el("span", { text: " " + p }))),
       el("h3", { text: i.title }),
-      i.note ? el("p", { class: "sm mut", text: i.note }) : i.source === "carry" ? el("p", { class: "sm mut", text: "Carried from yesterday" }) : i.source === "remote" ? el("p", { class: "sm mut", text: "Sent from your phone" }) : i.source === "gap" ? el("p", { class: "sm mut", text: i.detail || "From an approved project plan" }) : null,
+      i.note ? el("p", { class: "sm mut", text: i.note }) : i.source === "carry" ? el("p", { class: "sm mut", text: "Carried from yesterday" }) : i.source === "remote" ? el("p", { class: "sm mut", text: "Sent from your phone" }) : i.source === "gap" ? el("p", { class: "sm mut", text: i.detail || "From an approved project plan" }) : i.source === "seo_daily" ? el("p", { class: "sm mut", text: i.detail || "From today's SEO check" }) : null,
       el("div", { class: "row" }, el("span", { class: "st-chip " + sc, text: sl }), el("span", { class: "sp" }), mark, act, at ? el("span", { class: "xs dim num", text: at }) : null));
     return card;
   }
@@ -2041,7 +2041,9 @@
             el("label", { class: "lab" }, "Search Console site", gscSel),
             el("label", { class: "lab" }, "GitHub repo (Web build)", repoInput), el("label", { class: "lab" }, "Local folder of the repo", repoPath),
             el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim(), gsc_site: gscSel.value }).catch(() => {}) }),
-              el("button", { class: "s", type: "button", "data-runs": "1", text: "Read Search Console now", title: "Saves Dates, Queries and Pages for your SEO projects into their folders. Read only.", onclick: () => runScript("gsc-pull", "read Search Console for the SEO projects").catch(() => {}) }))))),
+              el("button", { class: "s", type: "button", "data-runs": "1", text: "Read Search Console now", title: "Saves Dates, Queries and Pages for your SEO projects into their folders. Read only.", onclick: () => runScript("gsc-pull", "read Search Console for the SEO projects").catch(() => {}) }),
+              el("button", { class: "s", type: "button", "data-runs": "1", text: "Check SEO now", title: "Search Console this week against last week, index status, and the live pages. Read only; changes nothing on the site.", onclick: () => runScript("seo-daily", "check SEO for the site projects").catch(() => {}) }),
+              docBtn("seo-daily", "Read the last SEO check"))))),
     ];
     $("pj-page").replaceChildren(...page);
     invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });
