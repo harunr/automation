@@ -283,6 +283,14 @@ your Review.
   `outbox\reports\<date>-client-hunt.csv` and drafts replies for the top 3. Work tab > Client hunt > **Found by the
   team** lists them: Open the post, do the bid or DM yourself, then **Bid or DM** logs it. **Find prospects now** runs it
   at once.
+- **Problems we solve (Work tab):** the problem and solution library: each problem with who has it, how it shows,
+  what we do, the offer and the proof. Approved ones are written to `state\memory\problems.md`, which lead-marketing,
+  lead-collections, lead-growth, lead-communication and lead-seo read: posts, blog ideas, landing page ideas, client
+  hunt replies and white-label emails each name one (`problem_id` in the draft, shown on the Review card). A draft that
+  names a problem you have not approved is flagged `problem_check`. It starts with the five AI-built-site problems you
+  described (not pixel perfect, made-up content, unfinished sign-in and security, generic look, the last 20 to 30
+  percent); offer and proof are empty until you fill them in, and the leads make no proof claim without one. The
+  Sunday market research adds up to 3 ideas under **Ideas from research**: Add opens one in the form, Drop hides it.
 - **Market research (weekly, Sunday run):** lead-marketing's worker-marketing-research reads current sources on the
   problems businesses hit with sites built by AI tools and no-code builders and writes
   `outbox\reports\<date>-market-research.md` with sourced findings and up to 3 offer ideas. An offer becomes real only

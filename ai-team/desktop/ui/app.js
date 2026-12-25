@@ -879,6 +879,7 @@
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
+    if (d.problem_id) main.append(el("div", { class: "xs mut", text: "Problem it names: " + d.problem_id + " (Work > Problems we solve)" }));
     if (d.kind === "job_application") {
       const cvLine = d.cv_pdf ? "This tailored CV goes with it. Check it as well as the email."
         : d.cv_markdown ? "The tailored CV has no PDF yet (see the check note), so this application is not sent."
@@ -2508,6 +2509,56 @@
     }) : [el("li", { class: "muted", text: "Nothing found yet. The midday plan looks every day, or press Find prospects now." })]));
   }
   workLoaders.push(loadSeoHunt);
+
+  // ---------- problems we solve (state\memory\problem-library.json; approved ones go to problems.md for the leads) ----------
+  const PROB_FIELDS = [["problem", "Problem", 200], ["who", "Who has it", 200], ["signs", "How it shows", 500], ["fix", "What we do", 500], ["offer", "Offer (name and price, if set)", 200], ["proof", "Proof (only what is true: a case study, a result you can show)", 500], ["source", "Source", 300]];
+  function probForm(p, onDone) {
+    const box = $("prob-form");
+    const inputs = {};
+    const fields = PROB_FIELDS.map(([k, label, max]) => {
+      const inp = k === "signs" || k === "fix" || k === "proof" ? el("textarea", { rows: 2, maxlength: String(max) }) : el("input", { type: "text", maxlength: String(max) });
+      inp.value = (p && p[k]) || "";
+      inputs[k] = inp;
+      return el("label", { class: "lab" }, label, inp);
+    });
+    const st = el("select", {}, ...[["approved", "Approved: the leads use it"], ["idea", "Idea: not used yet"], ["paused", "Paused"]].map(([v, t]) => el("option", { value: v, text: t, ...((p && p.status ? p.status : "approved") === v ? { selected: true } : {}) })));
+    const msg = el("span", { class: "small" });
+    box.replaceChildren(el("div", { class: "card inset" }, ...fields, el("label", { class: "lab" }, "Status", st),
+      el("div", { class: "row" },
+        el("button", { class: "primary", type: "button", text: "Save", onclick: async () => {
+          const body = { status: st.value }; if (p && p.id && !p.report) body.id = p.id;
+          for (const [k] of PROB_FIELDS) body[k] = inputs[k].value;
+          try { await invoke("save_problem", { problem: body }); box.hidden = true; box.replaceChildren(); if (onDone) await onDone(); loadProblems(); }
+          catch (err) { msg.textContent = String(err); }
+        } }),
+        el("button", { type: "button", text: "Cancel", onclick: () => { box.hidden = true; box.replaceChildren(); } }), msg)));
+    box.hidden = false;
+    inputs.problem.focus();
+  }
+  async function loadProblems() {
+    let d;
+    try { d = await invoke("get_problems"); } catch (_) { return; }
+    const list = d.problems || [], use = d.usage || {};
+    const n = list.filter((p) => p.status === "approved").length;
+    $("prob-sum").textContent = `${n} approved, ${list.length - n} other`;
+    const chip = { approved: "s-approved", idea: "s-pending", paused: "s-blocked" };
+    $("prob-list").replaceChildren(...(list.length ? list.map((p) => el("li", { class: "li" },
+      el("span", { class: "grow col" }, el("span", { class: "b", text: p.problem }),
+        el("span", { class: "xs mut", text: [p.fix && "We: " + p.fix, p.offer && "Offer: " + p.offer, p.proof ? "Proof: " + p.proof : "No proof yet"].filter(Boolean).join(" · ") }),
+        el("span", { class: "xs mut", text: `Used in ${use[p.id] || 0} draft(s) in the last 30 days · id ${p.id}` })),
+      el("span", { class: "st-chip " + (chip[p.status] || "s-pending"), text: p.status }),
+      el("button", { class: "s", type: "button", text: "Edit", onclick: () => probForm(p) }),
+      el("button", { class: "s txt", type: "button", text: "Remove", onclick: async () => { if (!confirm(`Remove "${p.problem}" from the library?`)) return; try { await invoke("remove_problem", { id: p.id }); } catch (err) { banner(String(err)); } loadProblems(); } })))
+      : [el("li", { class: "muted", text: "No problems yet. Add one, or wait for the weekly market research." })]));
+    const ideas = d.ideas || [];
+    $("prob-ideas").replaceChildren(...(ideas.length ? ideas.map((p) => el("li", { class: "li" },
+      el("span", { class: "grow col" }, el("span", { text: p.problem }), el("span", { class: "xs mut", text: [p.who, p.source && "Source: " + p.source].filter(Boolean).join(" · ") })),
+      el("button", { class: "s", type: "button", text: "Add", title: "Opens it in the form; check it and add the offer and proof yourself.", onclick: () => probForm({ ...p, status: "approved" }) }),
+      el("button", { class: "s txt", type: "button", text: "Drop", onclick: async () => { try { await invoke("remove_problem", { id: p.id, idea: true }); } catch (err) { banner(String(err)); } loadProblems(); } })))
+      : [el("li", { class: "muted", text: "No new ideas. The Sunday market research adds them." })]));
+  }
+  workLoaders.push(loadProblems);
+  $("prob-add").addEventListener("click", () => probForm(null));
   $("hunt-find").addEventListener("click", () => {
     addItem({ kind: "agent", agent: "lead-growth", task: "Client hunt: find today's client prospects with worker-growth-clienthunter, write outbox\\reports\\<today>-client-hunt.csv and draft replies for the top 3 (Mosharaf posts them himself). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop.", engine: "auto", files: [], links: [], target: "", label: "Growth: client hunt" });
   });

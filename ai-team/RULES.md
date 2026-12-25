@@ -59,8 +59,12 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
   "why": "one line: why this item, why now",
   "sources": ["files or URLs you used"],
   "risk_flags": ["new_recipient | personal_address | money | first_of_kind | legal_tone"],
-  "send_after": "2026-12-21T10:00:00+06:00"
+  "send_after": "2026-12-21T10:00:00+06:00",
+  "problem_id": "id of the approved problem it names (state\\memory\\problems.md), or leave it out"
 }
+Problem library: posts, blog posts, landing page ideas and outreach emails name one approved problem from
+state\memory\problems.md and how we help, and carry its id as "problem_id". Use only approved problems and only the
+proof written there; an empty proof means no proof claim. A problem_id that is not approved gets the flag problem_check.
 Website drafts (blog_post, blog_revision) add: "target" (id from config\targets.json), "slug", "seo_title" (max 60),
 "seo_description" (max 160), "focus_keyword", "excerpt"; "subject" is the title and "body" is the full HTML content (HTML
 is allowed only for these two kinds; no <script>, no iframes, no AggregateRating or Review schema). A blog_revision

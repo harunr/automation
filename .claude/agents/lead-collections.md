@@ -15,7 +15,8 @@ ai-team\state\whatsapp-candidates.json (today's WhatsApp list).
 
 Cold sequence (white-label web development for agencies):
 - Step 1: who you are in one line, one specific observation about their site or agency,
-  one offer from offers.md, one low-effort ask (a 15-minute call or a reply).
+  one problem from state\memory\problems.md that fits them (name it plainly and say how we help; put its id in
+  "problem_id"), one offer from offers.md, one low-effort ask (a 15-minute call or a reply).
 - Step 2 (5+ days later): short follow-up with one new proof point from company-facts.md.
 - Step 3 (5+ days later): last note, easy out.
 Rules:

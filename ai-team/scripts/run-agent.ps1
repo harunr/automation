@@ -754,6 +754,7 @@ function Restore-OverwrittenDrafts($Snap) {
 }
 $snapshot = Get-DraftSnapshot
 $script:secondVersions = @{}
+$script:approvedProblems = $null
 # outreach.md is the record of mail you actually sent (zoho-sync-outreach.ps1 writes it from Zoho Sent).
 # An agent must not change it: a row it writes ahead of the send (with the planned date) shifts every date after it.
 $outreachFile = Join-Path $Team 'state\memory\outreach.md'
@@ -847,7 +848,7 @@ if ($newDrafts.Count) {
   # target rules or the company facts, or text that reads like instructions to an AI, gets the flag injected?.
   # Flagged drafts are left out of "Approve all without risk flags".
   $known = "$Task"
-  foreach ($kf in 'state\memory\company-facts.md', 'state\memory\offers.md') { $kp = Join-Path $Team $kf; if (Test-Path $kp) { $known += "`n" + (Get-Content $kp -Raw -Encoding UTF8) } }
+  foreach ($kf in 'state\memory\company-facts.md', 'state\memory\offers.md', 'state\memory\problems.md') { $kp = Join-Path $Team $kf; if (Test-Path $kp) { $known += "`n" + (Get-Content $kp -Raw -Encoding UTF8) } }
   $knownLow = $known.ToLower()
   $knownDigits = ($known -replace '\D', '')
   foreach ($p in $newDrafts) {
@@ -888,6 +889,22 @@ if ($newDrafts.Count) {
         [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
         Say "FLAG: $(Split-Path $p -Leaf) marked duplicate_recipient ($dupNote)."
         Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'duplicate_recipient'
+      }
+      # Problem library: a draft that names a problem must name an approved one (state\memory\problems.md).
+      if ("$($d.problem_id)") {
+        if ($null -eq $script:approvedProblems) {
+          $script:approvedProblems = @{}
+          $pf = Join-Path $Team 'state\memory\problem-library.json'
+          if (Test-Path $pf) { try { foreach ($pr in @((Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json).problems)) { if ("$($pr.status)" -eq 'approved') { $script:approvedProblems["$($pr.id)"] = 1 } } } catch {} }
+        }
+        if (-not $script:approvedProblems.ContainsKey("$($d.problem_id)")) {
+          $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+          $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'problem_check' | Select-Object -Unique) -Force
+          $d | Add-Member -NotePropertyName problem_note -NotePropertyValue "names problem '$($d.problem_id)', which is not approved in Work > Problems we solve" -Force
+          [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+          Say "FLAG: $(Split-Path $p -Leaf) marked problem_check (problem $($d.problem_id) is not approved)."
+          Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'problem_check'
+        }
       }
       # WhatsApp: never a first touch, only the people on today's list, max its "left" count.
       if ("$($d.kind)" -eq 'whatsapp') {

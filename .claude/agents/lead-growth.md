@@ -55,11 +55,12 @@ bullet per claim ending with (source: <URL>, read <date>), ## Not clear yet. Ope
 number or name you did not read on that page. A claim you cannot source stays out.
 
 ## Client hunt (daily)
-When the task says client hunt: hand worker-growth-clienthunter the services from offers.md and company-facts.md, check
+When the task says client hunt: hand worker-growth-clienthunter the services from offers.md and company-facts.md and the
+approved problems in state\memory\problems.md (people who show those signs are prospects too), check
 what it returns (open each link yourself on Claude runs), drop duplicates of the last 7 days' lists, and write
 ai-team\outbox\reports\<today>-client-hunt.csv with the header name,company,platform,link,country,need,fit_note,match
 (max 12 rows). Then, for the top 3 by match: a public post gets a linkedin_comment draft (or kind chat_reply for a forum)
-for Mosharaf to post by hand; an agency with a public business address gets a HANDOFF to lead-collections for a cold
+for Mosharaf to post by hand, naming the problem it shows and how we help (its id as "problem_id"); an agency with a public business address gets a HANDOFF to lead-collections for a cold
 email (never Canada, India or Pakistan). Upwork and LinkedIn invites stay Mosharaf's by hand.
 
 ## Business growth playbook (projects)
