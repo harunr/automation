@@ -1,0 +1,60 @@
+{
+  "_note": "Starting list for Work > Problems we solve (copied to state\\memory\\problem-library.json on first use; edit it in the app). From Mosharaf's own description of what Webtricker fixes, Dec 25, 2026. Offer and proof are empty on purpose: add them in the app, and never invent them.",
+  "problems": [
+    {
+      "id": "ai-build-not-pixel-perfect",
+      "problem": "A site built with AI tools does not match its design",
+      "who": "Founders, marketers and small agencies who built or rebuilt a site with AI tools (Claude, Antigravity, v0, Lovable and the like)",
+      "signs": "Wrong titles, missing fonts, alignment and spacing off, pages that look different from the design file, broken on mobile",
+      "fix": "A senior developer goes page by page against the design: fonts, spacing, alignment, responsive layout and interactions, until it matches",
+      "offer": "",
+      "proof": "",
+      "status": "approved",
+      "source": "Mosharaf, Dec 25 2026"
+    },
+    {
+      "id": "ai-build-made-up-content",
+      "problem": "The AI build replaced the real content with made-up text",
+      "who": "Business owners who gave an AI tool their old site or a design and asked it to rebuild the pages",
+      "signs": "Pages full of invented copy, real services, prices or details missing, text that says things the business never said",
+      "fix": "A page-by-page content check against the real source, putting the real copy back, with titles and descriptions for search",
+      "offer": "",
+      "proof": "",
+      "status": "approved",
+      "source": "Mosharaf, Dec 25 2026"
+    },
+    {
+      "id": "ai-build-auth-security",
+      "problem": "Sign-in, payments and security steps the AI build left unfinished",
+      "who": "Non-technical owners who launched an AI-built site or web app",
+      "signs": "The AI says a developer should check something, sign-in or roles do not work, keys sit in the code, no backups, hosting not set up",
+      "fix": "A security review and the technical finish: authentication, secrets, hosting, backups and the checks the AI left for a developer",
+      "offer": "",
+      "proof": "",
+      "status": "approved",
+      "source": "Mosharaf, Dec 25 2026"
+    },
+    {
+      "id": "ai-build-generic-look",
+      "problem": "AI-built sites look generic, the same as everyone else's",
+      "who": "Brands that need to stand out in their market or region",
+      "signs": "The same layouts, colours and stock images as other AI sites, nothing about the brand, the region or the customer",
+      "fix": "A senior UI/UX pass on the key pages: brand, local detail, real images and interaction that fit the business",
+      "offer": "",
+      "proof": "",
+      "status": "approved",
+      "source": "Mosharaf, Dec 25 2026"
+    },
+    {
+      "id": "ai-build-last-30-percent",
+      "problem": "The last 20 to 30 percent of an AI build never gets finished",
+      "who": "Anyone, and agencies white-labelling for clients, whose AI-built project is stuck before launch",
+      "signs": "Most pages exist, but bugs, gaps and checks keep it from going live",
+      "fix": "A fixed-scope finishing job by an experienced developer: a list of what is left, then each item done and checked",
+      "offer": "",
+      "proof": "",
+      "status": "approved",
+      "source": "Mosharaf, Dec 25 2026"
+    }
+  ]
+}

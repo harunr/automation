@@ -213,6 +213,8 @@ struct Draft {
     /// job_application: the CV tailored to this job (Markdown) and its PDF in JOB_CV_DIR\\generated.
     cv_markdown: String,
     cv_pdf: String,
+    /// The library problem this post, page or email is about (state\\memory\\problems.md).
+    problem_id: String,
 }
 
 #[derive(Serialize)]
@@ -883,7 +885,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
-                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note", "problem_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                     reject_reason: jstr(&v, "reject_reason"),
                     branch: jstr(&v, "branch"),
@@ -891,6 +893,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     checks: str_list(&v, "checks").into_iter().take(10).collect(),
                     cv_markdown: jstr(&v, "cv_markdown").chars().take(20000).collect(),
                     cv_pdf: jstr(&v, "cv_pdf"),
+                    problem_id: { let p = jstr(&v, "problem_id"); if problem_id_ok(&p) { p } else { String::new() } },
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -920,6 +923,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     checks: vec![],
                     cv_markdown: String::new(),
                     cv_pdf: String::new(),
+                    problem_id: String::new(),
                 }),
             }
         }
@@ -2924,6 +2928,229 @@ fn gsc_sites(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     serde_json::json!({ "read_at": jstr(&v, "read_at"), "sites": sites })
 }
 
+// ---------- problem and solution library (state\\memory\\problem-library.json) ----------
+// Problems the market has that Webtricker fixes, each with who has it, how it shows, our fix, the offer and the proof.
+// Only "approved" ones go into state\\memory\\problems.md, which the marketing, outreach, growth and SEO leads read:
+// every post, blog idea, landing page and outreach email names one of them (problem_id in the draft).
+
+const PROBLEM_STATUS: &[&str] = &["approved", "idea", "paused"];
+
+fn problem_slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn problem_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !id.starts_with('-')
+}
+
+fn problem_field(v: &serde_json::Value, k: &str, max: usize) -> String {
+    clean_line(&jstr(v, k)).chars().take(max).collect()
+}
+
+fn problem_clean(v: &serde_json::Value) -> Option<serde_json::Value> {
+    let problem = problem_field(v, "problem", 200);
+    if problem.len() < 5 {
+        return None;
+    }
+    let mut id = jstr(v, "id");
+    if !problem_id_ok(&id) {
+        id = problem_slug(&problem);
+    }
+    if !problem_id_ok(&id) {
+        return None;
+    }
+    let st = jstr(v, "status");
+    let status = if PROBLEM_STATUS.contains(&st.as_str()) { st } else { "idea".to_string() };
+    let source = problem_field(v, "source", 300);
+    let c0 = jstr(v, "created");
+    let created = if valid_date(&c0) { c0 } else { dhaka_today() };
+    Some(serde_json::json!({
+        "id": id,
+        "problem": problem,
+        "who": problem_field(v, "who", 200),
+        "signs": problem_field(v, "signs", 500),
+        "fix": problem_field(v, "fix", 500),
+        "offer": problem_field(v, "offer", 200),
+        "proof": problem_field(v, "proof", 500),
+        "status": status,
+        "source": source,
+        "created": created,
+        "updated": dhaka_today(),
+    }))
+}
+
+fn problems_path(t: &Path) -> PathBuf {
+    t.join("state").join("memory").join("problem-library.json")
+}
+
+/// The library, started from config\\problem-library.example.json the first time.
+fn problems_load(t: &Path) -> Vec<serde_json::Value> {
+    let f = problems_path(t);
+    let v = if f.exists() { read_json_bom(&f) } else { read_json_bom(&t.join("config").join("problem-library.example.json")) };
+    v.get("problems").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(problem_clean).take(200).collect()).unwrap_or_default()
+}
+
+fn problems_md(list: &[serde_json::Value]) -> String {
+    let mut md = String::from("# Problems we solve (approved)\n\nWritten by the app from Work > Problems we solve. Name one of these in every post, blog idea, landing page and outreach email, put its id in the draft as problem_id, and use the proof only as written here. A problem that is not on this list is not an offer yet.\n");
+    let approved: Vec<&serde_json::Value> = list.iter().filter(|p| jstr(p, "status") == "approved").collect();
+    if approved.is_empty() {
+        md.push_str("\nNone approved yet.\n");
+    }
+    for p in approved {
+        md.push_str(&format!("\n## {} (id: {})\n", jstr(p, "problem"), jstr(p, "id")));
+        for (k, label) in [("who", "Who has it"), ("signs", "How it shows"), ("fix", "What we do"), ("offer", "Offer"), ("proof", "Proof")] {
+            let x = jstr(p, k);
+            md.push_str(&format!("- {}: {}\n", label, if x.is_empty() { "not set (do not invent it)".to_string() } else { x }));
+        }
+    }
+    md
+}
+
+fn problems_save(t: &Path, list: &[serde_json::Value]) -> Result<(), String> {
+    let dir = t.join("state").join("memory");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    write_json_atomic(&problems_path(t), &serde_json::json!({ "problems": list }))?;
+    let tmp = dir.join("problems.md.tmp");
+    fs::write(&tmp, problems_md(list)).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join("problems.md")).map_err(|e| e.to_string())
+}
+
+/// Ideas the weekly market research wrote (outbox\\reports\\<date>-problem-ideas.json, last 60 days) that are not
+/// in the library yet and that you did not dismiss.
+fn problem_ideas(t: &Path, have: &std::collections::HashSet<String>) -> Vec<serde_json::Value> {
+    let dismissed: std::collections::HashSet<String> = str_list(&read_json_bom(&t.join("state").join("memory").join("problem-ideas-dismissed.json")), "ids").into_iter().collect();
+    let cutoff = (chrono::Local::now() - chrono::Duration::days(60)).format("%Y-%m-%d").to_string();
+    let mut names: Vec<String> = fs::read_dir(t.join("outbox").join("reports")).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with("-problem-ideas.json") && n.len() > 20 && valid_date(&n[..10]) && n[..10] >= *cutoff).collect()).unwrap_or_default();
+    names.sort();
+    names.reverse();
+    let mut out = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for n in names {
+        let v = read_json_bom(&t.join("outbox").join("reports").join(&n));
+        let arr = v.as_array().cloned().or_else(|| v.get("ideas").and_then(|a| a.as_array()).cloned()).unwrap_or_default();
+        for i in arr.iter().take(10) {
+            let mut i2 = i.clone();
+            if let Some(o) = i2.as_object_mut() { o.remove("id"); o.insert("status".into(), serde_json::json!("idea")); }
+            if let Some(c) = problem_clean(&i2) {
+                let id = jstr(&c, "id");
+                if have.contains(&id) || dismissed.contains(&id) || !seen.insert(id.clone()) {
+                    continue;
+                }
+                let mut c = c;
+                c["report"] = serde_json::json!(n);
+                out.push(c);
+            }
+        }
+        if out.len() >= 12 {
+            break;
+        }
+    }
+    out
+}
+
+/// The ids and the problem-text slugs of the library, so an idea already there (under another id) is not offered again.
+fn problem_keys(list: &[serde_json::Value]) -> std::collections::HashSet<String> {
+    list.iter().flat_map(|p| [jstr(p, "id"), problem_slug(&jstr(p, "problem"))]).collect()
+}
+
+/// How many drafts of the last 30 days named each problem (problem_id in the draft).
+fn problem_usage(t: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let mut m: BTreeMap<String, u64> = BTreeMap::new();
+    let cutoff = (chrono::Local::now() - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
+    if let Ok(days) = fs::read_dir(t.join("outbox").join("drafts")) {
+        for d in days.flatten() {
+            let name = d.file_name().to_string_lossy().to_string();
+            if !valid_date(&name) || name < cutoff {
+                continue;
+            }
+            if let Ok(files) = fs::read_dir(d.path()) {
+                for f in files.flatten() {
+                    if f.path().extension().and_then(|e| e.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let id = jstr(&read_json_bom(&f.path()), "problem_id");
+                    if problem_id_ok(&id) {
+                        *m.entry(id).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+    m.into_iter().map(|(k, v)| (k, serde_json::json!(v))).collect()
+}
+
+#[tauri::command]
+fn get_problems(app: AppHandle, state: State<AppState>) -> Result<serde_json::Value, String> {
+    let t = team(&app, &state);
+    let list = problems_load(&t);
+    if !problems_path(&t).exists() && !list.is_empty() {
+        problems_save(&t, &list)?;
+    }
+    let have = problem_keys(&list);
+    Ok(serde_json::json!({ "problems": list, "ideas": problem_ideas(&t, &have), "usage": problem_usage(&t) }))
+}
+
+/// Adds or changes one problem (by id; a new one gets its id from the problem text).
+#[tauri::command]
+fn save_problem(app: AppHandle, state: State<AppState>, problem: serde_json::Value) -> Result<String, String> {
+    let t = team(&app, &state);
+    let mut p = problem_clean(&problem).ok_or("Write the problem (5 to 200 characters).")?;
+    let mut list = problems_load(&t);
+    let id = jstr(&p, "id");
+    if let Some(old) = list.iter_mut().find(|x| jstr(x, "id") == id) {
+        p["created"] = old.get("created").cloned().unwrap_or(serde_json::json!(dhaka_today()));
+        *old = p;
+    } else {
+        if list.len() >= 200 {
+            return Err("The library holds 200 problems at most. Pause or remove one first.".into());
+        }
+        list.push(p);
+    }
+    problems_save(&t, &list)?;
+    write_audit(&t, &[("Action", "problem_saved"), ("Note", id.as_str())]);
+    Ok(id)
+}
+
+/// Removes one problem from the library, or dismisses a research idea so it is not offered again.
+#[tauri::command]
+fn remove_problem(app: AppHandle, state: State<AppState>, id: String, idea: Option<bool>) -> Result<(), String> {
+    if !problem_id_ok(&id) {
+        return Err("Bad problem id.".into());
+    }
+    let t = team(&app, &state);
+    if idea.unwrap_or(false) {
+        let f = t.join("state").join("memory").join("problem-ideas-dismissed.json");
+        let mut ids = str_list(&read_json_bom(&f), "ids");
+        if !ids.contains(&id) {
+            ids.push(id.clone());
+        }
+        let keep: Vec<String> = ids.into_iter().rev().take(500).collect::<Vec<_>>().into_iter().rev().collect();
+        write_json_atomic(&f, &serde_json::json!({ "ids": keep }))?;
+        return Ok(());
+    }
+    let mut list = problems_load(&t);
+    let n = list.len();
+    list.retain(|x| jstr(x, "id") != id);
+    if list.len() == n {
+        return Err("That problem is not in the library.".into());
+    }
+    problems_save(&t, &list)?;
+    write_audit(&t, &[("Action", "problem_removed"), ("Note", id.as_str())]);
+    Ok(())
+}
+
 #[tauri::command]
 fn set_project(
     app: AppHandle,
@@ -4421,6 +4648,9 @@ pub fn run() {
             set_target_paused,
             set_target_publish,
             set_target_schedule,
+            get_problems,
+            save_problem,
+            remove_problem,
             open_cv,
             gsc_sites,
             get_schedule,
@@ -4825,6 +5055,44 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn problem_library() {
+        assert_eq!(problem_slug("AI-built site isn't pixel perfect!"), "ai-built-site-isn-t-pixel-perfect");
+        let c = problem_clean(&serde_json::json!({ "problem": "  Made-up content\nin place of the real copy  ", "status": "bogus", "who": "x".repeat(300) })).unwrap();
+        assert_eq!(c["status"], "idea");
+        assert_eq!(c["problem"], "Made-up content in place of the real copy");
+        assert_eq!(jstr(&c, "who").len(), 200);
+        assert!(problem_clean(&serde_json::json!({ "problem": "abc" })).is_none());
+        let md = problems_md(&[c.clone(), { let mut a = c.clone(); a["status"] = "approved".into(); a["id"] = "a1".into(); a }]);
+        assert!(md.contains("(id: a1)") && !md.contains(&format!("(id: {})", jstr(&c, "id"))));
+        assert!(md.contains("Proof: not set (do not invent it)"));
+    }
+
+    #[test]
+    fn problem_files() {
+        let t = std::env::temp_dir().join(format!("wt-prob-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(t.join("config")).unwrap();
+        fs::create_dir_all(t.join("outbox").join("reports")).unwrap();
+        fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/problem-library.example.json"), t.join("config").join("problem-library.example.json")).unwrap();
+        let list = problems_load(&t);
+        assert_eq!(list.len(), 5);
+        assert!(list.iter().all(|p| jstr(p, "status") == "approved" && jstr(p, "proof").is_empty()));
+        problems_save(&t, &list).unwrap();
+        let md = fs::read_to_string(t.join("state").join("memory").join("problems.md")).unwrap();
+        assert!(md.contains("(id: ai-build-made-up-content)"));
+        let day = dhaka_today();
+        fs::write(t.join("outbox").join("reports").join(format!("{day}-problem-ideas.json")),
+            r#"[{"problem":"A site built with AI tools does not match its design","who":"x"},{"problem":"AI sites load slowly on phones","source":"https://example.com/a"}]"#).unwrap();
+        let ideas = problem_ideas(&t, &problem_keys(&list));
+        assert_eq!(ideas.len(), 1);
+        assert_eq!(jstr(&ideas[0], "id"), "ai-sites-load-slowly-on-phones");
+        fs::create_dir_all(t.join("outbox").join("drafts").join(&day)).unwrap();
+        fs::write(t.join("outbox").join("drafts").join(&day).join("a.json"), r#"{"problem_id":"ai-build-generic-look"}"#).unwrap();
+        assert_eq!(problem_usage(&t)["ai-build-generic-look"], 1);
+        let _ = fs::remove_dir_all(&t);
     }
 
     #[test]

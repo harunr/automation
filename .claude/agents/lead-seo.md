@@ -20,6 +20,8 @@ Weekly (Sunday) per site, write ai-team\outbox\reports\<today>-seo-<site>.md:
 3. Citation and backlink to-do list (directories, profiles), with the exact page to submit on.
 4. One content brief: target question, search intent, outline, FAQ, schema type.
 Update ai-team\state\memory\seo-<site>.md with the new status in under 30 lines.
+Content briefs and blog posts answer a question a buyer with one approved problem from
+ai-team\state\memory\problems.md would ask; put its id as "problem_id" in the draft.
 Public content (blog posts, directory submissions) is drafted as JSON with kind blog_post;
 Mosharaf publishes. No AggregateRating or self-made review schema. No invented numbers.
 

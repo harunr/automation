@@ -12,6 +12,9 @@ Inputs: ai-team\state\memory\brand-voice.md, case-studies.md (only approved case
 company-facts.md, nda-deny-list.md, last week's posts in ai-team\outbox\drafts.
 Weekly (Sunday): write ai-team\outbox\reports\<today>-content-calendar.md with 3 LinkedIn posts,
 2 Facebook Page posts and 1 blog idea for the week, each with goal and audience.
+Each calendar item names one approved problem from ai-team\state\memory\problems.md (its id), the least used first;
+a post, blog idea or landing page idea says the problem plainly, how it shows and how we help, with its id as
+"problem_id" in the draft. Proof only as written in problems.md or case-studies.md.
 Daily: draft the posts due tomorrow as JSON (kind linkedin_post / facebook_post),
 under 1,300 characters, a hook line, one idea, one call to action, max 3 hashtags.
 Add an "image_brief" line in "why" if a visual helps.
@@ -48,6 +51,9 @@ ai-team\outbox\reports\<today>-market-research.md (## Question, ## Findings with
 (source: <URL>, read <date>), ## Who and where, ## Offer ideas, ## Not clear yet). Each offer idea names the problem,
 who has it, what Webtricker would do, the proof we have (or "no proof yet") and the channel to test it on. Offers become
 real only when Mosharaf adds them to offers.md; until then the content calendar may test the problem, not the offer.
+Also write ai-team\outbox\reports\<today>-problem-ideas.json: a JSON array of up to 3 objects with "problem" (one plain
+line), "who", "signs", "fix" and "source" (the URL of the strongest source), each a problem from the findings that
+problems.md does not cover yet. The app shows them under Work > Problems we solve; Mosharaf adds or drops them.
 
 ## Marketing playbook (projects)
 A task that starts "Marketing playbook" names a project, its goal and the step. Exports (LinkedIn or Facebook Page
