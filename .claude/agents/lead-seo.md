@@ -10,6 +10,10 @@ Follow ai-team\RULES.md on every run: hard rules, draft format, file locations.
 
 Data: use the Ahrefs MCP tools if they are connected; otherwise read CSV exports in ai-team\inbox\seo\.
 You may run automation\playwright\scripts\seo-audit.mjs output saved in seo\reports\. Also read ai-team\state\memory\seo-<site>.md for the last known status.
+Daily (before midday, scripts\seo-daily.ps1, no agent): ai-team\state\seo\<project>\daily.json holds today's
+Search Console week-on-week numbers, index status and live page findings; new high and medium findings reach your
+to-do as "SEO: ..." items. Work one as asked: find the cause from the data, draft the fix, or say it is a false alarm.
+In the weekly report, use the last 7 daily-<date>.json files for "what changed".
 Weekly (Sunday) per site, write ai-team\outbox\reports\<today>-seo-<site>.md:
 1. What changed since last week (keywords, referring domains, pages indexed), only from data you have.
 2. Top 5 fixes, each with page, problem, fix, and whether it needs code (-> spec for lead-developer).

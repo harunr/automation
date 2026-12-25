@@ -269,6 +269,13 @@ page). Search Console > Performance > Export > CSV, unzipped (its `Dates.csv` dr
 GA4 and Bing Webmaster exports; Ahrefs or Semrush is optional. Without an export the report says "needs setup"
 instead of a number. Citations: you create directory accounts, do CAPTCHAs and submit; a citation draft has the submit
 page and the listing text, and **I submitted it** logs it as SEO work.
+**Daily SEO check (every site project, before the midday run):** `scripts\seo-daily.ps1` reads Search Console
+(this week against the week before, by site, page and query), Google's index status for up to 10 pages a day
+(`GSC_INSPECT_PER_DAY`, each page once a week, into `Index.csv`) and the live pages (status, title, description,
+canonical, noindex, H1, JSON-LD, robots.txt, sitemap, llms.txt). Read only. Report: `outbox\reports\<date>-<project>-seo-daily.md`,
+also **Read the last SEO check** on the project page (**Check SEO now** runs it at once). A finding that is new since
+the day before and high or medium goes on the to-do for lead-seo (3 a project a day at most), who drafts the fix for
+your Review.
 
 ## 5b5. Growth and marketing playbooks, client hunt and market research
 - **Client hunt (daily, midday run):** lead-growth's new worker-growth-clienthunter looks for agencies that outsource

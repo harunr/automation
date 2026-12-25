@@ -34,7 +34,8 @@
   },
   "midday": {
     "before": [
-      "zoho-fetch-inbox.ps1"
+      "zoho-fetch-inbox.ps1",
+      "seo-daily.ps1"
     ],
     "agents": [
       {

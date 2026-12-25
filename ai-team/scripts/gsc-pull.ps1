@@ -4,7 +4,10 @@
 # Needs gsc-auth.ps1 done once. Projects are the ones on the app's Projects page: config\projects.json and the sites in
 # config\targets.json. A project's property: the Search Console site you picked on its page (gsc_site), otherwise the
 # one in your Search Console list that matches its site address. Your site list is saved in state\gsc-sites.json.
-param([string]$Project = '')
+# -Daily (seo-daily.ps1): also the last 7 days and the 7 before them by page and by query (Pages-7d.csv,
+# Pages-prev7d.csv, Queries-7d.csv, Queries-prev7d.csv), and Google's index status for up to GSC_INSPECT_PER_DAY
+# (default 10) of the site's pages a day, each at most once a week, into Index.csv (URL Inspection API, read only).
+param([string]$Project = '', [switch]$Daily)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 if (-not $env:GSC_CLIENT_ID -or -not $env:GSC_CLIENT_SECRET -or -not $env:GSC_REFRESH_TOKEN) {
@@ -33,8 +36,8 @@ function Find-Property($Meta, [string]$Id) {
   if ($dom) { return $dom }
   return @($sites | Where-Object { $_ -match '^https?://' -and (Get-Host1 $_) -eq $hst } | Sort-Object Length)[0]
 }
-function Get-Rows([string]$Prop, [string]$Dim, [int]$Days, [int]$Limit) {
-  $end = (Get-Date).Date.AddDays(-2); $start = $end.AddDays(1 - $Days)
+function Get-Rows([string]$Prop, [string]$Dim, [int]$Days, [int]$Limit, [int]$Skip = 0) {
+  $end = (Get-Date).Date.AddDays(-2 - $Skip); $start = $end.AddDays(1 - $Days)
   $b = @{ startDate = $start.ToString('yyyy-MM-dd'); endDate = $end.ToString('yyyy-MM-dd'); dimensions = @($Dim); rowLimit = $Limit; dataState = 'final' } | ConvertTo-Json
   $u = "$api/sites/$([uri]::EscapeDataString($Prop))/searchAnalytics/query"
   return @((Invoke-RestMethod -Method Post -Uri $u -Headers $h -ContentType 'application/json' -Body $b -TimeoutSec 120).rows | Where-Object { $_ })
@@ -48,6 +51,44 @@ function Save-Rows($Rows, [string]$First, [string]$Path) {
   $tmp = "$Path.tmp"
   if (@($out).Count) { $out | Export-Csv $tmp -NoTypeInformation -Encoding UTF8 } else { Set-Content $tmp "`"$First`",`"Clicks`",`"Impressions`",`"CTR`",`"Position`"" -Encoding UTF8 }
   Move-Item $tmp $Path -Force
+}
+
+# URL Inspection (Search Console's "Inspect URL"), read only. Pages come from the site's post list (Read post lists),
+# newest first, plus the home page; one already checked in the last 7 days waits.
+$inspectApi = if ($env:GSC_INSPECT_BASE) { $env:GSC_INSPECT_BASE.TrimEnd('/') } else { 'https://searchconsole.googleapis.com/v1' }
+$perDay = 10; if ("$env:GSC_INSPECT_PER_DAY" -match '^\d{1,2}$') { $perDay = [int]$env:GSC_INSPECT_PER_DAY }
+function Save-IndexStatus([string]$Id, [string]$Prop, [string]$SiteUrl, [string]$Dir) {
+  $urls = New-Object System.Collections.Generic.List[string]
+  if ($SiteUrl -match '^https?://') { $urls.Add($SiteUrl.TrimEnd('/') + '/') }
+  $sf = Join-Path $Team "state\targets\$Id\snapshot\posts.json"
+  if (Test-Path $sf) {
+    try {
+      $snap = Get-Content $sf -Raw -Encoding UTF8 | ConvertFrom-Json
+      foreach ($p in @($snap.posts | Where-Object { $_ -and $_.published -ne $false -and "$($_.url)" -match '^https?://' } | Sort-Object { "$($_.updated)" } -Descending)) { $urls.Add("$($p.url)") }
+    } catch { Write-Log 'gsc' "$Id posts.json not read: $_" }
+  }
+  $idx = Join-Path $Dir 'Index.csv'
+  $old = @{}
+  if (Test-Path $idx) { foreach ($r in @(Import-Csv $idx -Encoding UTF8)) { if ($r.URL) { $old[$r.URL] = $r } } }
+  $cut = (Get-Date).AddDays(-7).ToString('yyyy-MM-dd')
+  $todo = @($urls | Select-Object -Unique | Where-Object { -not $old.ContainsKey($_) -or "$($old[$_].Checked)" -lt $cut } | Select-Object -First $perDay)
+  $n = 0
+  foreach ($u in $todo) {
+    try {
+      $b = @{ inspectionUrl = $u; siteUrl = $Prop } | ConvertTo-Json
+      $r = (Invoke-RestMethod -Method Post -Uri "$inspectApi/urlInspection/index:inspect" -Headers $h -ContentType 'application/json' -Body $b -TimeoutSec 60).inspectionResult.indexStatusResult
+      $old[$u] = [pscustomobject][ordered]@{ URL = $u; Verdict = "$($r.verdict)"; Coverage = "$($r.coverageState)"; Indexing = "$($r.indexingState)"
+        Robots = "$($r.robotsTxtState)"; Fetch = "$($r.pageFetchState)"; LastCrawl = $(if ($r.lastCrawlTime -is [datetime]) { $r.lastCrawlTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm') } else { "$($r.lastCrawlTime)" }); GoogleCanonical = "$($r.googleCanonical)"
+        Checked = (Get-Date).ToString('yyyy-MM-dd') }
+      $n++
+    } catch {
+      $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+      Write-Log 'gsc' "$Id inspect $u failed ($code)"
+      if ($code -eq 429 -or $code -eq 403) { break }
+    }
+  }
+  if ($old.Count) { $tmp = "$idx.tmp"; @($old.Values) | Export-Csv $tmp -NoTypeInformation -Encoding UTF8; Move-Item $tmp $idx -Force }
+  return $n
 }
 
 # The Projects page's list: projects.json plus every site in targets.json.
@@ -77,6 +118,15 @@ foreach ($id in @($list.Keys)) {
     Save-Rows (Get-Rows $prop 'date' 90 25000) 'Date' (Join-Path $dir 'Dates.csv')
     Save-Rows (Get-Rows $prop 'query' 28 1000) 'Top queries' (Join-Path $dir 'Queries.csv')
     Save-Rows (Get-Rows $prop 'page' 28 1000) 'Top pages' (Join-Path $dir 'Pages.csv')
+    if ($Daily) {
+      Save-Rows (Get-Rows $prop 'query' 7 1000) 'Top queries' (Join-Path $dir 'Queries-7d.csv')
+      Save-Rows (Get-Rows $prop 'query' 7 1000 7) 'Top queries' (Join-Path $dir 'Queries-prev7d.csv')
+      Save-Rows (Get-Rows $prop 'page' 7 1000) 'Top pages' (Join-Path $dir 'Pages-7d.csv')
+      Save-Rows (Get-Rows $prop 'page' 7 1000 7) 'Top pages' (Join-Path $dir 'Pages-prev7d.csv')
+      $siteUrl = "$($m.url)"; if (-not $siteUrl) { $tg = Get-Target $id; if ($tg) { $siteUrl = "$($tg.site_url)" } }
+      $ins = Save-IndexStatus $id $prop $siteUrl $dir
+      Write-Host "$id ($prop): 7-day page and query files saved, $ins page(s) checked for index status."
+    }
     $done++
     Write-Host "$id ($prop): Dates.csv, Queries.csv and Pages.csv saved."
     Write-Audit 'gsc_pull' 'lead-seo' 'google' $id 'Dates.csv' "read $prop"

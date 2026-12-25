@@ -16,7 +16,7 @@ $t = Read-Todo
 if (-not $t) { Say 'No to-do for today.'; exit 0 }
 $paused = Get-PausedAgents
 $rank = @{ P1 = 1; P2 = 2; P3 = 3 }
-$todo = @($t.items | Where-Object { $_ -and $_.session -eq $Session -and $_.status -eq 'pending' -and @('plan', 'carry', 'gap', 'remote') -contains "$($_.source)" -and $paused -notcontains "$($_.lead)" } |
+$todo = @($t.items | Where-Object { $_ -and $_.session -eq $Session -and $_.status -eq 'pending' -and @('plan', 'carry', 'gap', 'remote', 'seo_daily') -contains "$($_.source)" -and $paused -notcontains "$($_.lead)" } |
   Sort-Object @{ e = { $rank["$($_.priority)"] } }, title)
 $max = [int]$rules.max_per_session; if ($max -lt 1) { $max = 3 }
 $todo = @($todo | Select-Object -First $max)
