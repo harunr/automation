@@ -315,6 +315,13 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Images for posts and pages:** blog posts, landing pages, LinkedIn and Facebook drafts can carry an "images" list
+  (prompt from the content, SEO file name, alt text up to 125 characters, title, placement, aspect). The draft card
+  shows each one, lets you add your own instruction for the images and has Make images now. `image-render.ps1` makes
+  them with Gemini (`GEMINI_IMAGE_KEY` or `GEMINI_API_KEY`) or your own image API (`IMAGE_ENGINE=openai-compatible`),
+  10 a day by default, into `outbox\images\<date>\` with `IMAGES.md` saying which file goes where. After Approve:
+  WordPress gets the featured image uploaded with its alt text and title, Facebook posts go up as photo posts, and
+  LinkedIn and other sites take the file from the folder by hand.
 - **Token budget and preferred engine per lead (Settings > Engines):** each engine row has a runs-a-day cap, a
   thousand-tokens-a-day budget and "prefer for" (leads that try it first, for example lead-seo on Gemini and
   lead-communication on Claude). At 90% of the token budget the next engine in the list takes over, so a run never
