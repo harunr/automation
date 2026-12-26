@@ -1,6 +1,7 @@
 {
   "morning": {
     "before": [
+      "go-live-daily.ps1",
       "sync-90d.ps1",
       "zoho-fetch-inbox.ps1",
       "zoho-sync-outreach.ps1",

@@ -3,8 +3,10 @@
 # uploads anything. Services without their keys are listed as "not set up" and skipped.
 #   -Samples  also makes one test image (Gemini or your image API) in outbox\images\go-live\, one short ElevenLabs
 #             voice sample in outbox\video\go-live\ and sends one Telegram message to you. Nothing public.
+#   -Daily    the morning run (go-live-daily.ps1): the same checks, then an alert only for a service that stopped
+#             working since the last check and for a key that runs out within 7 days (once a day each)
 # Writes state\go-live.json (Settings > Go-live check shows it). Last line: GOLIVE: <ok> ok, <warn> warn, <bad> bad
-param([switch]$Samples)
+param([switch]$Samples, [switch]$Daily)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Say([string]$t) { [Console]::Out.WriteLine($t) }
@@ -225,7 +227,26 @@ if ($Samples) {
 $ok = @($checks | Where-Object { $_.level -eq 'ok' }).Count; $wn = @($checks | Where-Object { $_.level -eq 'warn' }).Count
 $bd = @($checks | Where-Object { $_.level -eq 'bad' }).Count; $of = @($checks | Where-Object { $_.level -eq 'off' }).Count
 $file = Join-Path $Team 'state\go-live.json'
+$prev = $null; if (Test-Path $file) { try { $prev = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
 $out = [ordered]@{ checked_at = (Get-Date).ToString('s'); samples = $Samples.IsPresent; ok = $ok; warn = $wn; bad = $bd; off = $of; checks = $checks.ToArray() }
 [IO.File]::WriteAllText($file, ($out | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 Write-Audit 'go_live_check' '' '' '' '' "$ok ok, $wn warn, $bd bad, $of not set up$(if ($Samples) { ', with samples' })"
+if ($Daily) {
+  # Alert only for what is new since the last check: a service that turned red, or a key that runs out within 7 days
+  # (once a day at most for each).
+  $was = @{}; if ($prev) { foreach ($c in @($prev.checks)) { $was["$($c.name)"] = "$($c.level)" } }
+  $newBad = @($checks | Where-Object { $_.level -eq 'bad' -and $was["$($_.name)"] -ne 'bad' })
+  # LinkedIn is left out: Outcomora warns about it itself (7 days and 1 day before, by Telegram and email).
+  $soon = @($checks | Where-Object { $_.expires -and $_.name -notlike 'LinkedIn*' -and (Days-Left ([datetime]$_.expires)) -le 7 })
+  $sentF = Join-Path $Team 'state\go-live-alerts.json'
+  $sent = @{}; if (Test-Path $sentF) { try { (Get-Content $sentF -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $sent[$_.Name] = "$($_.Value)" } } catch {} }
+  foreach ($c in $newBad) { Send-Alert "Webtricker AI: $($c.name) stopped working: $($c.note)" 'failed' $c.next }
+  foreach ($c in $soon) {
+    $k = "expiry|$($c.name)"
+    if ($sent[$k] -eq $Today) { continue }
+    Send-Alert "Webtricker AI: the $($c.name) connection runs out on $(([datetime]$c.expires).ToString('d MMM yyyy')) ($(Days-Left ([datetime]$c.expires)) days)." 'blocker' $(if ($c.next) { $c.next } else { 'reconnect it before then' })
+    $sent[$k] = $Today
+  }
+  [IO.File]::WriteAllText($sentF, ([pscustomobject]$sent | ConvertTo-Json -Depth 3), (New-Object Text.UTF8Encoding $false))
+}
 Say "GOLIVE: $ok ok, $wn warn, $bd bad, $of not set up"
