@@ -874,7 +874,7 @@
     const card = el("article", { class: "card item draft" }, main);
     if (d.error) { main.append(el("p", { class: "bad", text: d.file + ": " + d.error })); return card; }
     const isMail = isMailDraft(d);
-    const isWeb = d.kind === "blog_post" || d.kind === "blog_revision";
+    const isWeb = d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page";
     if (!isMail && d.subject) main.append(el("h2", { class: "subject", text: d.subject }));
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
@@ -959,6 +959,7 @@
   function blogPreview(d) {
     const parts = [];
     const seo = el("div", { class: "muted small" },
+      d.page_type ? el("div", { text: "Page type: " + d.page_type + " (reaches the site as an unpublished page)" }) : null,
       d.slug ? el("div", { text: (d.kind === "blog_revision" ? "Changes post: " : "Slug: ") + d.slug }) : null,
       d.seo_title ? el("div", { text: `SEO title (${d.seo_title.length}/60): ${d.seo_title}` }) : null,
       d.seo_description ? el("div", { text: `SEO description (${d.seo_description.length}/160): ${d.seo_description}` }) : null);
@@ -1036,7 +1037,7 @@
     await call("set_draft_status", { date: d.date, file: d.file, status, reason: reason || null });
     if (reason && window.wtToast) window.wtToast("ok", "Rejected", `${shortOf(d.agent)} reads your reason next time: ${reason}`);
     if (status === "Approved" && isMailDraft(d) && approveMode() !== "send") scheduleAutoZoho();
-    if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) scheduleSitePush(d);
+    if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")) scheduleSitePush(d);
     if (status === "Approved" && d.kind === "facebook_post" && info.fb_ready) scheduleFbPush();
     loadDrafts();
   }
@@ -1502,7 +1503,7 @@
     const pending = drafts.filter((d) => d.status === "Pending");
     const byAgent = {};
     for (const d of pending) byAgent[d.agent] = (byAgent[d.agent] || 0) + 1;
-    const web = drafts.filter((d) => d.status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")).length;
+    const web = drafts.filter((d) => d.status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")).length;
     const jobs = plan && Array.isArray(plan.items) ? plan.items.filter((i) => i.source === "90d_job").length : 0;
     const badChecks = o && o.checks ? o.checks.filter((c) => !c.ok) : [];
     const waiting = [];

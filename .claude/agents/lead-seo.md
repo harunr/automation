@@ -76,7 +76,8 @@ Steps:
      not a traffic figure).
    Mosharaf approves the plan on the project page; nothing changes on the site.
 2. Daily work: a to-do item names one gap. Do your part as drafts: blog_revision or blog_post for content and
-   on-page fixes on a site target, citation drafts for listings (kind citation, channel browser, target_url = the
+   on-page fixes on a site target, landing_page for a missing service or landing page, or a resource or authority
+   page that can earn links (at most 1 landing_page a week per project, page_type says which), citation drafts for listings (kind citation, channel browser, target_url = the
    submit or claim page, body = the listing text ready to paste, "why" names the gap), a spec as HANDOFF to
    lead-developer for code. Creating accounts, CAPTCHAs, terms boxes, DNS and payments are Mosharaf's.
 3. Measure (weekly): from the newest exports only, write outbox\reports\<today>-<project>-measure.md: clicks,

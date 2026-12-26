@@ -59,6 +59,7 @@ if ($Target) {
   $tb.Add("You may: $($allow -join ', '). Publishing, sending, deleting and deploying are always Mosharaf's. Put ""target"": ""$Target"" in every draft.")
   if ("$($targetCfg.type)" -eq 'site') {
     $tb.Add('Website drafts: kind blog_post (new post: subject = title, body = full HTML content, plus slug, seo_title <=60, seo_description <=160, focus_keyword, excerpt) or blog_revision (change to an existing post: slug from the snapshot, only the fields you change, why = the reason). channel website.')
+    $tb.Add('Landing and authority pages: kind landing_page, page_type landing | service | authority | resource | comparison, subject = the H1, body = the whole page as HTML sections (problem, offer, proof only as written in the facts, FAQ, one call to action), plus slug, seo_title, seo_description, focus_keyword. It always reaches the site as an unpublished page draft.')
     if (@('agent-api', 'wordpress') -notcontains "$($targetCfg.adapter)") {
       $tb.Add('This site has no write access: Mosharaf copies the approved draft into the site by hand, so give the full ready-to-paste content. Its content list comes from the public sitemap (titles from the address): open the page itself before you draft a blog_revision, and put its address in why.')
     }
@@ -481,7 +482,7 @@ function Get-PrivateContext {
 }
 
 function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
-  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','proposal','citation','listing')
+  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','landing_page','proposal','citation','listing')
   $saved = 0
   foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
     try { $d = $m.Groups[1].Value | ConvertFrom-Json } catch { Write-Log 'runner' 'gemini: skipped a block that is not valid JSON'; continue }
@@ -858,7 +859,7 @@ if ($newDrafts.Count) {
       $why = @()
       # Blog posts cite outside sources and citations name directories, so only emails, messages and proposals are
       # checked for new links. A citation's phone and address are still checked against company-facts.md.
-      $linkText = if (@('blog_post', 'blog_revision', 'citation') -contains "$($d.kind)") { '' } else { $txt }
+      $linkText = if (@('blog_post', 'blog_revision', 'landing_page', 'citation') -contains "$($d.kind)") { '' } else { $txt }
       foreach ($m in [regex]::Matches($linkText, '(?i)\b(?:https?://|www\.)([a-z0-9.-]+\.[a-z]{2,})')) {
         $hostName = $m.Groups[1].Value.ToLower() -replace '^www\.', ''
         if (-not $knownLow.Contains($hostName)) { $why += "link to $hostName" }
