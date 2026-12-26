@@ -7,8 +7,11 @@
 #  4. With Settings > Approvals = this app: puts the last 7 days' waiting drafts on the phone's Review queue, tells
 #     it what became of them here, and reads the Approve / Reject you pressed on the phone (after its 2-minute Undo).
 #     The app then does exactly what its own Approve or Reject button does. Nothing here approves or sends.
+#  -Apply (the Remote task in Task Scheduler, every 15 minutes, so the phone works while the app is closed): applies
+#     those Approve / Reject decisions here itself, then runs the steps an Approve starts in the app: Zoho DRAFTS for
+#     emails (never a send), site drafts or publish where you turned it on, Facebook Page posts, video folders.
 # Last line: REMOTE: {"on":..,"pulled":..,"run_now":[ids],"reported":..,"decisions":[{id,pc_ref,status,reason}]}
-param([switch]$Quiet)
+param([switch]$Quiet, [switch]$Apply)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Done([hashtable]$R) { [Console]::Out.WriteLine('REMOTE: ' + ($R | ConvertTo-Json -Compress -Depth 4)); exit 0 }
@@ -185,5 +188,48 @@ try {
   $li = Invoke-Outcomora 'Post' '/api/agent/linkedin/publish-due' @{}
   if ($li.published) { $res.linkedin = [int]$li.published; Write-Audit 'linkedin_published' 'lead-marketing' 'outcomora' '' '' "$($li.published) post(s) after your Approve on Outcomora" }
 } catch { $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }; if ($code -ne 404) { Write-Log 'remote' "LinkedIn check: $($_.Exception.Message)" } }
+# 6. -Apply: your phone decisions take effect even while the desktop app is closed.
+if ($Apply -and @($res.decisions).Count -and -not (Test-PausedAll)) {
+  $applied = 0; $kinds = @{}
+  $lk = Enter-Lock 'approvals' 2
+  try {
+    $csv = Join-Path $Team 'outbox\approvals.csv'
+    $rows = New-Object System.Collections.Generic.List[object]
+    if (Test-Path $csv) { foreach ($r in @(Import-Csv $csv -Encoding UTF8)) { $rows.Add($r) } }
+    foreach ($x in @($res.decisions)) {
+      $date, $file = "$($x.pc_ref)" -split '\|', 2
+      if ($date -notmatch '^\d{4}-\d{2}-\d{2}$' -or $file -notmatch '^[A-Za-z0-9._-]{1,150}\.json$') { continue }
+      $dp = Join-Path $Team "outbox\drafts\$date\$file"
+      if (-not (Test-Path $dp)) { continue }
+      $d = Get-Content $dp -Raw -Encoding UTF8 | ConvertFrom-Json
+      $row = $rows | Where-Object { $_.Date -eq $date -and $_.File -eq $file } | Select-Object -First 1
+      if ($row -and "$($row.Status)" -ne 'Pending') { continue }
+      if (-not $row) {
+        $row = [pscustomobject]@{ Id = [guid]::NewGuid().ToString().Substring(0, 8); Date = $date; Agent = "$($d.agent)"; Kind = "$($d.kind)"; Channel = "$($d.channel)"
+          To = "$($d.to)"; Subject = "$($d.subject)"; Body = "$($d.body)"; Why = "$($d.why)"; Flags = (@($d.risk_flags) -join ';'); Status = 'Pending'; File = $file }
+        $rows.Add($row)
+      }
+      $row.Status = "$($x.status)"
+      if ($x.status -eq 'Rejected' -and $x.reason) { $d | Add-Member -NotePropertyName reject_reason -NotePropertyValue "$($x.reason)" -Force; [IO.File]::WriteAllText($dp, ($d | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false)) }
+      Write-Audit $(if ($x.status -eq 'Approved') { 'approved_on_phone' } else { 'rejected_on_phone' }) "$($d.agent)" 'outcomora' "$($d.target)" $file 'applied by the Remote task'
+      if ($x.status -eq 'Approved') { $kinds["$($d.kind)"] = $true }
+      $applied++
+    }
+    if ($applied) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
+  } finally { Exit-Lock $lk }
+  if ($applied) {
+    $res.applied = $applied
+    Write-Log 'remote' "applied $applied phone decision(s)"
+    $mailKinds = @('email', 'follow_up', 'invoice_reminder', 'job_application')
+    $step = {
+      param($n)
+      try { & "$PSScriptRoot\$n" | Out-Null } catch { Write-Log 'remote' "$n after phone approvals failed: $_" }
+    }
+    if (@($kinds.Keys | Where-Object { $mailKinds -contains $_ }).Count) { & $step 'zoho-make-drafts.ps1' }
+    if (@($kinds.Keys | Where-Object { @('blog_post', 'blog_revision', 'landing_page') -contains $_ }).Count) { & $step 'push-target-drafts.ps1' }
+    if ($kinds.ContainsKey('facebook_post')) { & $step 'fb-publish.ps1' }
+    if ($kinds.ContainsKey('video_script')) { & $step 'video-pack.ps1' }
+  }
+}
 if (-not $Quiet -and $res.pulled) { [Console]::Out.WriteLine("Phone remote: $($res.pulled) new item(s) from your phone.") }
 Done $res

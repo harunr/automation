@@ -27,9 +27,16 @@ foreach ($plan in $names.Keys) {
 # Nightly backup of the team's own files (never config\.env), every day including Friday.
 $bk = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$team\scripts\backup.ps1`""
 schtasks /Create /F /TN "WebtrickerAI\Backup" /SC DAILY /ST 23:30 /TR "$bk" | Out-Null
+# Phone remote: every 15 minutes, your Approve / Reject on Outcomora takes effect here even while the app is closed
+# (needs OUTCOMORA_URL and AGENT_TOKEN; without them it ends at once). The PC must be on.
+$rm = "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$team\scripts\remote-sync.ps1`" -Quiet -Apply"
+schtasks /Create /F /TN "WebtrickerAI\Remote" /SC MINUTE /MO 15 /TR "$rm" | Out-Null
+Write-Host 'Remote: every 15 minutes (phone approvals while the app is closed)'
 # Laptop-friendly: run on battery, and catch up a run that was missed while the PC was off or asleep.
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew -WakeToRun
+# The Remote task runs often, so it never wakes the PC and never catches up missed runs.
+try { Set-ScheduledTask -TaskPath '\WebtrickerAI\' -TaskName 'Remote' -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew) | Out-Null } catch { Write-Host "Could not set Remote settings: $_" }
 foreach ($n in @($names.Values) + 'Backup') {
   try { Set-ScheduledTask -TaskPath '\WebtrickerAI\' -TaskName $n -Settings $settings | Out-Null }
   catch { Write-Host "Could not set catch-up settings on $n : $_" }

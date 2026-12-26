@@ -315,6 +315,11 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Phone and web control while the app is closed:** `register-tasks.ps1` adds a Remote task (every 15 minutes, it
+  never wakes the PC) that runs `remote-sync.ps1 -Apply`: your Approve or Reject on Outcomora's Review queue takes
+  effect on the PC, then the same steps an Approve starts in the app run: Zoho drafts for emails (never a send), site
+  drafts or publish where you turned it on, Facebook Page posts and video folders. With the app open it works as
+  before (every 5 minutes). Images, the video card's Make voiceover and Upload stay on the PC.
 - **Video pipeline (Mystery 99, youtube.com/@Rohosso99):** lead-video writes one English story video a day in the
   evening run (not Friday) as a `video_script` draft: the next episode of a series in `config\video-series.json`
   (Thousand and One Nights, Vikram and Betal, unknown facts, sci-fi), with cinematic scenes, shot prompts, ElevenLabs
