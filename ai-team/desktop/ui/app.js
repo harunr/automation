@@ -1119,8 +1119,10 @@
           el("input", { type: "checkbox", checked: e.private_ok || e.type === "claude-login", disabled: e.type === "claude-login" || e.type === "openai-compatible",
             onchange: (ev) => { e.private_ok = ev.target.checked; } }), " Private OK"),
         el("input", { type: "number", min: "0", value: String(e.daily_cap || 0), title: "Runs a day (0 = no cap)", class: "cap", onchange: (ev) => { e.daily_cap = Math.max(0, parseInt(ev.target.value || "0", 10)); } }),
+        el("input", { type: "number", min: "0", step: "10", value: String(Math.round((e.token_cap || 0) / 1000)), title: "Thousand tokens a day (0 = no budget). At 90% the next engine takes over, before the service stops you.", class: "cap", onchange: (ev) => { e.token_cap = Math.max(0, parseInt(ev.target.value || "0", 10)) * 1000; } }),
+        el("input", { type: "text", value: (e.prefer_for || []).join(", "), placeholder: "prefer for: lead-seo, ...", title: "Leads that try this engine first. The rest of the list stays as their fallback.", class: "prefer", onchange: (ev) => { e.prefer_for = ev.target.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean); } }),
         el("span", { class: "small " + (e.key_set ? "" : "bad"), text: e.key_set ? "" : "key missing in .env" }),
-        el("span", { class: "muted small", text: `${e.runs_today || 0} runs today` + (resting ? ` · resting until ${e.resting_until.slice(11, 16)}` : "") }),
+        el("span", { class: "muted small", text: `${e.runs_today || 0} runs, ${Math.round((e.tokens_today || 0) / 1000)}k tokens today` + (e.token_cap ? ` of ${Math.round(e.token_cap / 1000)}k` : "") + (resting ? ` · resting until ${e.resting_until.slice(11, 16)}` : "") }),
         el("button", { class: "tone t-blue", text: "Test", onclick: () => { goTab("command"); addItem({ kind: "engine-test", engine_id: e.id, files: [], links: [], label: `Test engine ${e.id}` }); } }),
         el("button", { class: "tone t-red", text: "Remove", onclick: () => { engines.splice(i, 1); renderEngines(); } }));
     }));
@@ -1137,7 +1139,8 @@
   });
   $("eng-save").addEventListener("click", async () => {
     const list = engines.map((e) => ({ id: e.id, type: e.type, on: !!e.on, private_ok: e.type === "claude-login" ? true : !!e.private_ok,
-      base_url: e.base_url || "", key_env: e.key_env || "", model: e.model || "", daily_cap: e.daily_cap || 0 }));
+      base_url: e.base_url || "", key_env: e.key_env || "", model: e.model || "", daily_cap: e.daily_cap || 0,
+      token_cap: e.token_cap || 0, prefer_for: e.prefer_for || [] }));
     try { await invoke("set_engine_chain", { engines: list }); $("eng-status").textContent = "Saved. Auto runs use this order now."; loadEngines(); }
     catch (err) { $("eng-status").textContent = String(err); }
   });

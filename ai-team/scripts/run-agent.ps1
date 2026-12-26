@@ -196,6 +196,9 @@ $order = @(switch ($Engine) {
         $rest = $health[$cid]
         if ($rest -and $rest.until -and ([datetime]$rest.until) -gt (Get-Date)) { Say "  $cid rests after failures until $($rest.until)"; continue }
         if ([int]$c.daily_cap -gt 0 -and [int]$usage[$cid] -ge [int]$c.daily_cap) { Say "  $cid reached its daily cap ($($c.daily_cap))"; continue }
+        # Token budget: switch to the next engine at 90% of the day's budget, before the service's own limit stops a run.
+        $tk = [long]$usage["$cid@tokens"]
+        if ([long]$c.token_cap -gt 0 -and $tk -ge [long]$c.token_cap * 0.9) { Say "  $cid used $tk of its $($c.token_cap) tokens today; next engine"; continue }
         "chain:$cid"
       }
     } else {
@@ -206,6 +209,11 @@ $order = @(switch ($Engine) {
     }
   }
 })
+# Preferred engine per lead: an engine whose prefer_for names this agent goes first (the others stay as fallbacks).
+if ($chain.Count -and $order.Count -gt 1) {
+  $pref = @($order | Where-Object { $_ -like 'chain:*' -and @($chainById[($_ -replace '^chain:', '')].prefer_for) -contains $Agent })
+  if ($pref.Count) { $order = @($pref) + @($order | Where-Object { $pref -notcontains $_ }); Say "  $Agent prefers $($pref[0] -replace '^chain:', '')" }
+}
 if (-not $order.Count) { $order = @('claude') }
 
 # Runs one engine from the list, with its own key and settings set only for this call.
@@ -405,6 +413,7 @@ function Invoke-Claude {
       }
     } elseif ($ev.type -eq 'result') {
       $acc.result = $ev.result; $acc.isError = [bool]$ev.is_error
+      if ($ev.usage) { $script:RunTokens = [int]$ev.usage.input_tokens + [int]$ev.usage.output_tokens + [int]$ev.usage.cache_creation_input_tokens }
       if ($ev.is_error -and "$($ev.result)" -match '(?i)/login|not logged in|invalid api key') { return 'Claude is not logged in for the AI team yet: run ai-team\scripts\claude-login.ps1 once (or the Log in button in the app)' }
       if ($ev.is_error -and "$($ev.result)" -match '(?i)limit|quota|overloaded') { return 'Claude usage limit' }
     }
@@ -565,7 +574,7 @@ $private
       if ($acc.text.Length -ge $acc.shown + 1500) { $acc.shown = $acc.text.Length; Say "  Gemini is writing ($($acc.text.Length) characters so far)" }
     } elseif ($ev.type -eq 'tool_use') { Say "  tool: $($ev.tool_name)" }
     elseif ($ev.type -eq 'error') { Say "  Gemini error: $(Get-Short ("$($ev.message) $($ev.error)") 300)"; if ("$($ev.message) $($ev.error)" -match '(?i)quota|exhausted|429') { return 'Gemini limit reached' } }
-    elseif ($ev.type -eq 'result') { $acc.status = $ev.status; if ($ev.error.message) { $acc.lastErr = "$($ev.error.message)"; Say "  Gemini error: $(Get-Short $ev.error.message 300)" } }
+    elseif ($ev.type -eq 'result') { $acc.status = $ev.status; if ($ev.stats.total_tokens) { $script:RunTokens = [int]$ev.stats.total_tokens } elseif ($ev.stats.input_tokens) { $script:RunTokens = [int]$ev.stats.input_tokens + [int]$ev.stats.output_tokens }; if ($ev.error.message) { $acc.lastErr = "$($ev.error.message)"; Say "  Gemini error: $(Get-Short $ev.error.message 300)" } }
     return $null
   }
   # Gemini runs with its own home folder (%LOCALAPPDATA%\WebtrickerAI\gemini) holding the locked-down settings:
@@ -717,6 +726,7 @@ $(Get-MemoryBlock $false)
       $text = (@($r.content) | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n"; $used = "$($r.model)"
     }
   } catch { return @{ ok = $false; why = "OmniRoute request failed: $(Get-Short "$_" 200)" } }
+  $script:RunTokens = if ($r.usage.total_tokens) { [int]$r.usage.total_tokens } elseif ($r.usage.input_tokens) { [int]$r.usage.input_tokens + [int]$r.usage.output_tokens } else { [int](("$system$prompt$text").Length / 4) }
   ($r | ConvertTo-Json -Depth 8) | Out-File -FilePath $file -Encoding utf8
   if (-not $text) { return @{ ok = $false; why = 'OmniRoute returned no text'; log = $file } }
   if ($used) { Say "  OmniRoute model: $used" }
@@ -796,6 +806,7 @@ foreach ($e in $order) {
   $eid = $e -replace '^chain:', ''
   Say "ENGINE: $eid ($Agent)"
   # One Claude run at a time on this PC (your Claude Pro/Max limit is shared); others wait or use the next engine.
+  $script:RunTokens = 0
   $isClaude = ($e -eq 'claude') -or ($e -like 'chain:*' -and "$($chainById[$eid].type)" -eq 'claude-login')
   $claudeLock = $null
   if ($isClaude) { $claudeLock = Enter-Lock 'engine-claude' 20 }
@@ -808,7 +819,11 @@ foreach ($e in $order) {
   if ($e -like 'chain:*') {
     # Health and usage per engine: 3 failures in a row = rest for 1 hour; runs counted per day.
     try {
-      $usage[$eid] = [int]$usage[$eid] + 1; Save-JsonHash $usageFile $usage
+      $usage[$eid] = [int]$usage[$eid] + 1
+      # Tokens: what the engine reported, or about 4 characters a token of what was sent and returned.
+      $tok = if ($script:RunTokens -gt 0) { $script:RunTokens } else { [int](("$prompt$($r.text)").Length / 4) }
+      $usage["$eid@tokens"] = [long]$usage["$eid@tokens"] + $tok
+      Save-JsonHash $usageFile $usage
       if ($r.ok) { $health.Remove($eid) } else {
         $f = 1; if ($health[$eid]) { $f = [int]$health[$eid].fails + 1 }
         $entry = @{ fails = $f; until = '' }
