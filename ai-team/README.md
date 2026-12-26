@@ -304,6 +304,12 @@ your Review.
   described (not pixel perfect, made-up content, unfinished sign-in and security, generic look, the last 20 to 30
   percent); offer and proof are empty until you fill them in, and the leads make no proof claim without one. The
   Sunday market research adds up to 3 ideas under **Ideas from research**: Add opens one in the form, Drop hides it.
+- **Job leads before the evening run:** `job-alerts.ps1` reads job alert emails in Zoho from the last 3 days
+  (LinkedIn, Indeed, Glassdoor, Wellfound, plus `JOB_ALERT_SENDERS`) and the public feeds in `config\job-feeds.json`
+  (We Work Remotely RSS, Remote OK, title keywords), and writes `inbox\leads\jobs-<date>-alerts.txt` for lead-growth.
+  Turn on LinkedIn job alerts to your Zoho address to feed it. `JOB_ALERTS_SOURCE=none` turns the mail part off. A job
+  applied to on a site or form gets an **Apply pack** on its Review card: Open the job, Copy the cover letter, Open the
+  CV, and the screening answers to copy; the ones only you know say "Mosharaf to fill". You submit it yourself.
 - **LinkedIn morning pack (daily, morning run):** lead-growth drafts up to 10 connection notes (200 characters, the
   free-account limit) and 5 comments, from LinkedIn links you paste in Work > **LinkedIn today** and from the client hunt.
   LinkedIn does not allow sending these automatically, so you approve each in Review, then in LinkedIn today press

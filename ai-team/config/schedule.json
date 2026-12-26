@@ -63,7 +63,7 @@
     ]
   },
   "evening": {
-    "before": ["cv-sync.ps1"],
+    "before": ["cv-sync.ps1", "job-alerts.ps1"],
     "agents": [
       {
         "agent": "lead-growth",
