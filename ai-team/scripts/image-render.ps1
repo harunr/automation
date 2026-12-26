@@ -17,7 +17,7 @@ if ($engine -eq 'none') { Say 'Images are off: set GEMINI_IMAGE_KEY (or GEMINI_A
 $max = 10; if ("$env:IMAGE_DAILY_MAX" -match '^\d{1,3}$') { $max = [int]$env:IMAGE_DAILY_MAX }
 $countF = Join-Path $Team "state\image-usage-$Today.txt"
 $made = if (Test-Path $countF) { @(Get-Content $countF).Count } else { 0 }
-$kinds = @('blog_post', 'landing_page', 'linkedin_post', 'facebook_post', 'blog_revision')
+$kinds = @('blog_post', 'landing_page', 'linkedin_post', 'facebook_post', 'blog_revision', 'video_script')
 
 # lower-case words joined by hyphens, a-z and 0-9 only, at most 60 characters: what search engines read best.
 function Get-SeoName([string]$s) {
@@ -88,7 +88,7 @@ foreach ($j in $jobs) {
       $im | Add-Member -NotePropertyName engine -NotePropertyValue $engine -Force
       $changed = $true; $done++; $made++
       Add-Content -Path $countF -Value "$($j.File) $name"
-      $where = switch ("$($d.kind)") { 'linkedin_post' { 'LinkedIn post image (add the alt text when you post)' } 'facebook_post' { 'Facebook post image' } default { if ("$($im.placement)" -eq 'inline') { 'inside the page, where the text says' } else { 'featured image' } } }
+      $where = switch ("$($d.kind)") { 'video_script' { 'YouTube thumbnail (add the big words in thumbnail_text yourself)' } 'linkedin_post' { 'LinkedIn post image (add the alt text when you post)' } 'facebook_post' { 'Facebook post image' } default { if ("$($im.placement)" -eq 'inline') { 'inside the page, where the text says' } else { 'featured image' } } }
       $notes.Add("- $name -> $where | alt: $($im.alt) | title: $($im.title)")
       Say "IMAGE $name ($aspect) for $($j.File)"
     } catch {

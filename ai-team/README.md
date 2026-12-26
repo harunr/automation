@@ -315,6 +315,15 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Video pipeline (Mystery 99, youtube.com/@Rohosso99):** lead-video writes one English story video a day in the
+  evening run (not Friday) as a `video_script` draft: the next episode of a series in `config\video-series.json`
+  (Thousand and One Nights, Vikram and Betal, unknown facts, sci-fi), with cinematic scenes, shot prompts, ElevenLabs
+  voiceover text, YouTube title, description, chapters, tags and a thumbnail idea. Only original stories or
+  public-domain tales in our own words. Approve makes the production folder `outbox\video\<date>-<slug>\`
+  (`video-pack.ps1`: script.md, shots.txt, voiceover.txt, youtube.json, facebook.txt, thumbnail). Make voiceover runs
+  ElevenLabs on your press (`elevenlabs-tts.ps1`), you build the video and save it there as `video.mp4`, and Upload to
+  YouTube sends it (`video-upload.ps1`, resumable upload, thumbnail, playlist, marked as AI-made and not for kids,
+  2 a day), and to your Facebook Page when `VIDEO_FB_ENABLED=true`. Connect once with `gsc-auth.ps1 -For youtube`.
 - **Images for posts and pages:** blog posts, landing pages, LinkedIn and Facebook drafts can carry an "images" list
   (prompt from the content, SEO file name, alt text up to 125 characters, title, placement, aspect). The draft card
   shows each one, lets you add your own instruction for the images and has Make images now. `image-render.ps1` makes

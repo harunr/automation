@@ -59,6 +59,7 @@
       "push-drafts.ps1",
       "zoho-make-drafts.ps1",
       "fb-publish.ps1",
+      "video-pack.ps1",
       "push-tracker.ps1",
       "read-dashboard.ps1"
     ]
@@ -71,12 +72,17 @@
         "task": "Find today's jobs (write outbox\\reports\\<today>-jobs.csv) unless that file already exists, then draft job applications for today's job list."
       },
       {
+        "agent": "lead-video",
+        "task": "Write today's Mystery 99 video as one video_script draft (next episode of the series whose turn it is, config\\video-series.json)."
+      },
+      {
         "agent": "lead-engineer",
         "task": "Review the job application drafts."
       }
     ],
     "after": [
       "push-drafts.ps1", "fb-publish.ps1",
+      "video-pack.ps1",
       "push-tracker.ps1",
       "read-dashboard.ps1"
     ]
