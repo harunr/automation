@@ -1,0 +1,21 @@
+{
+  "_note": "Directories and profiles the citations tracker knows (Project > Citations). check = page: the weekly check opens the listing page and looks for your name, city, postcode and phone; hand: the site needs a sign-in or blocks automated reading, so you check it yourself. Add rows here if you need more.",
+  "directories": [
+    { "id": "google-business", "name": "Google Business Profile", "check": "hand" },
+    { "id": "bing-places", "name": "Bing Places", "check": "hand" },
+    { "id": "apple-business", "name": "Apple Business Connect", "check": "hand" },
+    { "id": "linkedin-company", "name": "LinkedIn company page", "check": "hand" },
+    { "id": "clutch", "name": "Clutch", "check": "page" },
+    { "id": "goodfirms", "name": "GoodFirms", "check": "page" },
+    { "id": "techbehemoths", "name": "TechBehemoths", "check": "page" },
+    { "id": "designrush", "name": "DesignRush", "check": "page" },
+    { "id": "agency-spotter", "name": "Agency Spotter", "check": "page" },
+    { "id": "sortlist", "name": "Sortlist", "check": "page" },
+    { "id": "the-manifest", "name": "The Manifest", "check": "page" },
+    { "id": "crunchbase", "name": "Crunchbase", "check": "hand" },
+    { "id": "upwork-agency", "name": "Upwork agency profile", "check": "page" },
+    { "id": "github", "name": "GitHub organisation", "check": "page" },
+    { "id": "yelp", "name": "Yelp", "check": "hand" },
+    { "id": "bbb", "name": "Better Business Bureau", "check": "page" }
+  ]
+}

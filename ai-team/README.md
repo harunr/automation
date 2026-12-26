@@ -274,6 +274,14 @@ page). Search Console > Performance > Export > CSV, unzipped (its `Dates.csv` dr
 GA4 and Bing Webmaster exports; Ahrefs or Semrush is optional. Without an export the report says "needs setup"
 instead of a number. Citations: you create directory accounts, do CAPTCHAs and submit; a citation draft has the submit
 page and the listing text, and **I submitted it** logs it as SEO work.
+**Citations (project page > Citations):** your business details (name, street, city, postcode, phone, exactly as on
+your site) and your listing link on each directory (`config\citation-directories.json`). Every Sunday
+`citations-check.ps1` opens each listing that can be read without a sign-in and checks it shows those details
+(Google Business Profile, Bing, Apple, LinkedIn, Crunchbase and Yelp need a sign-in or block reading: check them by
+hand). A listing that differs or is gone shows in the daily SEO check and becomes a lead-seo to-do: it drafts a
+citation with the corrected text; signing in and editing the profile stay yours. **Backlink pitches (Sunday):** lead-seo
+finds up to 3 real link chances per site project (resource pages, write-for-us pages, broken links) and drafts one short
+email each, to the address the site itself publishes, for your Approve; the list is in `<date>-<project>-pitches.md`.
 **Daily SEO check (every site project, before the midday run):** `scripts\seo-daily.ps1` reads Search Console
 (this week against the week before, by site, page and query), Google's index status for up to 10 pages a day
 (`GSC_INSPECT_PER_DAY`, each page once a week, into `Index.csv`) and the live pages (status, title, description,

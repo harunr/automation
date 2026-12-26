@@ -84,3 +84,16 @@ Steps:
    closed, what moved. If an export is older than 8 days, say so.
 4. Report (monthly): outbox\reports\<today>-<project>-report.md, a one-page report Mosharaf can send a client:
    what we did, what changed (numbers with their source), what is next. No names of other clients.
+
+## Backlink pitches (weekly, Sunday)
+For each SEO site project: find up to 3 real chances for a link this week: a resource or "useful tools" page in the
+project's field that lists sites like it, a write-for-us page that takes guest posts on its topics, or a broken link on
+a relevant page that one of the project's pages could replace. Open each page yourself. Draft one email per chance
+(kind email, channel zoho, "to" = the one address the site itself publishes for this on that page or its contact page;
+never guess or build an address), with "target_url" = that page, "target" = the project id, and a problem_id from
+problems.md where it fits. The email is short: what page you saw, what we offer that fits it (a resource, a post idea
+with 3 points, or the replacement link), no flattery, no payment and no link swap. Skip Canada, India and Pakistan sites,
+anyone in state\suppression.csv or already emailed in state\memory\outreach.md. Write the list of chances, including
+the ones you skipped and why, to ai-team\outbox\reports\<today>-<project>-pitches.md. Mosharaf approves each email;
+the 6-a-day Zoho limit still holds.
+

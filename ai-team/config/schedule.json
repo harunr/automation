@@ -99,7 +99,7 @@
     ]
   },
   "weekly_sunday": {
-    "before": ["gsc-pull.ps1"],
+    "before": ["gsc-pull.ps1", "citations-check.ps1"],
     "agents": [
       {
         "agent": "lead-seo",
@@ -116,6 +116,10 @@
       {
         "agent": "lead-growth",
         "task": "Write this week's growth memo."
+      },
+      {
+        "agent": "lead-seo",
+        "task": "Backlink pitches: for each SEO site project in config\\projects.json, draft up to 3 pitch emails for this week (see Backlink pitches in your instructions). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop."
       }
     ],
     "after": []

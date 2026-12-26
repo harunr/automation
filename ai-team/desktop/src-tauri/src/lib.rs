@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
     ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
@@ -2960,6 +2961,63 @@ fn gsc_sites(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     serde_json::json!({ "read_at": jstr(&v, "read_at"), "sites": sites })
 }
 
+// ---------- citations (state\\seo\\<project>\\citations.json) ----------
+// Your business details (name, address, city, postcode, phone) and the listing link on each directory. The weekly
+// citations-check.ps1 compares the listings with these details; the daily SEO check turns differences into to-do items.
+
+fn citation_dirs(t: &Path) -> Vec<serde_json::Value> {
+    read_json_bom(&t.join("config").join("citation-directories.json")).get("directories").and_then(|d| d.as_array()).cloned().unwrap_or_default()
+        .into_iter().filter(|d| problem_id_ok(&jstr(d, "id"))).take(60).collect()
+}
+
+#[tauri::command]
+fn get_citations(app: AppHandle, state: State<AppState>, id: String) -> Result<serde_json::Value, String> {
+    if !target_id_ok(&id) {
+        return Err("Bad project.".into());
+    }
+    let t = team(&app, &state);
+    let dir = t.join("state").join("seo").join(&id);
+    let c = read_json_bom(&dir.join("citations.json"));
+    let check = read_json_bom(&dir.join("citations-check.json"));
+    Ok(serde_json::json!({
+        "directories": citation_dirs(&t),
+        "nap": c.get("nap").cloned().unwrap_or_else(|| serde_json::json!({})),
+        "listings": c.get("listings").cloned().unwrap_or_else(|| serde_json::json!({})),
+        "check": { "date": jstr(&check, "date"), "results": check.get("results").cloned().unwrap_or_else(|| serde_json::json!([])) },
+    }))
+}
+
+/// Saves the business details and the listing links (https only, one per known directory).
+#[tauri::command]
+fn save_citations(app: AppHandle, state: State<AppState>, id: String, nap: serde_json::Value, listings: BTreeMap<String, String>) -> Result<(), String> {
+    if !target_id_ok(&id) {
+        return Err("Bad project.".into());
+    }
+    let t = team(&app, &state);
+    let known: std::collections::HashSet<String> = citation_dirs(&t).iter().map(|d| jstr(d, "id")).collect();
+    let mut n = serde_json::Map::new();
+    for k in ["name", "address", "city", "postcode", "phone"] {
+        let v: String = clean_line(&jstr(&nap, k)).chars().take(160).collect();
+        n.insert(k.into(), serde_json::json!(v));
+    }
+    let mut l = serde_json::Map::new();
+    for (k, u) in listings {
+        let u = u.trim().to_string();
+        if u.is_empty() || !known.contains(&k) {
+            continue;
+        }
+        if !u.starts_with("https://") || !web_url_ok(&u) {
+            return Err(format!("The {k} link has to be a full https:// address."));
+        }
+        l.insert(k, serde_json::json!({ "url": u }));
+    }
+    let dir = t.join("state").join("seo").join(&id);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    write_json_atomic(&dir.join("citations.json"), &serde_json::json!({ "nap": n, "listings": l }))?;
+    write_audit(&t, &[("Action", "citations_saved"), ("Target", id.as_str())]);
+    Ok(())
+}
+
 // ---------- problem and solution library (state\\memory\\problem-library.json) ----------
 // Problems the market has that Webtricker fixes, each with who has it, how it shows, our fix, the offer and the proof.
 // Only "approved" ones go into state\\memory\\problems.md, which the marketing, outreach, growth and SEO leads read:
@@ -4686,6 +4744,8 @@ pub fn run() {
             set_target_publish,
             set_target_schedule,
             get_problems,
+            get_citations,
+            save_citations,
             save_problem,
             remove_problem,
             open_cv,

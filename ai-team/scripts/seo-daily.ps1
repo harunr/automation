@@ -106,6 +106,22 @@ foreach ($id in @($list.Keys)) {
     }
   }
 
+  # Listings (citations-check.ps1, weekly): a listing that shows other details or is gone. Only a check from the last 8 days.
+  $ccf = Join-Path $Team "state\seo\$id\citations-check.json"
+  if (Test-Path $ccf) {
+    try {
+      $cc = Get-Content $ccf -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ("$($cc.date)" -ge (Get-Date).AddDays(-8).ToString('yyyy-MM-dd')) {
+        foreach ($r in @($cc.results | Where-Object { $_ -and @('details differ', 'listing gone') -contains "$($_.status)" })) {
+          $what = if ("$($r.status)" -eq 'listing gone') { 'The listing page is gone.' } else { "The listing does not show your $(@($r.missing) -join ', ') as set in Citations." }
+          Add-Finding "citation-$($r.dir)" 'citations' 'medium' "$($r.name): $what" "$($r.url)"
+        }
+        $sum.citations_ok = @($cc.results | Where-Object { "$($_.status)" -eq 'ok' }).Count
+        $sum.citations_missing = @($cc.results | Where-Object { "$($_.status)" -eq 'no listing' }).Count
+      }
+    } catch {}
+  }
+
   # 2. The live site.
   if ($site -match '^https?://') {
     $urls = New-Object System.Collections.Generic.List[string]; $urls.Add("$site/")
@@ -121,7 +137,7 @@ foreach ($id in @($list.Keys)) {
     foreach ($u in @($urls | Select-Object -Unique)) {
       $pg = Get-Page $u
       $live++
-      if ($pg.code -ne 200) { Add-Finding 'http-status' 'live' $(if ($u -eq "$site/") { 'high' } else { 'medium' }) "The page answered HTTP $($pg.code)." $u; continue }
+      if ($pg.code -ne 200) { Add-Finding 'http-status' 'live' $(if ($u -eq "$site/") { 'high' } else { 'medium' }) $(if ($pg.code -eq 0) { 'The page did not load (no answer from the server).' } else { "The page answered HTTP $($pg.code)." }) $u; continue }
       $h = $pg.body
       $title = ([regex]::Match($h, '(?is)<title[^>]*>(.*?)</title>').Groups[1].Value -replace '\s+', ' ').Trim()
       if (-not $title) { Add-Finding 'no-title' 'live' 'medium' 'No title tag.' $u } elseif ($title.Length -gt 65) { Add-Finding 'long-title' 'live' 'low' "Title is $($title.Length) characters (Google shows about 60)." $u }
@@ -168,6 +184,7 @@ foreach ($id in @($list.Keys)) {
   if ($sum.Contains('clicks_7d')) { $md.Add("Search Console, 7 days to $($sum.week_ending): $($sum.clicks_7d) clicks (week before $($sum.clicks_prev7d)), $($sum.impressions_7d) impressions (week before $($sum.impressions_prev7d)).") }
   elseif ($sum.note) { $md.Add($sum.note) } else { $md.Add('No Search Console data for this project (connect it or pick its Search Console site on the project page).') }
   if ($sum.Contains('index_checked')) { $md.Add("Index status: $($sum.index_pass) of $($sum.index_checked) checked pages indexed.") }
+  if ($sum.Contains('citations_ok')) { $md.Add("Listings: $($sum.citations_ok) match, $($sum.citations_missing) directories without a listing (Project > Citations).") }
   if ($sum.Contains('pages_checked_live')) { $md.Add("Live pages checked: $($sum.pages_checked_live). Sitemap: $(if ($sum.sitemap) { "$($sum.sitemap), $($sum.sitemap_entries) entries" } else { 'not found' }). llms.txt: $(if ($sum.llms_txt) { 'yes' } else { 'no' }).") }
   $md.Add('')
   if ($sorted.Count) {

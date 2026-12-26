@@ -128,7 +128,11 @@ try {
         $fid = "seo-$pid1-$($f.id)"; if ($fid.Length -gt 80) { $fid = $fid.Substring(0, 80).TrimEnd('-') }
         $pri1 = if ("$($f.severity)" -eq 'high') { 'P1' } else { 'P2' }
         $where = if ("$($f.url)") { " Page: $($f.url)." } else { '' }
+        if ("$($f.area)" -eq 'citations') {
+          $task1 = "Citations, project $pid1 ($($dj.site)). Finding: $($f.text) Listing: $($f.url). Read the business details in state\seo\$pid1\citations.json (nap) and state\memory\company-facts.md, then draft one citation (kind citation, target $pid1, target_url = the page where the listing is edited, body = the corrected listing text: name, address, phone, URL, short description) so Mosharaf can paste it. Signing in and editing the profile stay his. End with the DONE line."
+        } else {
         $task1 = "Daily SEO check, project $pid1 ($($dj.site)), $Today. Finding ($($f.severity), $($f.area)): $($f.text)$where Find the cause from the files in ai-team\inbox\seo\$pid1\ (Search Console), state\seo\$pid1\daily.json and the live page, and draft the fix: content or meta changes as drafts on this target, code or server changes as a HANDOFF to lead-developer. Nothing is published or changed on the site without Mosharaf's Approve. If the finding is a false alarm, say so in a NOTE: line. End with the DONE line."
+        }
         $tgt1 = if ($tg1) { $pid1 } else { '' }
         Add-Todo $fid "SEO: $(Get-Short1 "$($f.text)" 120)" "$pid1, daily SEO check$(if ("$($f.url)") { ", $($f.url)" })" 'lead-seo' $ses1 $pri1 'seo_daily' '' "seo|$pid1|$($f.id)" $task1 $tgt1
       }
