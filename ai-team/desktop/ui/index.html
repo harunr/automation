@@ -145,6 +145,11 @@
           <div class="row between"><h3>Self-test (this PC)</h3><button id="run-selftest" class="tone t-blue" type="button" title="Reads the power plan, Windows Update active hours, scheduled tasks, disk space and git branch. Changes nothing.">Run self-test</button></div>
           <p class="muted small" id="selftest-status">Runs when the app opens.</p>
           <ul class="checks" id="selftest"></ul>
+          <div class="row between"><h3>Go-live check (your services)</h3>
+            <span class="row"><button id="run-golive" class="tone t-blue" type="button" title="One read-only test of each service: token refresh, account or page name, quota. Posts, sends and uploads nothing.">Run go-live check</button>
+            <button id="run-golive-samples" type="button" title="Also makes one test image, one short voice sample and sends one Telegram message to you. Nothing public.">Run with samples</button></span></div>
+          <p class="muted small" id="golive-status">Not run yet. It only reads: nothing is posted, sent or uploaded.</p>
+          <ul class="checks" id="golive"></ul>
           <div class="row"><button id="agy-login" class="tone t-indigo">Log in Gemini Pro (Antigravity)</button><span class="muted small">Once, if Settings > Gemini uses your Pro login.</span></div>
           <div class="row"><button id="claude-login" class="tone t-indigo">Log in Claude for the AI team</button><span class="muted small">Once. Uses your claude.ai account, not the gateway in your own Claude settings.</span></div>
         </div>

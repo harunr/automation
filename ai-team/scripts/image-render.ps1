@@ -9,14 +9,15 @@
 #   -Social                                 also today's and yesterday's WAITING social posts (LinkedIn, Facebook Page,
 #                                           personal Facebook), so you see the image when you review them on the PC or
 #                                           the phone and it goes out with the post (social-images.ps1, after each run)
-param([string]$Date = '', [string]$File = '', [switch]$Social)
+#   -Test                                   the go-live check: one test image in outbox\images\go-live\ (not counted)
+param([string]$Date = '', [string]$File = '', [switch]$Social, [switch]$Test)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Say([string]$t) { [Console]::Out.WriteLine($t) }
 $engine = "$env:IMAGE_ENGINE".Trim().ToLower()
 $gKey = if ($env:GEMINI_IMAGE_KEY) { $env:GEMINI_IMAGE_KEY } else { $env:GEMINI_API_KEY }
 if (-not $engine) { $engine = if ($gKey) { 'gemini' } elseif ($env:IMAGE_API_BASE -and $env:IMAGE_API_KEY) { 'openai-compatible' } else { 'none' } }
-if ($engine -eq 'none') { Say 'Images are off: set GEMINI_IMAGE_KEY (or GEMINI_API_KEY), or an image API (IMAGE_ENGINE=openai-compatible, IMAGE_API_BASE, IMAGE_API_KEY, IMAGE_MODEL). See the setup checklist.'; return }
+if ($engine -eq 'none') { if ($Test) { Write-Output 'IMAGE TEST FAILED images are off (no image key)'; return }; Say 'Images are off: set GEMINI_IMAGE_KEY (or GEMINI_API_KEY), or an image API (IMAGE_ENGINE=openai-compatible, IMAGE_API_BASE, IMAGE_API_KEY, IMAGE_MODEL). See the setup checklist.'; return }
 $max = 10; if ("$env:IMAGE_DAILY_MAX" -match '^\d{1,3}$') { $max = [int]$env:IMAGE_DAILY_MAX }
 $countF = Join-Path $Team "state\image-usage-$Today.txt"
 $made = if (Test-Path $countF) { @(Get-Content $countF).Count } else { 0 }
@@ -54,6 +55,16 @@ function Invoke-ImageApi([string]$Prompt, [string]$Aspect) {
   throw 'the image API returned no image'
 }
 
+if ($Test) {
+  $td = Join-Path $Team 'outbox\images\go-live'; New-Item -ItemType Directory -Force $td | Out-Null
+  try {
+    $img = Invoke-ImageApi 'A clean, modern desk with a laptop showing a tidy website layout, soft morning light, no words or letters.' '16:9'
+    $name = "image-test.$($img.ext)"
+    [IO.File]::WriteAllBytes((Join-Path $td $name), $img.bytes)
+    Write-Output "IMAGE TEST OK $name ($engine, $([Math]::Round($img.bytes.Length / 1024)) KB)"
+  } catch { Write-Output "IMAGE TEST FAILED $(Get-Short1 "$($_.Exception.Message)" 200)" }
+  return
+}
 $jobs = @()
 if ($Date -and $File) {
   if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$' -or $File -notmatch '^[A-Za-z0-9._-]+\.json$') { Say 'Bad draft reference.'; return }

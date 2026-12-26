@@ -413,6 +413,7 @@
     const ok = p.code === 0;
     if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
     if (runItem && (runItem.kind === "open-pr" || runItem.kind === "merge-pr") && !$("view-drafts").hidden) loadDrafts();
+    if (runItem && runItem.kind === "script" && /^go-live/.test(runItem.script)) loadGoLive();
     if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
     else clearInterval(statTimer);
@@ -2859,6 +2860,26 @@
   }
 
   // ---------- self-test (read only) ----------
+  // Go-live check: the last result of go-live.ps1 (state\go-live.json), problems first.
+  async function loadGoLive() {
+    let g = null;
+    try { g = await invoke("get_go_live"); } catch (_) { return; }
+    const list = $("golive"), status = $("golive-status");
+    if (!list || !status) return;
+    if (!g || !Array.isArray(g.checks)) { list.replaceChildren(); return; }
+    const rank = { bad: 0, warn: 1, ok: 2, off: 3 };
+    const rows = g.checks.slice().sort((a, b) => (rank[a.level] ?? 4) - (rank[b.level] ?? 4));
+    list.replaceChildren(...rows.map((c) => el("li", { class: c.level === "ok" ? "ok" : c.level === "bad" ? "no" : "warn",
+      text: c.name + ": " + c.note + (c.next ? " Next: " + c.next : "") })));
+    status.textContent = `Last check ${String(g.checked_at || "").replace("T", " ").slice(0, 16)}${g.samples ? " (with samples)" : ""}: ${g.ok} working, ${g.warn} with a catch, ${g.bad} broken, ${g.off} not set up.`;
+  }
+  $("run-golive").addEventListener("click", () => { goTab("command"); runScript("go-live", "one read-only test of each service"); });
+  $("run-golive-samples").addEventListener("click", () => {
+    if (!confirm("Run the go-live check with samples?\n\nIt also makes one test image (uses one image from your image quota), one short ElevenLabs voice sample (about 60 characters) and sends one Telegram message to you. Nothing is posted or published.")) return;
+    goTab("command"); runScript("go-live-samples", "test image, voice sample and a Telegram message to you");
+  });
+  loadGoLive();
+
   async function runSelfTest() {
     const btn = $("run-selftest"), status = $("selftest-status");
     if (btn.disabled) return;

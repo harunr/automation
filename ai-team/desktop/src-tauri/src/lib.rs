@@ -57,6 +57,8 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
     ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
+    ("go-live", "Go-live check: one safe, read-only test of each service (Zoho, Outcomora and LinkedIn, Facebook, Google, YouTube, images, ElevenLabs, Telegram, your sites)"),
+    ("go-live-samples", "Go-live check with samples: also one test image, one short voice sample and one Telegram message to you (nothing public)"),
     ("social-images", "Make the images of today's waiting LinkedIn and Facebook posts, so you see them while you review"),
     ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
@@ -3426,6 +3428,13 @@ fn get_scorecard(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     names.last().map(|n| read_json_bom(&dir.join(n))).unwrap_or(serde_json::Value::Null)
 }
 
+/// The last go-live check (state\go-live.json from go-live.ps1), or null before the first one.
+#[tauri::command]
+fn get_go_live(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let f = team(&app, &state).join("state").join("go-live.json");
+    if f.exists() { read_json_bom(&f) } else { serde_json::Value::Null }
+}
+
 #[tauri::command]
 fn get_problems(app: AppHandle, state: State<AppState>) -> Result<serde_json::Value, String> {
     let t = team(&app, &state);
@@ -5018,6 +5027,7 @@ pub fn run() {
             set_target_paused,
             set_target_publish,
             get_scorecard,
+            get_go_live,
             set_draft_image_note,
             make_draft_images,
             image_preview,
