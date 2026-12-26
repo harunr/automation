@@ -45,6 +45,13 @@ if (-not (Use-Outcomora)) {
         $lvl = if ($dl -le 7 -or -not ($li.publish_enabled -and $li.auto_publish)) { 'warn' } else { 'ok' }
         Add-Check 'LinkedIn (on Outcomora)' $lvl "connected until $($exp.ToString('d MMM yyyy')) ($dl days); $flags" $(if ($dl -le 7) { 'Outcomora > Automation 90D > LinkedIn: Reconnect before it runs out' } else { '' }) $exp.ToString('yyyy-MM-dd')
       }
+      # Outcomora's own alerts (quiet PC, LinkedIn running out): Telegram and email are set in Vercel, not in this app.
+      $tg = [bool]$hl.telegram; $em = [bool]$hl.email
+      if ($null -ne $hl.telegram) {
+        $lvl = if ($tg -and $em) { 'ok' } elseif ($tg -or $em) { 'warn' } else { 'bad' }
+        $note = "Telegram $(if ($tg) { 'set' } else { 'not set' }), email $(if ($em) { 'set' } else { 'not set' }) in Vercel"
+        Add-Check 'Outcomora alerts (Vercel)' $lvl $note $(if (-not $tg) { 'Vercel > outcomora > Settings > Environment Variables: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, then redeploy' } elseif (-not $em) { 'Vercel: add RESEND_API_KEY for the email copy' } else { '' })
+      }
       if ($hl.pc_last_seen) { Add-Check 'Outcomora sees this PC' 'ok' "last sync $(([datetime]::Parse("$($hl.pc_last_seen)")).ToLocalTime().ToString('d MMM HH:mm'))" }
     } catch {
       $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
