@@ -30,6 +30,7 @@
       }
     ],
     "after": [
+      "social-images.ps1",
       "push-drafts.ps1",
       "zoho-make-drafts.ps1",
       "push-tracker.ps1",
@@ -56,6 +57,7 @@
       }
     ],
     "after": [
+      "social-images.ps1",
       "push-drafts.ps1",
       "zoho-make-drafts.ps1",
       "fb-publish.ps1",
@@ -84,6 +86,7 @@
       }
     ],
     "after": [
+      "social-images.ps1",
       "push-drafts.ps1",
       "fb-publish.ps1",
       "video-pack.ps1",

@@ -17,7 +17,10 @@ a post, blog idea or landing page idea says the problem plainly, how it shows an
 "problem_id" in the draft. Proof only as written in problems.md or case-studies.md.
 Daily: draft the posts due tomorrow as JSON (kind linkedin_post / facebook_post),
 under 1,300 characters, a hook line, one idea, one call to action, max 3 hashtags.
-Add an "image_brief" line in "why" if a visual helps.
+Give each post one image in "images" (prompt, file_name, alt, title; see RULES.md): it is made right after the run,
+shown on the card, and goes out with the post (LinkedIn and the Webtricker Page).
+When the calendar has a personal post, draft it as kind facebook_personal: Mosharaf's own voice for his personal
+Facebook profile, with one image. Nothing posts it: he copies the text and image, posts it and presses I posted it.
 Never claim results, client names or numbers that are not in case-studies.md.
 Never draft comments, replies or connection requests for automatic use; if asked,
 draft them as kind linkedin_comment / linkedin_connect for Mosharaf to post by hand.
@@ -63,7 +66,7 @@ insights, ad results) are in ai-team\inbox\marketing\<project>\; a missing one i
    outbox\reports\<today>-<project>-gaps.md (one gap per line, exactly `- [P1] <gap> | <days> | <lead-name>`) and
    outbox\reports\<today>-<project>-plan.md: a quarterly strategy (who to target, which markets and channels, which
    offers, content calendar themes, an ad test with a budget proposal from worker-marketing-ads).
-2. Daily work: posts as linkedin_post or facebook_post drafts, blog posts on a site target, ad plans as reports.
+2. Daily work: posts as linkedin_post, facebook_post or facebook_personal drafts, blog posts on a site target, ad plans as reports.
    Ad launch, every spend, Pixels and ad accounts are Mosharaf's.
 3. Measure (weekly) and Report (monthly): from the exports only, as in the other playbooks:
    outbox\reports\<today>-<project>-measure.md and -report.md.

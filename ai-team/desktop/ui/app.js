@@ -835,7 +835,9 @@
     if (d.status === "Pending") return isMail ? "Approve saves it in your Zoho Drafts about a minute later. You send it from Zoho. Approve & send sends this one now, after you confirm."
       : isWeb ? (sitePublishes(d) ? "Approve: about 2 minutes later it goes to the site and is published (you allowed that for this site). Undo before then stops it."
         : "Approve: about 2 minutes later it goes to the site as an unpublished draft. You publish it there. Undo before then stops it.")
-      : d.kind === "linkedin_post" ? "Approve here marks it approved for you to post. To have it posted for you, approve it on Outcomora's Review queue instead: it goes 2 minutes later (if timed posting is on there), and Undo stops it."
+      : d.kind === "linkedin_post" ? (info.remote_ready ? "Approve: the app tells Outcomora at once, and Outcomora posts it on LinkedIn with its image about 2 minutes later (when timed LinkedIn posting is on there). Undo here before then stops it. With timed posting off, post it yourself and press I posted it."
+        : "Approve marks it approved for you to post (Outcomora is not connected, so nothing posts it): post it with its image, then press I posted it.")
+      : d.kind === "facebook_personal" ? "For your personal Facebook: nothing posts it. Approve, copy the text, add the image from the images folder, post it yourself, then press I posted it."
       : d.kind === "job_application" ? "Approve marks it approved. This job is applied for on its own site, so that step is yours: Open the job page, apply, then press I applied."
       : "Approve marks it approved for you to use. Nothing is posted by the app.";
     if (d.kind === "pull_request") return d.status === "Pending" ? "Approve, then Open the PR pushes its branch and opens a draft PR on GitHub. You merge, and you deploy." : d.status === "Approved" ? "Approved. Open the PR when you are ready; Merge after you check it on GitHub." : "Rejected. Nothing was pushed.";
@@ -880,6 +882,10 @@
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
     if (d.kind === "facebook_post") main.append(el("div", { class: "xs mut", text: info.fb_ready ? "Approve posts it on your Facebook Page about 2 minutes later (2 a day at most)." : "Facebook Page publishing is off (see the setup checklist): approve it, post it yourself, then press I posted it." }));
+    if (d.kind === "facebook_personal") main.append(el("div", { class: "row personal-fb" },
+      el("span", { class: "xs mut", text: "Personal Facebook, ready to copy: you post it yourself." }),
+      el("button", { class: "s", type: "button", text: "Copy text", onclick: () => copyText(d.body || "", "Post text") }),
+      (d.images || []).some((im) => im.file) ? el("button", { class: "s", type: "button", text: "Open the image", onclick: () => call("open_images_folder", { date: d.date }).catch(() => {}) }) : null));
     if (d.video && d.kind === "video_script") main.append(videoBox(d));
     if ((d.images || []).length) main.append(imageBox(d));
     if (d.problem_id) main.append(el("div", { class: "xs mut", text: "Problem it names: " + d.problem_id + " (Work > Problems we solve)" }));
@@ -1006,7 +1012,7 @@
     const make = info.image_ready ? el("button", { class: "tone t-green", text: "Make images now", onclick: () => call("make_draft_images", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) })
       : el("span", { class: "xs warn-text", text: "No image engine yet (Gemini key or an image API, see the setup checklist): use the prompts in your own tool." });
     const folder = el("button", { text: "Open images folder", onclick: () => call("open_images_folder", { date: d.date }).catch(() => {}) });
-    const where = d.kind === "linkedin_post" ? "LinkedIn: add the image and its alt text yourself when you post." : d.kind === "facebook_post" ? "Facebook: posted with the post when Page publishing is on." : "Website: uploaded as the featured image on WordPress; other sites get it from the folder (IMAGES.md says where).";
+    const where = d.kind === "linkedin_post" ? "LinkedIn: goes with the post when Outcomora posts it (the alt text as its description). If you post it yourself, add the image and the alt text." : d.kind === "facebook_post" ? "Facebook Page: posted with the post when Page publishing is on." : d.kind === "facebook_personal" ? "Personal Facebook: add this image yourself when you post (Open images folder)." : "Website: uploaded as the featured image on WordPress; other sites get it from the folder (IMAGES.md says where).";
     return el("details", { class: "img-box", open: true }, el("summary", { class: "sm b", text: `Images (${d.images.length})` }),
       ...rows, el("div", { class: "xs mut", text: where }), el("div", { class: "row" }, note, saveNote), el("div", { class: "row" }, make, folder));
   }
@@ -1096,6 +1102,8 @@
     if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")) scheduleSitePush(d);
     if (status === "Approved" && d.kind === "facebook_post" && info.fb_ready) scheduleFbPush();
     if (status === "Approved" && d.kind === "video_script") scheduleVideoPack();
+    // A LinkedIn post's Approve (or its Undo) reaches Outcomora within seconds, so its 2-minute wait is your Undo window.
+    if (d.kind === "linkedin_post" && info.remote_ready) setTimeout(function again() { if (remoteBusy) { setTimeout(again, 5000); return; } remoteTick(); }, 2000);
     loadDrafts();
   }
 
@@ -2835,14 +2843,14 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], facebook_personal: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
   function draftDidButton(d) {
     const m = DRAFT_DID[d.kind];
     if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;
     const ref = d.date + "|" + d.file;
     const done = workEntries.some((e) => (e.fields || {}).draft === ref);
     const prefill = { company: d.to_name || (/^https?:/.test(d.to || "") ? "" : d.to || ""), role: d.subject || "", name: d.to_name || "", url: /^https?:/.test(d.to || "") ? d.to : "",
-      link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" ? "Facebook" : d.kind === "linkedin_post" || d.kind === "linkedin_comment" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
+      link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" || d.kind === "facebook_personal" ? "Facebook" : d.kind === "linkedin_post" || d.kind === "linkedin_comment" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
       hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "",
       site: d.target || "", task: d.kind === "citation" ? "Citation: " + (d.subject || d.target_url || "") : "" };
     return el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
