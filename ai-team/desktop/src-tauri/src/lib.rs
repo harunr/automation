@@ -4104,6 +4104,33 @@ fn save_jobs(app: AppHandle, state: State<AppState>, text: String) -> Result<Str
     Ok(name)
 }
 
+/// Saves LinkedIn profile or post links you pasted (Work > LinkedIn today) as ai-team\inbox\linkedin\links-<today>-<time>.txt.
+/// The morning pack drafts connection notes for the profiles and comments for the posts; you send them yourself.
+#[tauri::command]
+fn save_linkedin_links(app: AppHandle, state: State<AppState>, text: String) -> Result<String, String> {
+    let lines: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() {
+        return Err("Paste at least one LinkedIn profile or post link.".into());
+    }
+    if lines.len() > 60 || text.len() > 20_000 {
+        return Err("Paste 60 links or fewer at a time.".into());
+    }
+    for l in &lines {
+        let url = l.split_whitespace().next().unwrap_or("");
+        if !(url.starts_with("https://www.linkedin.com/") || url.starts_with("https://linkedin.com/")) || !web_url_ok(url) {
+            return Err(format!("Not a LinkedIn link: {}", l.chars().take(80).collect::<String>()));
+        }
+    }
+    let t = team(&app, &state);
+    let dir = t.join("inbox").join("linkedin");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = format!("links-{}-{}.txt", today(), chrono::Local::now().format("%H%M%S"));
+    let clean: Vec<String> = lines.iter().map(|l| l.chars().filter(|c| !c.is_control()).collect()).collect();
+    fs::write(dir.join(&name), clean.join("\r\n") + "\r\n").map_err(|e| e.to_string())?;
+    write_audit(&t, &[("Action", "linkedin_links_saved"), ("File", name.as_str()), ("Note", &format!("{} link(s)", lines.len()))]);
+    Ok(name)
+}
+
 /// Jobs the team found (outbox\reports\<date>-jobs.csv), newest day first, last `days` days.
 #[tauri::command]
 fn jobs_found(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Vec<serde_json::Value> {
@@ -4746,6 +4773,7 @@ pub fn run() {
             get_problems,
             get_citations,
             save_citations,
+            save_linkedin_links,
             save_problem,
             remove_problem,
             open_cv,

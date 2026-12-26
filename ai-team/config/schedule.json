@@ -21,6 +21,10 @@
         "task": "Draft tomorrow's posts from this week's content calendar."
       },
       {
+        "agent": "lead-growth",
+        "task": "LinkedIn morning pack: draft today's connection notes and comments for Mosharaf to send by hand (see LinkedIn morning pack in your instructions)."
+      },
+      {
         "agent": "lead-engineer",
         "task": "Review today's drafts and write the morning summary."
       }
