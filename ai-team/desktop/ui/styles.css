@@ -233,3 +233,4 @@ table.audit td.mono { font-family: var(--mono); }
 .bad-text { color: var(--danger); font-weight: 600; } .ok-text { color: var(--ok-t); }
 .mc-grid { margin-top: 6px; }
 .mc-grid h3 { margin: 6px 0 4px; font-size: 13px; }
+.engine-row input.prefer { width: 170px; }

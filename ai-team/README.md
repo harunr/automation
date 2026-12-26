@@ -315,6 +315,12 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Token budget and preferred engine per lead (Settings > Engines):** each engine row has a runs-a-day cap, a
+  thousand-tokens-a-day budget and "prefer for" (leads that try it first, for example lead-seo on Gemini and
+  lead-communication on Claude). At 90% of the token budget the next engine in the list takes over, so a run never
+  starts on an engine that is about to hit its limit. Tokens come from what the engine reports (Claude, Gemini CLI,
+  OpenAI-compatible APIs), or about 4 characters a token when it reports nothing. Private and client work still
+  goes only to Claude or engines marked Private OK.
 - **Landing and authority pages:** lead-seo drafts kind `landing_page` (page_type landing, service, authority,
   resource or comparison), at most one a week per project. After your Approve it goes to a WordPress site as a
   **draft page**, or to an agent-api site that has `pages_url` in targets.json (webtricker.com after its PR #120 is

@@ -1720,6 +1720,12 @@ struct EngineEntry {
     /// Runs a day on this engine (0 = no cap).
     #[serde(default)]
     daily_cap: u32,
+    /// Tokens a day on this engine (0 = no budget). The runner moves on at 90% of it.
+    #[serde(default)]
+    token_cap: u64,
+    /// Agents that try this engine first (for example lead-seo); the rest of the list stays as fallback.
+    #[serde(default)]
+    prefer_for: Vec<String>,
 }
 fn yes() -> bool {
     true
@@ -1732,6 +1738,7 @@ struct EngineView {
     key_set: bool,
     tools: bool,
     runs_today: u32,
+    tokens_today: u64,
     resting_until: String,
 }
 
@@ -1757,19 +1764,24 @@ fn engine_entry_ok(e: &EngineEntry) -> Result<(), String> {
             return Err("Give the model name the service uses.".into());
         }
     }
-    if e.kind == "gemini-key" && e.key_env.is_empty() {
+    if e.prefer_for.len() > 20
+        || e.prefer_for.iter().any(|a| !(a.starts_with("lead-") || a.starts_with("worker-")) || a.len() > 40 || !a.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+    {
+        return Err("Prefer for: list agent names such as lead-seo, lead-marketing.".into());
+    }
+        if e.kind == "gemini-key" && e.key_env.is_empty() {
         return Err("A Gemini key engine needs the .env variable that holds the key.".into());
     }
     Ok(())
 }
 
 fn default_chain(t: &Path) -> Vec<EngineEntry> {
-    let mut v = vec![EngineEntry { id: "claude".into(), kind: "claude-login".into(), on: true, private_ok: true, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 }];
+    let mut v = vec![EngineEntry { id: "claude".into(), kind: "claude-login".into(), on: true, private_ok: true, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0, token_cap: 0, prefer_for: vec![] }];
     if env_has_value(t, "OMNIROUTE_BASE_URL").1 {
-        v.push(EngineEntry { id: "freellmapi".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "http://127.0.0.1:31415/v1".into(), key_env: "OMNIROUTE_TOKEN".into(), model: "auto".into(), daily_cap: 0 });
+        v.push(EngineEntry { id: "freellmapi".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "http://127.0.0.1:31415/v1".into(), key_env: "OMNIROUTE_TOKEN".into(), model: "auto".into(), daily_cap: 0, token_cap: 0, prefer_for: vec![] });
     }
-    v.push(EngineEntry { id: "antigravity".into(), kind: "antigravity-login".into(), on: read_engines(t).gemini_auth == "google_login", private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 });
-    v.push(EngineEntry { id: "gemini1".into(), kind: "gemini-key".into(), on: env_has_value(t, "GEMINI_API_KEY").1, private_ok: false, base_url: String::new(), key_env: "GEMINI_API_KEY".into(), model: String::new(), daily_cap: 0 });
+    v.push(EngineEntry { id: "antigravity".into(), kind: "antigravity-login".into(), on: read_engines(t).gemini_auth == "google_login", private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0, token_cap: 0, prefer_for: vec![] });
+    v.push(EngineEntry { id: "gemini1".into(), kind: "gemini-key".into(), on: env_has_value(t, "GEMINI_API_KEY").1, private_ok: false, base_url: String::new(), key_env: "GEMINI_API_KEY".into(), model: String::new(), daily_cap: 0, token_cap: 0, prefer_for: vec![] });
     v
 }
 
@@ -1800,6 +1812,7 @@ fn get_engine_chain(app: AppHandle, state: State<AppState>) -> Result<serde_json
             key_set: e.key_env.is_empty() || env_has_value(&t, &e.key_env).1,
             tools: e.kind == "claude-login",
             runs_today: usage.get(&e.id).and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+            tokens_today: usage.get(format!("{}@tokens", e.id)).and_then(|v| v.as_u64()).unwrap_or(0),
             resting_until: health.get(&e.id).map(|h| jstr(h, "until")).unwrap_or_default(),
             e,
         })
@@ -5387,7 +5400,7 @@ mod tests {
 
     #[test]
     fn engine_entries() {
-        let mut e = EngineEntry { id: "openrouter".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "https://openrouter.ai/api/v1".into(), key_env: "OPENROUTER_API_KEY".into(), model: "x/y:free".into(), daily_cap: 0 };
+        let mut e = EngineEntry { id: "openrouter".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "https://openrouter.ai/api/v1".into(), key_env: "OPENROUTER_API_KEY".into(), model: "x/y:free".into(), daily_cap: 0, token_cap: 0, prefer_for: vec![] };
         assert!(engine_entry_ok(&e).is_ok());
         e.base_url = "http://evil.example/v1".into();
         assert!(engine_entry_ok(&e).is_err());
@@ -5396,9 +5409,16 @@ mod tests {
         e.key_env = "lower".into();
         assert!(engine_entry_ok(&e).is_err());
         e.key_env = "OK_KEY".into();
+        e.prefer_for = vec!["lead-seo".into(), "lead-marketing".into()];
+        assert!(engine_entry_ok(&e).is_ok());
+        e.prefer_for = vec!["rm -rf".into()];
+        assert!(engine_entry_ok(&e).is_err());
+        e.prefer_for = vec![];
+        let j: EngineEntry = serde_json::from_str(r#"{"id":"x","type":"claude-login"}"#).unwrap();
+        assert_eq!((j.token_cap, j.prefer_for.len()), (0, 0));
         e.kind = "shell".into();
         assert!(engine_entry_ok(&e).is_err());
-        let g = EngineEntry { id: "gemini2".into(), kind: "gemini-key".into(), on: true, private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0 };
+        let g = EngineEntry { id: "gemini2".into(), kind: "gemini-key".into(), on: true, private_ok: false, base_url: String::new(), key_env: String::new(), model: String::new(), daily_cap: 0, token_cap: 0, prefer_for: vec![] };
         assert!(engine_entry_ok(&g).is_err());
     }
     #[test]
