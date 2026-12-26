@@ -52,6 +52,9 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("video-pack", "Make the production folders of approved video scripts (script, shots, voiceover text, YouTube details)"),
+    ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),
+    ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
     ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
     ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
@@ -228,6 +231,8 @@ struct Draft {
     images: Vec<serde_json::Value>,
     /// Your own instruction for this draft's images (added to every prompt).
     image_note: String,
+    /// video_script: series, episode, scenes, length, format, folder and links once uploaded.
+    video: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -916,6 +921,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     }).collect()).unwrap_or_default(),
                     images: draft_images(&v),
                     image_note: jstr(&v, "image_note").chars().take(500).collect(),
+                    video: draft_video(&v),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -949,6 +955,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     answers: vec![],
                     images: vec![],
                     image_note: String::new(),
+                    video: serde_json::Value::Null,
                 }),
             }
         }
@@ -2135,6 +2142,93 @@ fn draft_images(v: &serde_json::Value) -> Vec<serde_json::Value> {
         Some(serde_json::json!({ "prompt": prompt, "file_name": cut("file_name", 80), "alt": cut("alt", 200), "title": cut("title", 120),
             "placement": cut("placement", 20), "aspect": cut("aspect", 8), "file": if image_rel_ok(&file) { file } else { String::new() } }))
     }).collect()).unwrap_or_default()
+}
+
+/// The video part of a video_script draft for the card (Null for every other kind).
+fn draft_video(v: &serde_json::Value) -> serde_json::Value {
+    if jstr(v, "kind") != "video_script" {
+        return serde_json::Value::Null;
+    }
+    let scenes = v.get("scenes").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+    let seconds: u64 = scenes.iter().map(|s| s.get("seconds").and_then(|x| x.as_u64()).unwrap_or(30)).sum();
+    let yt = v.get("youtube").cloned().unwrap_or(serde_json::Value::Null);
+    let id = jstr(v, "video_id");
+    serde_json::json!({
+        "series": jstr(v, "series").chars().take(40).collect::<String>(),
+        "episode": v.get("episode").cloned().unwrap_or(serde_json::Value::Null),
+        "scenes": scenes.len(), "seconds": seconds,
+        "format": jstr(v, "format"), "source": jstr(v, "source").chars().take(200).collect::<String>(),
+        "tags": str_list(&yt, "tags").into_iter().take(20).collect::<Vec<_>>(),
+        "description": jstr(&yt, "description").chars().take(5000).collect::<String>(),
+        "voiceover": jstr(v, "voiceover").chars().take(20000).collect::<String>(),
+        "thumbnail_text": jstr(v, "thumbnail_text").chars().take(60).collect::<String>(),
+        "folder": video_folder_rel(&jstr(v, "video_folder")).unwrap_or_default(),
+        "video_url": if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { format!("https://youtu.be/{id}") } else { String::new() },
+        "fb_video": !jstr(v, "fb_video_id").is_empty(),
+    })
+}
+
+/// outbox\video\<date>-<slug> as written by video-pack.ps1, or None.
+fn video_folder_rel(f: &str) -> Option<String> {
+    let rest = f.strip_prefix("outbox\\video\\").or_else(|| f.strip_prefix("outbox/video/"))?;
+    let ok = rest.len() > 11 && rest.len() <= 70 && valid_date(&rest[..10]) && rest[10..].starts_with('-')
+        && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok { Some(rest.to_string()) } else { None }
+}
+
+fn video_dir(t: &Path, date: &str, file: &str) -> Result<PathBuf, String> {
+    if !valid_date(date) || !safe_name(file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let v = read_json_bom(&t.join("outbox").join("drafts").join(date).join(file));
+    let rel = video_folder_rel(&jstr(&v, "video_folder")).ok_or("No video folder yet: approve the script (or press Make video pack) first.")?;
+    Ok(t.join("outbox").join("video").join(rel))
+}
+
+/// What is in a video's folder: the pack files, the voiceover and the finished video.
+#[tauri::command]
+fn video_status(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<serde_json::Value, String> {
+    let dir = video_dir(&team(&app, &state), &date, &file)?;
+    let mut names: Vec<String> = fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+    names.sort();
+    let video = names.iter().find(|n| n.as_str() == "video.mp4").or_else(|| names.iter().find(|n| n.ends_with(".mp4") || n.ends_with(".mov"))).cloned().unwrap_or_default();
+    Ok(serde_json::json!({ "folder": dir.to_string_lossy(), "files": names, "voiceover": names.iter().any(|n| n == "voiceover.mp3"), "video": video }))
+}
+
+#[tauri::command]
+fn make_video_pack(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    start(app, &state, "video-pack", vec!["-Date".into(), date, "-File".into(), file.clone()], format!("Video pack for {file}"), None)
+}
+
+/// ElevenLabs voiceover for one video (elevenlabs-tts.ps1); you press it, so it is your call to spend credits.
+#[tauri::command]
+fn make_voiceover(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    let t = team(&app, &state);
+    let dir = video_dir(&t, &date, &file)?;
+    if !env_has_value(&t, "ELEVENLABS_API_KEY").1 || !env_has_value(&t, "ELEVENLABS_VOICE_ID").1 {
+        return Err("Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in Settings > Keys first.".into());
+    }
+    start(app, &state, "elevenlabs-tts", vec!["-Folder".into(), dir.to_string_lossy().to_string()], format!("Voiceover for {file}"), None)
+}
+
+/// Uploads the finished video of an APPROVED script (video-upload.ps1). Your press is the go-ahead for this upload.
+#[tauri::command]
+fn upload_video(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    let t = team(&app, &state);
+    let _ = video_dir(&t, &date, &file)?;
+    start(app, &state, "video-upload", vec!["-Date".into(), date, "-File".into(), file.clone()], format!("Upload video {file}"), None)
+}
+
+#[tauri::command]
+fn open_video_folder(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<String, String> {
+    let dir = video_dir(&team(&app, &state), &date, &file)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    { let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn(); }
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// outbox\images file reference: <yyyy-mm-dd>/<lower-case-name>.png|jpg|webp.
@@ -4908,6 +5002,11 @@ pub fn run() {
             make_draft_images,
             image_preview,
             open_images_folder,
+            video_status,
+            make_video_pack,
+            make_voiceover,
+            upload_video,
+            open_video_folder,
             set_target_schedule,
             get_problems,
             get_citations,
@@ -5504,6 +5603,16 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn video_helpers() {
+        assert_eq!(video_folder_rel("outbox\\video\\2026-12-26-the-merchant-and-the-genie").as_deref(), Some("2026-12-26-the-merchant-and-the-genie"));
+        assert!(video_folder_rel("outbox\\video\\..\\x").is_none() && video_folder_rel("C:\\Windows").is_none() && video_folder_rel("outbox\\video\\2026-12-26").is_none());
+        let v = serde_json::json!({ "kind": "video_script", "series": "vikram-betal", "episode": 3, "scenes": [{ "seconds": 40 }, { "seconds": 50 }, {}], "video_id": "abc_123", "youtube": { "tags": ["a", "b"] } });
+        let x = draft_video(&v);
+        assert_eq!((x["scenes"].as_u64(), x["seconds"].as_u64()), (Some(3), Some(120)));
+        assert_eq!(x["video_url"], "https://youtu.be/abc_123");
+        assert!(draft_video(&serde_json::json!({ "kind": "email" })).is_null());
+    }
     #[test]
     fn image_helpers() {
         assert!(image_rel_ok("2026-12-26/fix-ai-built-website.png"));

@@ -14,6 +14,7 @@
     "lead-marketing":     { "memory": ["brand-voice.md", "case-studies.md", "company-facts.md", "offers.md", "problems.md"], "inbox": ["marketing"] },
     "lead-seo":           { "memory": ["company-facts.md", "seo-*.md", "problems.md"], "inbox": ["seo"] },
     "lead-developer":     { "memory": ["company-facts.md"], "inbox": [] },
-    "lead-ecommerce":     { "memory": ["company-facts.md", "offers.md"], "inbox": ["ecommerce"] }
+    "lead-ecommerce":     { "memory": ["company-facts.md", "offers.md"], "inbox": ["ecommerce"] },
+    "lead-video":         { "memory": ["video-*.md"], "inbox": ["video"] }
   }
 }

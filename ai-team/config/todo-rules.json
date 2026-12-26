@@ -123,7 +123,8 @@
     "lead-developer": "midday",
     "lead-data-ads": "midday",
     "lead-ecommerce": "midday",
-    "lead-growth": "evening"
+    "lead-growth": "evening",
+    "lead-video": "evening"
   },
   "_priority_note": "P1: overdue or due today. P2: due within p2_days, or a job waiting on you. P3: the rest.",
   "p2_days": 3,

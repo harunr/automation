@@ -491,7 +491,7 @@ function Get-PrivateContext {
 }
 
 function Save-GeminiDrafts([string]$Response, [string]$Flag = 'engine_gemini') {
-  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','landing_page','proposal','citation','listing')
+  $kinds = @('email','follow_up','invoice_reminder','linkedin_post','linkedin_comment','linkedin_connect','facebook_post','job_application','chat_reply','blog_post','blog_revision','landing_page','video_script','proposal','citation','listing')
   $saved = 0
   foreach ($m in [regex]::Matches($Response, '(?s)```json\s*(\{.*?\})\s*```')) {
     try { $d = $m.Groups[1].Value | ConvertFrom-Json } catch { Write-Log 'runner' 'gemini: skipped a block that is not valid JSON'; continue }

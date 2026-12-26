@@ -1,0 +1,11 @@
+{
+  "_help": "Story series for the Mystery 99 channel (lead-video). order = the round robin. source: public-domain (retold in our own words) or original. Edit freely; episodes_done is counted from the drafts, not kept here.",
+  "channel": { "name": "Mystery 99", "url": "https://www.youtube.com/@Rohosso99", "language": "en", "playlist_prefix": "Mystery 99:" },
+  "order": ["arabian-nights", "vikram-betal", "unknown-facts", "sci-fi-mysteries"],
+  "series": {
+    "arabian-nights": { "title": "Tales of the Thousand and One Nights", "source": "public-domain", "notes": "Scheherazade frame story, retold for a modern audience. Skip tales with graphic violence." },
+    "vikram-betal": { "title": "Vikram and the Vampire (Betal) Riddles", "source": "public-domain", "notes": "Baital Pachisi: each episode is one riddle story; end with Betal's question and pause before the answer." },
+    "unknown-facts": { "title": "Unknown Facts and Real Mysteries", "source": "original", "notes": "Real places, events and unsolved cases. Name sources in the description; say what is proven and what is not." },
+    "sci-fi-mysteries": { "title": "Sci-fi Mysteries", "source": "original", "notes": "Original short sci-fi stories with a twist ending." }
+  }
+}

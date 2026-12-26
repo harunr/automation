@@ -880,6 +880,7 @@
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
     if (d.kind === "facebook_post") main.append(el("div", { class: "xs mut", text: info.fb_ready ? "Approve posts it on your Facebook Page about 2 minutes later (2 a day at most)." : "Facebook Page publishing is off (see the setup checklist): approve it, post it yourself, then press I posted it." }));
+    if (d.video && d.kind === "video_script") main.append(videoBox(d));
     if ((d.images || []).length) main.append(imageBox(d));
     if (d.problem_id) main.append(el("div", { class: "xs mut", text: "Problem it names: " + d.problem_id + " (Work > Problems we solve)" }));
     if (d.kind === "job_application") {
@@ -954,6 +955,35 @@
     }
     card.append(side);
     return card;
+  }
+
+  // Mystery 99 video script: the pack (script, shots, voiceover text, YouTube details), voice, finished video, upload.
+  function videoBox(d) {
+    const v = d.video;
+    const mins = Math.floor((v.seconds || 0) / 60), secs = String((v.seconds || 0) % 60).padStart(2, "0");
+    const copy = (text, label) => el("button", { text: label, onclick: () => copyText(text || "", label.replace("Copy ", "")) });
+    const state = el("div", { class: "xs mut", text: v.folder ? "Checking the video folder..." : "No video folder yet: Approve makes it (or press Make video pack)." });
+    const upload = el("button", { class: "tone t-green", text: "Upload to YouTube", disabled: true, title: "Approve the script and save the finished video as video.mp4 in its folder first" });
+    const voice = el("button", { text: "Make voiceover (ElevenLabs)", onclick: () => call("make_voiceover", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) });
+    const folder = el("button", { text: "Open video folder", onclick: () => call("open_video_folder", { date: d.date, file: d.file }).catch(() => {}) });
+    const pack = el("button", { text: v.folder ? "Make video pack again" : "Make video pack", onclick: () => call("make_video_pack", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) });
+    upload.onclick = () => {
+      if (!confirm(`Upload "${d.subject}" to YouTube now (and your Facebook Page if that is on)? It goes up as you set YOUTUBE_PRIVACY (public unless you changed it).`)) return;
+      call("upload_video", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {});
+    };
+    if (v.folder) call("video_status", { date: d.date, file: d.file }).then((st) => {
+      state.textContent = (st.voiceover ? "Voiceover: ready. " : "Voiceover: not made yet. ") + (st.video ? `Video: ${st.video} found.` : "Video: save the finished file as video.mp4 in the folder.");
+      upload.disabled = !(st.video && (d.status === "Approved" || d.status === "Published") && !v.video_url);
+      if (st.voiceover) voice.textContent = "Make voiceover again";
+    }).catch(() => { state.textContent = "The video folder is missing: press Make video pack."; });
+    return el("details", { class: "video-box", open: true }, el("summary", { class: "sm b", text: `Video: ${v.series || "series"} episode ${v.episode ?? "?"}, ${v.scenes} scenes, about ${mins}:${secs}${v.format === "short" ? " (Short)" : ""}` }),
+      v.source ? el("div", { class: "xs mut", text: "Source: " + v.source }) : null,
+      v.thumbnail_text ? el("div", { class: "xs", text: "Thumbnail words: " + v.thumbnail_text }) : null,
+      v.video_url ? el("div", { class: "small ok" }, "On YouTube: ", el("a", { href: "#", text: v.video_url, onclick: (e) => { e.preventDefault(); call("open_link", { url: v.video_url }).catch(() => {}); } }), v.fb_video ? " and on your Facebook Page" : "") : null,
+      el("details", {}, el("summary", { class: "xs", text: "Voiceover text for ElevenLabs" }), el("pre", { class: "xs wrap", text: v.voiceover || "(none)" })),
+      el("details", {}, el("summary", { class: "xs", text: "YouTube description and tags" }), el("pre", { class: "xs wrap", text: (v.description || "") + "\n\nTags: " + (v.tags || []).join(", ") })),
+      el("div", { class: "row" }, copy(v.voiceover, "Copy voiceover"), copy(d.subject, "Copy title"), copy((v.description || "") + "\n\n" + (v.tags || []).join(", "), "Copy description")),
+      state, el("div", { class: "row" }, pack, voice, folder, upload));
   }
 
   // Images a post or page asks for: preview once made, SEO name, alt and title, your own instruction, Make images now.
@@ -1065,6 +1095,7 @@
     if (status === "Approved" && isMailDraft(d) && approveMode() !== "send") scheduleAutoZoho();
     if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")) scheduleSitePush(d);
     if (status === "Approved" && d.kind === "facebook_post" && info.fb_ready) scheduleFbPush();
+    if (status === "Approved" && d.kind === "video_script") scheduleVideoPack();
     loadDrafts();
   }
 
@@ -1097,6 +1128,16 @@
       if (currentRun != null) { fbTimer = setTimeout(tryRun, 30000); return; }
       runScript("fb-publish", "approved Facebook posts go to your Page (automatic)").catch(() => {});
     }, 120000);
+  }
+
+  // Video script approved: its production folder is made a moment later (nothing leaves the PC).
+  let videoTimer = null;
+  function scheduleVideoPack() {
+    clearTimeout(videoTimer);
+    videoTimer = setTimeout(function tryRun() {
+      if (currentRun != null) { videoTimer = setTimeout(tryRun, 30000); return; }
+      runScript("video-pack", "video folders for approved scripts (automatic)").catch(() => {});
+    }, 5000);
   }
 
   // ---------- automation: Zoho drafts after approving ----------
