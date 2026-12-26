@@ -245,7 +245,12 @@ comes from the public sitemap (**Read post lists**).
 
 ## 5b3. Projects (a site with a goal, from audit to report)
 
-The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, stage and gaps are saved in `config\projects.json`.
+The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, category, stage and gaps are saved in `config\projects.json`.
+**Category** is the kind of work: WordPress, WooCommerce, Shopify, Next.js, headless, React, Vue/Nuxt, Laravel, PHP,
+Node.js, Webflow, Framer, a site builder, a web app, SaaS, a mobile app, an API, other software, or SEO only. Approving a
+site's setup fills it from what the site check found (you can change it in Project details), and every task the leads
+get for the project names it. An app, API or software project can be added without a site address: it skips the site
+check and starts at the audit.
 
 - **Add project:** give a short name, the website, own or client, a playbook and the goal. Intake reads the site, read only, and makes a setup proposal. You approve it in Settings > Targets before any work.
 - **Run the audit:** the playbook's lead reads the site, read only, and writes `outbox\reports\<date>-<project>-gaps.md` with one gap per line (`- [P1] gap | days | lead-name`). **Import gaps from the audit** adds them to the gap list. You can also add, re-prioritise and tick gaps yourself.

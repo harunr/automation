@@ -104,6 +104,7 @@ try {
         $ses = "$($rules.lead_session."$($g.lead)")"; if (@('morning', 'midday', 'evening') -notcontains $ses) { $ses = 'midday' }
         $pri = "$($g.priority)"; if (@('P1', 'P2', 'P3') -notcontains $pri) { $pri = 'P2' }
         $site = if ("$($pm.url)") { " ($($pm.url))" } else { '' }
+        if ("$($pm.category)" -match '^[a-z-]{2,20}$') { $site += ", category $($pm.category)" }
         $task = "$book playbook, project $pid0$site, daily work. Fix this gap from the approved plan: $($g.title) ($pri, about $($g.days) day(s)). Goal: $goal. Do your part as drafts (content, citations, a spec as HANDOFF to lead-developer for code); every change comes to Mosharaf's Review first, nothing is published, sent or submitted. If an account, key or sign-in only Mosharaf has blocks it, say so in a NOTE: line. End with the DONE line."
         $tgt = if ($tg) { $pid0 } else { '' }
         Add-Todo $tid "$($g.title)" "$pid0, $book plan, about $($g.days) day(s)" "$($g.lead)" $ses $pri 'gap' '' "gap|$pid0|$($g.id)" $task $tgt

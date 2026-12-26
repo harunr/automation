@@ -1742,10 +1742,15 @@
     return { lines, kpis, summary };
   }
   // The goal as tasks carry it: one line, at most 700 characters; the full list stays in config\projects.json.
+  // Every kind of work Webtricker does; the category goes into every task the leads get for the project.
+  const CATEGORIES = [["wordpress", "WordPress site"], ["woocommerce", "WooCommerce store"], ["shopify", "Shopify store"], ["nextjs", "Next.js site"], ["headless-nextjs", "Headless (Next.js + a CMS)"], ["react", "React app or site"], ["vue-nuxt", "Vue or Nuxt"], ["laravel", "Laravel"], ["php", "PHP (custom)"], ["nodejs", "Node.js / NestJS"], ["webflow", "Webflow"], ["framer", "Framer"], ["site-builder", "Wix, Squarespace or another builder"], ["web-app", "Web application"], ["saas", "SaaS product"], ["mobile-app", "Mobile app"], ["api", "API or integration"], ["software", "Other software"], ["seo-only", "SEO or marketing only (no build)"], ["other", "Other"]];
+  const catLabel = (c) => (CATEGORIES.find((x) => x[0] === c) || [c, ""])[1];
+  const NO_SITE_CATS = ["web-app", "saas", "mobile-app", "api", "software", "other"];
   function goalForTask(p) {
     const g = String(p.m.goal || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join("; ").replace(/\.$/, "");
-    if (!g) return "not set";
-    return g.length > 600 ? g.slice(0, 600) + ` ... (the full goal list is in ai-team\\config\\projects.json, project ${p.id})` : g;
+    const cat = p.m.category ? ` (project category: ${catLabel(p.m.category)})` : "";
+    if (!g) return "not set" + cat;
+    return (g.length > 600 ? g.slice(0, 600) + ` ... (the full goal list is in ai-team\\config\\projects.json, project ${p.id})` : g) + cat;
   }
   async function loadProjectsData() {
     const [targets, meta, proposals, drafts] = await Promise.all([
@@ -1782,7 +1787,7 @@
         el("div", { class: "col pj-stage" },
           el("div", { class: "stg", role: "img", "aria-label": `Stage ${p.stage + 1} of 6: ${STAGES[p.stage][0]}` }, ...STAGES.map((_, i) => el("i", { class: i < p.stage ? "d" : i === p.stage ? "n" : "" }))),
           el("div", { class: "row sm" }, el("span", { class: "b", text: STAGES[p.stage][0] }), el("span", { class: "sp" }), el("span", { class: "num mut", text: p.gaps.length ? `${Math.round((done / p.gaps.length) * 100)}% of plan` : "No gap list yet" }))),
-        el("div", { class: "row sm pj-meta" }, el("span", { class: "mut", text: p.kind === "client" ? "Client project" : "Own project" }), el("span", { class: "mut" }, "Playbook: ", el("span", { class: "b ink", text: p.m.playbook || "not set" }))),
+        el("div", { class: "row sm pj-meta" }, el("span", { class: "mut", text: p.kind === "client" ? "Client project" : "Own project" }), p.m.category ? el("span", { class: "mut", text: catLabel(p.m.category) }) : null, el("span", { class: "mut" }, "Playbook: ", el("span", { class: "b ink", text: p.m.playbook || "not set" }))),
         p.leads.length ? el("div", { class: "row pj-leads" }, ...p.leads.map((l) => el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(l) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(l) })))) : null,
         el("div", { class: "row rule-top pj-foot" },
           el("div", { class: "grow" }, el("div", { class: "xs dim", text: "Next approval" }),
@@ -1893,6 +1898,7 @@
       if (!((g && g.sites) || []).length) gscSel.title = "Run gsc-pull once (Read Search Console now) to fill this list.";
     }).catch(() => {});
     const kindSel = el("select", {}, el("option", { value: "own", text: "Own", ...(p.kind === "own" ? { selected: true } : {}) }), el("option", { value: "client", text: "Client", ...(p.kind === "client" ? { selected: true } : {}) }));
+    const catSel = el("select", {}, el("option", { value: "", text: "Not set" }), ...CATEGORIES.map(([v, t]) => el("option", { value: v, text: t, ...(p.m.category === v ? { selected: true } : {}) })));
     const save = async (fields) => { await call("set_project", Object.assign({ id: p.id }, fields)); await loadProjects(); };
     const leadFor = BOOK_LEAD[p.m.playbook] || "lead-engineer";
     const seo = (p.m.playbook || "") === "SEO growth";
@@ -2038,10 +2044,10 @@
               el("span", { class: "grow", text: "GitHub repo" }), el("span", { class: "st-chip " + (p.m.repo && p.m.repo_path ? "s-done" : "s-needs"), text: p.m.repo && p.m.repo_path ? p.m.repo : "Needs setup" })) : null,
             el("div", { id: "pj-src" })),
           el("section", { class: "card col" }, el("h2", { text: "Project details" }),
-            el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel),
+            el("label", { class: "lab" }, "Goal", goalInput), el("label", { class: "lab" }, "Playbook", book), el("label", { class: "lab" }, "Type", kindSel), el("label", { class: "lab" }, "Category", catSel),
             el("label", { class: "lab" }, "Search Console site", gscSel),
             el("label", { class: "lab" }, "GitHub repo (Web build)", repoInput), el("label", { class: "lab" }, "Local folder of the repo", repoPath),
-            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim(), gsc_site: gscSel.value }).catch(() => {}) }),
+            el("div", { class: "row" }, el("button", { class: "primary", type: "button", text: "Save details", onclick: () => save({ goal: goalInput.value, playbook: book.value, kind: kindSel.value, repo: repoInput.value.trim(), repo_path: repoPath.value.trim(), gsc_site: gscSel.value, category: catSel.value }).catch(() => {}) }),
               el("button", { class: "s", type: "button", "data-runs": "1", text: "Read Search Console now", title: "Saves Dates, Queries and Pages for your SEO projects into their folders. Read only.", onclick: () => runScript("gsc-pull", "read Search Console for the SEO projects").catch(() => {}) }),
               el("button", { class: "s", type: "button", "data-runs": "1", text: "Check SEO now", title: "Search Console this week against last week, index status, and the live pages. Read only; changes nothing on the site.", onclick: () => runScript("seo-daily", "check SEO for the site projects").catch(() => {}) }),
               docBtn("seo-daily", "Read the last SEO check"))))),
@@ -2061,9 +2067,17 @@
   $("pj-make").addEventListener("click", async () => {
     const id = $("pj-id").value.trim().toLowerCase(), url = $("pj-url").value.trim();
     if (!id) { $("pj-id").focus(); $("pj-make-note").textContent = "Give the project a short name, like markupmarvel."; return; }
-    if (!url) { $("pj-url").focus(); $("pj-make-note").textContent = "Give the site's address, like https://markupmarvel.com."; return; }
+    const cat = $("pj-cat").value;
+    if (!url && NO_SITE_CATS.includes(cat)) {
+      // An app, API or software project with no public site: no site check, the project starts at the audit.
+      await call("set_project", { id, goal: $("pj-goal").value, playbook: $("pj-book").value, kind: $("pj-kind").value, stage: 1, category: cat });
+      $("pj-make-note").textContent = "Project added. It has no site to check, so it starts at the audit step.";
+      await loadProjects();
+      return;
+    }
+    if (!url) { $("pj-url").focus(); $("pj-make-note").textContent = "Give the site's address, like https://markupmarvel.com (an app or software project can go without one)."; return; }
     const full = url.includes("://") ? url : "https://" + url;
-    await call("set_project", { id, goal: $("pj-goal").value, playbook: $("pj-book").value, kind: $("pj-kind").value, stage: 0, url: full });
+    await call("set_project", { id, goal: $("pj-goal").value, playbook: $("pj-book").value, kind: $("pj-kind").value, stage: 0, url: full, ...(cat ? { category: cat } : {}) });
     addItem({ kind: "inspect", url: full, owner: $("pj-kind").value, id_hint: id, files: [], links: [], label: `Intake: check ${full}` });
     $("pj-make-note").textContent = "Intake started. When it finishes, approve the setup in Settings > Targets; the project then moves on to the audit.";
     loadProjects();

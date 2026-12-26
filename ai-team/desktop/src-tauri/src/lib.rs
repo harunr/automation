@@ -2592,6 +2592,18 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
     prop["status"] = serde_json::Value::String("approved".into());
     let _ = fs::write(&pfile, serde_json::to_vec_pretty(&prop).unwrap_or_default());
     write_audit(&t, &[("Target", id.as_str()), ("Action", "target_approved"), ("Note", &format!("{} dry-run, by you in the app", jstr(&entry, "adapter")))]);
+    // The project's category from what intake found, unless you already picked one.
+    let stack = prop.get("facts").map(|f| jstr(f, "stack")).unwrap_or_default();
+    if !stack.is_empty() {
+        let pp = projects_path(&t);
+        let mut pv = read_json_bom(&pp);
+        if let Some(e) = pv.get_mut(&id).and_then(|x| x.as_object_mut()) {
+            if !e.contains_key("category") {
+                e.insert("category".into(), serde_json::json!(category_from_stack(&stack)));
+                let _ = write_json_atomic(&pp, &pv);
+            }
+        }
+    }
     Ok(format!("{id} added in dry-run. Rules file: state\\targets\\{id}\\rules.md"))
 }
 
@@ -2875,6 +2887,26 @@ fn set_schedule(app: AppHandle, state: State<AppState>, runs: Vec<RunTime>) -> R
 // Saved in config\\projects.json, one entry per target id. Nothing here runs anything by itself.
 
 const PLAYBOOKS: &[&str] = &["SEO growth", "Business growth", "Marketing", "Store launch", "Amazon selling", "Client hunt", "Web build", "Research"];
+/// What the project is built with or what kind of work it is (every kind of work Webtricker does).
+const CATEGORIES: &[&str] = &["wordpress", "woocommerce", "shopify", "nextjs", "headless-nextjs", "react", "vue-nuxt", "laravel", "php",
+    "nodejs", "webflow", "framer", "site-builder", "web-app", "saas", "mobile-app", "api", "software", "seo-only", "other"];
+
+/// Intake's detected stack -> a project category.
+fn category_from_stack(stack: &str) -> &'static str {
+    match stack {
+        "wordpress" => "wordpress",
+        "wordpress-woocommerce" => "woocommerce",
+        "shopify" => "shopify",
+        "nextjs" => "nextjs",
+        "headless-nextjs" => "headless-nextjs",
+        "nuxt" => "vue-nuxt",
+        "webflow" => "webflow",
+        "framer" => "framer",
+        "wix" | "squarespace" => "site-builder",
+        "laravel" => "laravel",
+        _ => "other",
+    }
+}
 const GAP_STATUSES: &[&str] = &["pending", "running", "review", "done", "blocked"];
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -3165,6 +3197,7 @@ fn set_project(
     repo: Option<String>,
     repo_path: Option<String>,
     gsc_site: Option<String>,
+    category: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if !target_id_ok(&id) {
         return Err("A short name is lowercase letters, digits and -, like markupmarvel.".into());
@@ -3189,6 +3222,9 @@ fn set_project(
     if gsc_site.as_deref().map(|g| !g.is_empty() && !gsc_site_ok(g)).unwrap_or(false) {
         return Err("Pick the Search Console site from the list.".into());
     }
+    if category.as_deref().map(|c| !c.is_empty() && !CATEGORIES.contains(&c)).unwrap_or(false) {
+        return Err("Pick the category from the list.".into());
+    }
     let t = team(&app, &state);
     let p = projects_path(&t);
     let mut v = read_json_bom(&p);
@@ -3205,6 +3241,7 @@ fn set_project(
     if let Some(x) = url { if !x.is_empty() { o.insert("url".into(), serde_json::json!(x)); } }
     if let Some(x) = repo { what.push("repo".into()); if x.is_empty() { o.remove("repo"); } else { o.insert("repo".into(), serde_json::json!(x)); } }
     if let Some(x) = gsc_site { what.push("Search Console site".into()); if x.is_empty() { o.remove("gsc_site"); } else { o.insert("gsc_site".into(), serde_json::json!(x)); } }
+    if let Some(x) = category { what.push("category".into()); if x.is_empty() { o.remove("category"); } else { o.insert("category".into(), serde_json::json!(x)); } }
     if let Some(x) = repo_path { what.push("repo folder".into()); if x.is_empty() { o.remove("repo_path"); } else { o.insert("repo_path".into(), serde_json::json!(x.trim())); } }
     // Approval 1: you approve the plan. The project then goes to Daily work and its gaps reach the to-do.
     let mut stage = stage;
@@ -5055,6 +5092,17 @@ mod tests {
         assert_eq!(f.time, "07:31");
         assert!(parse_fail_line("07:31:02 lead-growth ok on claude").is_none());
         assert!(parse_fail_line("07:30:00 sync-90d.ps1 failed: boom").is_some());
+    }
+
+    #[test]
+    fn categories() {
+        assert_eq!(category_from_stack("wordpress-woocommerce"), "woocommerce");
+        assert_eq!(category_from_stack("headless-nextjs"), "headless-nextjs");
+        assert_eq!(category_from_stack("wix"), "site-builder");
+        assert_eq!(category_from_stack("unknown"), "other");
+        for s in ["wordpress", "shopify", "nextjs", "laravel", "nuxt", "webflow", "framer"] {
+            assert!(CATEGORIES.contains(&category_from_stack(s)));
+        }
     }
 
     #[test]
