@@ -310,6 +310,11 @@ your Review.
   Turn on LinkedIn job alerts to your Zoho address to feed it. `JOB_ALERTS_SOURCE=none` turns the mail part off. A job
   applied to on a site or form gets an **Apply pack** on its Review card: Open the job, Copy the cover letter, Open the
   CV, and the screening answers to copy; the ones only you know say "Mosharaf to fill". You submit it yourself.
+- **Facebook Page posts after your Approve:** `fb-publish.ps1` posts each approved facebook_post to your Page through
+  Meta's Graph API about 2 minutes after Approve (and after the midday and evening runs), 2 a day at most
+  (`FB_DAILY_MAX`), with its image as a photo post when it has one. Off until you set `FB_PUBLISH_ENABLED=true`,
+  `FB_PAGE_ID` and `FB_PAGE_TOKEN` (a Page token with pages_manage_posts; steps in the setup checklist). Only your Page:
+  Meta's API cannot post to personal profiles or groups, so those stay drafts you post yourself.
 - **LinkedIn morning pack (daily, morning run):** lead-growth drafts up to 10 connection notes (200 characters, the
   free-account limit) and 5 comments, from LinkedIn links you paste in Work > **LinkedIn today** and from the client hunt.
   LinkedIn does not allow sending these automatically, so you approve each in Review, then in LinkedIn today press

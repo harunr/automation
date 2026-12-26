@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
     ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
@@ -103,6 +104,8 @@ struct Info {
     voice_ready: bool,
     /// JOB_CV_FILE is filled in (the CV that goes with job applications by email).
     cv_set: bool,
+    /// Facebook Page publishing after Approve is on (FB_PUBLISH_ENABLED=true, FB_PAGE_ID and FB_PAGE_TOKEN set).
+    fb_ready: bool,
 }
 
 /// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
@@ -386,6 +389,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         gemini_key,
         voice_ready: voice_ready(&t),
         cv_set: env_has_value(&t, "JOB_CV_FILE").1,
+        fb_ready: env_value(&t, "FB_PUBLISH_ENABLED").as_deref() == Some("true") && env_has_value(&t, "FB_PAGE_ID").1 && env_has_value(&t, "FB_PAGE_TOKEN").1,
     }
 }
 
