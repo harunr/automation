@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
     ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
     ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
@@ -106,6 +107,8 @@ struct Info {
     cv_set: bool,
     /// Facebook Page publishing after Approve is on (FB_PUBLISH_ENABLED=true, FB_PAGE_ID and FB_PAGE_TOKEN set).
     fb_ready: bool,
+    /// An image engine is set (GEMINI_IMAGE_KEY or GEMINI_API_KEY, or IMAGE_API_BASE and IMAGE_API_KEY), and IMAGE_ENGINE is not none.
+    image_ready: bool,
 }
 
 /// ai-team\config\engines.json, read by run-agent.ps1 (Get-EngineConfig in lib.ps1).
@@ -221,6 +224,10 @@ struct Draft {
     problem_id: String,
     /// job_application on a site or form: likely screening questions with answers ([{ "q", "a" }]).
     answers: Vec<serde_json::Value>,
+    /// Images the post or page asks for: prompt, file_name, alt, title, placement, aspect and, once made, file.
+    images: Vec<serde_json::Value>,
+    /// Your own instruction for this draft's images (added to every prompt).
+    image_note: String,
 }
 
 #[derive(Serialize)]
@@ -389,6 +396,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         gemini_key,
         voice_ready: voice_ready(&t),
         cv_set: env_has_value(&t, "JOB_CV_FILE").1,
+        image_ready: env_value(&t, "IMAGE_ENGINE").as_deref() != Some("none") && (env_has_value(&t, "GEMINI_IMAGE_KEY").1 || env_has_value(&t, "GEMINI_API_KEY").1 || (env_has_value(&t, "IMAGE_API_BASE").1 && env_has_value(&t, "IMAGE_API_KEY").1)),
         fb_ready: env_value(&t, "FB_PUBLISH_ENABLED").as_deref() == Some("true") && env_has_value(&t, "FB_PAGE_ID").1 && env_has_value(&t, "FB_PAGE_TOKEN").1,
     }
 }
@@ -906,6 +914,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                         let an: String = jstr(x, "a").chars().take(1500).collect();
                         if q.is_empty() { None } else { Some(serde_json::json!({ "q": q, "a": an })) }
                     }).collect()).unwrap_or_default(),
+                    images: draft_images(&v),
+                    image_note: jstr(&v, "image_note").chars().take(500).collect(),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -937,6 +947,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     cv_pdf: String::new(),
                     problem_id: String::new(),
                     answers: vec![],
+                    images: vec![],
+                    image_note: String::new(),
                 }),
             }
         }
@@ -2111,6 +2123,96 @@ fn voice_type(mime: &str) -> Option<(&'static str, &'static str)> {
         "audio/wav" | "audio/x-wav" | "audio/wave" => Some(("audio/wav", "wav")),
         _ => None,
     }
+}
+
+/// The images list of a draft, cleaned for the UI (at most 4, text fields cut, file only as <date>/<name>.<ext>).
+fn draft_images(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v.get("images").and_then(|a| a.as_array()).map(|a| a.iter().take(4).filter_map(|x| {
+        let cut = |k: &str, n: usize| jstr(x, k).chars().take(n).collect::<String>();
+        let prompt = cut("prompt", 1500);
+        let file = jstr(x, "file");
+        if prompt.is_empty() && file.is_empty() { return None; }
+        Some(serde_json::json!({ "prompt": prompt, "file_name": cut("file_name", 80), "alt": cut("alt", 200), "title": cut("title", 120),
+            "placement": cut("placement", 20), "aspect": cut("aspect", 8), "file": if image_rel_ok(&file) { file } else { String::new() } }))
+    }).collect()).unwrap_or_default()
+}
+
+/// outbox\images file reference: <yyyy-mm-dd>/<lower-case-name>.png|jpg|webp.
+fn image_rel_ok(f: &str) -> bool {
+    let Some((d, n)) = f.split_once('/') else { return false };
+    valid_date(d) && !n.is_empty() && n.len() <= 90 && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+        && !n.starts_with('.') && !n.contains("..") && [".png", ".jpg", ".webp"].iter().any(|e| n.ends_with(e))
+}
+
+/// Plain base64 encoder (standard alphabet with padding).
+fn b64_encode(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() { s.push(A[(n >> (18 - 6 * i) & 63) as usize] as char) } else { s.push('=') }
+        }
+    }
+    s
+}
+
+/// Your own instruction for a draft's images (one line, at most 300 characters). Empty clears it.
+#[tauri::command]
+fn set_draft_image_note(app: AppHandle, state: State<AppState>, date: String, file: String, note: String) -> Result<(), String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    let note: String = note.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(300).collect();
+    let t = team(&app, &state);
+    let p = t.join("outbox").join("drafts").join(&date).join(&file);
+    let mut v = read_json_bom(&p);
+    let o = v.as_object_mut().ok_or("Draft not found.")?;
+    o.insert("image_note".into(), serde_json::Value::String(note));
+    // A new instruction makes new images: the old files stay in the folder, the draft asks again.
+    if let Some(a) = o.get_mut("images").and_then(|a| a.as_array_mut()) {
+        for im in a.iter_mut() {
+            if let Some(m) = im.as_object_mut() { m.remove("file"); }
+        }
+    }
+    write_json_atomic(&p, &v)
+}
+
+/// Makes the images of one draft now (image-render.ps1), so you can look before you approve.
+#[tauri::command]
+fn make_draft_images(app: AppHandle, state: State<AppState>, date: String, file: String) -> Result<u64, String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") {
+        return Err("Bad draft reference.".into());
+    }
+    start(app, &state, "image-render", vec!["-Date".into(), date, "-File".into(), file.clone()], format!("Images for {file}"), None)
+}
+
+/// One made image as a data URL for the draft card (at most 8 MB).
+#[tauri::command]
+fn image_preview(app: AppHandle, state: State<AppState>, file: String) -> Result<String, String> {
+    if !image_rel_ok(&file) {
+        return Err("Bad image reference.".into());
+    }
+    let p = team(&app, &state).join("outbox").join("images").join(file.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let b = fs::read(&p).map_err(|_| "The image is not in outbox\\images any more.".to_string())?;
+    if b.len() > 8 * 1024 * 1024 {
+        return Err("The image is too large to preview.".into());
+    }
+    let mime = if file.ends_with(".jpg") { "image/jpeg" } else if file.ends_with(".webp") { "image/webp" } else { "image/png" };
+    Ok(format!("data:{mime};base64,{}", b64_encode(&b)))
+}
+
+/// Opens outbox\images\<date> (with IMAGES.md, which says which file goes where) in Explorer.
+#[tauri::command]
+fn open_images_folder(app: AppHandle, state: State<AppState>, date: String) -> Result<String, String> {
+    if !valid_date(&date) {
+        return Err("Bad date.".into());
+    }
+    let dir = team(&app, &state).join("outbox").join("images").join(&date);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    { let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn(); }
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// Plain base64 decoder (standard alphabet, padding optional, whitespace skipped), so no extra crate.
@@ -4802,6 +4904,10 @@ pub fn run() {
             open_project_folder,
             set_target_paused,
             set_target_publish,
+            set_draft_image_note,
+            make_draft_images,
+            image_preview,
+            open_images_folder,
             set_target_schedule,
             get_problems,
             get_citations,
@@ -5398,6 +5504,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn image_helpers() {
+        assert!(image_rel_ok("2026-12-26/fix-ai-built-website.png"));
+        assert!(!image_rel_ok("2026-12-26/../x.png") && !image_rel_ok("..\\x.png") && !image_rel_ok("2026-12-26/A.png") && !image_rel_ok("2026-12-26/x.exe"));
+        assert_eq!(b64_encode(b"Man"), "TWFu");
+        assert_eq!(b64_encode(b"Ma"), "TWE=");
+        assert_eq!(b64_decode(&b64_encode(b"hello images")).unwrap(), b"hello images");
+        let v = serde_json::json!({ "images": [{ "prompt": "a desk", "file": "../../etc/x.png", "alt": "A desk" }, { "nothing": 1 }] });
+        let im = draft_images(&v);
+        assert_eq!(im.len(), 1);
+        assert_eq!(im[0]["file"], "");
+    }
     #[test]
     fn engine_entries() {
         let mut e = EngineEntry { id: "openrouter".into(), kind: "openai-compatible".into(), on: true, private_ok: false, base_url: "https://openrouter.ai/api/v1".into(), key_env: "OPENROUTER_API_KEY".into(), model: "x/y:free".into(), daily_cap: 0, token_cap: 0, prefer_for: vec![] };

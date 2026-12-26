@@ -880,6 +880,7 @@
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
     if (d.kind === "facebook_post") main.append(el("div", { class: "xs mut", text: info.fb_ready ? "Approve posts it on your Facebook Page about 2 minutes later (2 a day at most)." : "Facebook Page publishing is off (see the setup checklist): approve it, post it yourself, then press I posted it." }));
+    if ((d.images || []).length) main.append(imageBox(d));
     if (d.problem_id) main.append(el("div", { class: "xs mut", text: "Problem it names: " + d.problem_id + " (Work > Problems we solve)" }));
     if (d.kind === "job_application") {
       const cvLine = d.cv_pdf ? "This tailored CV goes with it. Check it as well as the email."
@@ -953,6 +954,31 @@
     }
     card.append(side);
     return card;
+  }
+
+  // Images a post or page asks for: preview once made, SEO name, alt and title, your own instruction, Make images now.
+  function imageBox(d) {
+    const rows = d.images.map((im) => {
+      const thumb = el("img", { class: "img-thumb", alt: im.alt || "" });
+      if (im.file) call("image_preview", { file: im.file }).then((u) => { thumb.src = u; }).catch(() => {});
+      const name = im.file ? im.file.split("/").pop() : (im.file_name ? im.file_name + ".png (not made yet)" : "not made yet");
+      return el("div", { class: "img-row" }, im.file ? thumb : el("div", { class: "img-thumb empty", text: "no image yet" }),
+        el("div", { class: "small" },
+          el("div", { class: "b", text: name + (im.placement ? " · " + im.placement : "") + (im.aspect ? " · " + im.aspect : "") }),
+          im.alt ? el("div", { text: `Alt (${im.alt.length}/125): ${im.alt}` }) : null,
+          im.title ? el("div", { class: "mut", text: "Title: " + im.title }) : null,
+          im.prompt ? el("details", {}, el("summary", { class: "xs mut", text: "Image prompt" }), el("p", { class: "xs", text: im.prompt })) : null));
+    });
+    const note = el("input", { type: "text", maxlength: "300", value: d.image_note || "", placeholder: "Your instruction for these images (colours, style, what to show)" });
+    const saveNote = el("button", { class: "tone t-blue", text: "Save instruction", onclick: async () => {
+      try { await call("set_draft_image_note", { date: d.date, file: d.file, note: note.value }); banner("Saved. The images are made again with your instruction."); loadDrafts(); } catch (_) {}
+    } });
+    const make = info.image_ready ? el("button", { class: "tone t-green", text: "Make images now", onclick: () => call("make_draft_images", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) })
+      : el("span", { class: "xs warn-text", text: "No image engine yet (Gemini key or an image API, see the setup checklist): use the prompts in your own tool." });
+    const folder = el("button", { text: "Open images folder", onclick: () => call("open_images_folder", { date: d.date }).catch(() => {}) });
+    const where = d.kind === "linkedin_post" ? "LinkedIn: add the image and its alt text yourself when you post." : d.kind === "facebook_post" ? "Facebook: posted with the post when Page publishing is on." : "Website: uploaded as the featured image on WordPress; other sites get it from the folder (IMAGES.md says where).";
+    return el("details", { class: "img-box", open: true }, el("summary", { class: "sm b", text: `Images (${d.images.length})` }),
+      ...rows, el("div", { class: "xs mut", text: where }), el("div", { class: "row" }, note, saveNote), el("div", { class: "row" }, make, folder));
   }
 
   // Website drafts: SEO lines with length counters, then the post rendered in a sandboxed frame (no scripts run).

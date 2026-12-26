@@ -33,6 +33,19 @@ function Send-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body) {
 # WordPress publishes after your Approve: at most 2 a day per site (state\targets\<id>\published-<date>.txt counts them).
 function Get-WpPublishedToday([string]$Id) { $f = Join-Path (Get-TargetDir $Id) "published-$Today.txt"; if (Test-Path $f) { return @(Get-Content $f).Count }; return 0 }
 function Add-WpPublished([string]$Id) { Add-Content -Path (Join-Path (Get-TargetDir $Id) "published-$Today.txt") -Value (Get-Date).ToString('s') }
+# Images the approved drafts still need are made first (image-render.ps1; skipped when no image engine is set).
+if (@($rows | Where-Object { $_.Status -eq 'Approved' -and $kinds -contains $_.Kind }).Count) { & "$PSScriptRoot\image-render.ps1" | Out-Null; $rows = @(Import-Csv $csv -Encoding UTF8) }
+# WordPress: uploads one image to the media library with its alt text and title; returns the media id or 0.
+function Send-WpImage($T, [hashtable]$H, $Im) {
+  $f = Join-Path $Team "outbox\images\$($Im.file)"
+  if (-not "$($Im.file)" -or -not (Test-Path $f)) { return 0 }
+  $name = [IO.Path]::GetFileName($f)
+  $type = if ($name -match '\.jpe?g$') { 'image/jpeg' } elseif ($name -match '\.webp$') { 'image/webp' } else { 'image/png' }
+  $hh = @{} + $H; $hh['Content-Disposition'] = "attachment; filename=""$name"""
+  $m = Invoke-RestMethod -Method Post -Uri "$($T.site_url)/wp-json/wp/v2/media" -Headers $hh -ContentType $type -Body ([IO.File]::ReadAllBytes($f)) -TimeoutSec 120
+  if ($m.id) { try { Send-Json 'Post' "$($T.site_url)/wp-json/wp/v2/media/$($m.id)" $H ([ordered]@{ alt_text = "$($Im.alt)"; title = "$($Im.title)" }) | Out-Null } catch {} }
+  return [int]$m.id
+}
 foreach ($r in $rows) {
   if ($r.Status -ne 'Approved' -or $kinds -notcontains $r.Kind) { continue }
   $d = Read-Draft $r
@@ -76,9 +89,14 @@ foreach ($r in $rows) {
         $h = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$pw")) }
         # WordPress: always a NEW post with status draft. A revision becomes a separate draft titled "Revision: ...".
         $title = if ($action -eq 'revise') { "Revision: $($payload.title) ($($d.slug))" } else { $payload.title }
+        # Featured image: the draft's first image that is not marked inline, uploaded with its alt text and title.
+        $feat = 0
+        $fi = @($d.images | Where-Object { $_.file -and "$($_.placement)" -ne 'inline' }) | Select-Object -First 1
+        if ($fi -and $action -eq 'draft') { try { $feat = Send-WpImage $t $h $fi } catch { Write-Host "$($r.File): image upload failed ($($_.Exception.Message)); the image stays in outbox\images" } }
         if ($r.Kind -eq 'landing_page') {
           # A landing or authority page is always a draft PAGE in WordPress; you publish it there after a look.
           $pg = [ordered]@{ title = $title; content = $payload.content; status = 'draft' }
+          if ($feat) { $pg.featured_media = $feat }
           if ($d.slug) { $pg.slug = "$($d.slug)" }
           $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/pages" $h $pg
           $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
@@ -89,6 +107,7 @@ foreach ($r in $rows) {
         $wpPublish = $action -eq 'draft' -and $r.Kind -eq 'blog_post' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
         $wpBody = [ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = $(if ($wpPublish) { 'publish' } else { 'draft' }) }
         if ($d.slug -and $action -eq 'draft') { $wpBody.slug = "$($d.slug)" }
+        if ($feat) { $wpBody.featured_media = $feat }
         $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h $wpBody
         $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
         if ($wpPublish -and "$($res.status)" -eq 'publish') {

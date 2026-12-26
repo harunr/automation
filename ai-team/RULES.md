@@ -71,6 +71,15 @@ is allowed only for these two kinds; no <script>, no iframes, no AggregateRating
 names an existing slug from the target's content list and holds only the fields it changes; "why" says why.
 Website drafts reach the site only as UNPUBLISHED drafts after Mosharaf approves them; he publishes (a blog_post can
 publish after his Approve where he turned that on for the target).
+Images: a blog_post, landing_page, linkedin_post or facebook_post may carry "images", up to 4 objects with "prompt"
+(what to draw, from this content: the subject, the scene, the mood; no words in the image, no other company's logo,
+no real person's face), "file_name" (lower-case words joined by hyphens that say what the image shows with the focus
+keyword, at most 60 characters, no extension, e.g. "fix-ai-built-website-alignment-before-after"), "alt" (one plain
+sentence of at most 125 characters that says what is in the image and why it is on the page; for LinkedIn this is the
+alt text), "title" (a short title), "placement" (featured, inline or social) and "aspect" (16:9, 1:1, 4:5 or 9:16).
+A blog or landing page gets one featured image and at most two inline ones; a social post gets one. Mosharaf may add
+his own instruction for the images ("image_note"); the app adds it to every prompt. Images are made after his Approve
+(or when he presses Make images) by Gemini or the image API he added, never by you.
 A landing_page draft is one landing, service, authority, resource or comparison page: the website fields above plus
 "page_type"; "subject" is the H1 and "body" is the whole page as HTML sections (the problem, the offer, proof only as
 written in the facts, a short FAQ, one call to action). A resource or authority page exists to earn links: real,

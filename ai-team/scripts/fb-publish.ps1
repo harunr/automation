@@ -19,6 +19,8 @@ $max = 2; if ("$env:FB_DAILY_MAX" -match '^\d{1,2}$') { $max = [int]$env:FB_DAIL
 $logF = Join-Path $Team 'state\fb-published.json'
 $log = @{}; if (Test-Path $logF) { try { foreach ($p in (Get-Content $logF -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) { $log[$p.Name] = $p.Value } } catch {} }
 $todayN = @($log.Values | Where-Object { "$($_.date)" -eq $Today }).Count
+# Images the approved posts still need are made first (skipped when no image engine is set).
+& "$PSScriptRoot\image-render.ps1" | Out-Null
 $lk = Enter-Lock 'approvals' 2
 try {
   $rows = @(Import-Csv $csv -Encoding UTF8)
