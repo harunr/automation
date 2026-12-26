@@ -75,5 +75,5 @@ try {
     [IO.File]::WriteAllText($logF, ([pscustomobject]$log | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
   }
   Say "Facebook: $done published, $failed failed."
-  if ($failed) { Send-Alert "Webtricker AI: $failed Facebook post(s) failed. Check FB_PAGE_TOKEN (see logs)." 'failed' }
+  if ($failed) { Send-Alert "Webtricker AI: $failed Facebook post(s) failed to post on your Page." 'failed' 'the Page token may have expired: make a new one (setup checklist step 3) and save it as FB_PAGE_TOKEN in Settings > Keys; the post stays Approved and goes next run' }
 } finally { Exit-Lock $lk }

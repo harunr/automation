@@ -315,6 +315,12 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Failure alerts on your phone:** every failure alert says what failed and the next step, goes to Telegram
+  (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and shows on Outcomora's Automation page as agent "alerts". It covers
+  lead runs that failed on every engine, a failed step in a scheduled run, site pushes, Facebook posts, images,
+  ElevenLabs, YouTube and Facebook video uploads and the phone sync. `run-watch.ps1` (in the 15-minute Remote task)
+  also alerts when a scheduled run did not start within 45 minutes, is stuck for 3 hours, or its Task Scheduler task
+  ended with an error. Each problem is alerted once; quiet hours hold alerts until they end.
 - **Phone and web control while the app is closed:** `register-tasks.ps1` adds a Remote task (every 15 minutes, it
   never wakes the PC) that runs `remote-sync.ps1 -Apply`: your Approve or Reject on Outcomora's Review queue takes
   effect on the PC, then the same steps an Approve starts in the app run: Zoho drafts for emails (never a send), site

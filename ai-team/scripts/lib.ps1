@@ -142,8 +142,13 @@ function Send-HeldAlerts {
 }
 
 # One alert per problem: the same text is not sent again within 6 hours (no message per retry).
-function Send-Alert([string]$Text, [ValidateSet('blocker','failed','restart','summary','progress')][string]$Kind = 'blocker') {
+function Send-Alert([string]$Text, [ValidateSet('blocker','failed','restart','summary','progress')][string]$Kind = 'blocker', [string]$Next = '') {
+  # A failure says what to do next (-Next), and also shows on Outcomora's Automation page (agent "alerts", red).
+  if ($Next) { $Text = "$Text`nNext: $Next" }
   Write-Log 'alerts' "[$Kind] $Text"
+  if ($Kind -in 'blocker', 'failed' -and (Use-Outcomora)) {
+    try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = 'alerts'; ok = $false; summary = (Get-Short1 ($Text -replace "`n", ' | ') 480) } | Out-Null } catch { Write-Log 'alerts' "Outcomora alert not sent: $($_.Exception.Message)" }
+  }
   $h = Get-HoursConfig
   if (-not $h.alerts.$Kind) { return }
   if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) { return }

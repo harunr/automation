@@ -34,7 +34,7 @@ try {
     $fs.Write($b, 0, $b.Length)
     Say "Part $i of $($parts.Count): $([Math]::Round($b.Length / 1024)) KB"
   }
-} catch { Say "ElevenLabs failed: $(Get-Short1 "$($_.Exception.Message)" 200)"; $fs.Close(); Remove-Item $out -ErrorAction SilentlyContinue; return }
+} catch { Say "ElevenLabs failed: $(Get-Short1 "$($_.Exception.Message)" 200)"; Send-Alert "Webtricker AI: the ElevenLabs voiceover failed: $(Get-Short1 "$($_.Exception.Message)" 140)" 'failed' 'check ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID and your ElevenLabs credits, then press Make voiceover again'; $fs.Close(); Remove-Item $out -ErrorAction SilentlyContinue; return }
 finally { $fs.Close() }
 Write-Audit 'voiceover_made' 'lead-video' 'elevenlabs' '' (Split-Path $full -Leaf) "$($parts.Count) part(s)"
 Say "Voiceover saved: $out"

@@ -89,6 +89,7 @@ else {
     }
   } catch {
     Say "YOUTUBE UPLOAD FAILED: $(Get-Short1 "$($_.Exception.Message)" 300)"
+    Send-Alert "Webtricker AI: the YouTube upload of $File failed: $(Get-Short1 "$($_.Exception.Message)" 160)" 'failed' 'if it says invalid_grant, run gsc-auth.ps1 -For youtube again; if it says quota, try tomorrow; then press Upload to YouTube again on the card'
     Write-Audit 'youtube_upload_failed' 'lead-video' 'youtube' '' $File (Get-Short1 "$($_.Exception.Message)" 200)
   }
 }
@@ -116,7 +117,7 @@ if ("$env:VIDEO_FB_ENABLED" -eq 'true' -and "$env:FB_PUBLISH_ENABLED" -eq 'true'
     $did.Add("Facebook Page video $fid")
     Say "PUBLISHED on your Facebook Page (video $fid)."
     Write-Audit 'facebook_video' 'lead-video' 'facebook' '' $File "video $fid after your Approve and Upload"
-  } catch { Say "FACEBOOK VIDEO FAILED: $(Get-Short1 ("$($_.Exception.Message)" -replace [regex]::Escape("$env:FB_PAGE_TOKEN"), '***') 300)" }
+  } catch { Send-Alert "Webtricker AI: the Facebook Page video of $File failed." 'failed' 'check FB_PAGE_TOKEN (setup checklist step 3), then press Upload again; YouTube is not uploaded twice'; Say "FACEBOOK VIDEO FAILED: $(Get-Short1 ("$($_.Exception.Message)" -replace [regex]::Escape("$env:FB_PAGE_TOKEN"), '***') 300)" }
 }
 
 if ($did.Count) {

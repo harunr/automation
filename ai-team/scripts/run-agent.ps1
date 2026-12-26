@@ -1015,7 +1015,10 @@ if (-not $result) {
   Write-Audit 'run_failed' $Agent '' $Target '' (Get-Short1 ($tried -join '; ') 180)
   if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = (Get-Short1 "Failed on every engine. See Logs." 160) } }
   if ($TodoId) { Set-GapFromTodo $TodoId 'blocked' }
-  Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed'
+  $nx = if ($tried -match 'limit|quota|429') { 'every engine is at its limit: add a fallback engine or raise the budget in Settings > Engines, or wait for the limit to reset' }
+    elseif ($tried -match 'not logged in|login') { 'log in again (Today > Log in Claude), then press Run again on this to-do' }
+    else { 'open Logs for this run, then press Run again on the to-do (Today)' }
+  Send-Alert "Webtricker AI: $msg. Logs: ai-team\logs\$Today" 'failed' $nx
   if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = $Agent; ok = $false; summary = "Failed: $Task" } | Out-Null } catch {} }
   exit 1
 }
