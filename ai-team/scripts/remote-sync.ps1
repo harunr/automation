@@ -15,7 +15,11 @@ param([switch]$Quiet, [switch]$Apply)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Done([hashtable]$R) { [Console]::Out.WriteLine('REMOTE: ' + ($R | ConvertTo-Json -Compress -Depth 4)); exit 0 }
-if (-not (Use-Outcomora)) { Done @{ on = $false; pulled = 0; run_now = @(); reported = 0 } }
+if (-not (Use-Outcomora)) {
+  # Without Outcomora the Remote task still runs the schedule watchdog (alerts then go to Telegram only).
+  if ($Apply) { try { & "$PSScriptRoot\run-watch.ps1" | Out-Null } catch {} }
+  Done @{ on = $false; pulled = 0; run_now = @(); reported = 0 }
+}
 $rules = Get-TodoRules
 $res = @{ on = $true; pulled = 0; run_now = @(); reported = 0; error = ''; decisions = @(); mirrored = 0 }
 
@@ -231,5 +235,8 @@ if ($Apply -and @($res.decisions).Count -and -not (Test-PausedAll)) {
     if ($kinds.ContainsKey('video_script')) { & $step 'video-pack.ps1' }
   }
 }
+# 7. -Apply (the Remote task): the schedule watchdog, so a run that did not start or got stuck reaches your phone.
+if ($Apply) { try { & "$PSScriptRoot\run-watch.ps1" | Out-Null } catch { Write-Log 'remote' "run-watch failed: $_" } }
+if ($res.error) { Send-Alert "Webtricker AI: the phone sync to Outcomora failed: $(Get-Short1 $res.error 200)" 'failed' 'check OUTCOMORA_URL and AGENT_TOKEN (Settings > Keys) and that outcomora.com opens; the next try is in 15 minutes' }
 if (-not $Quiet -and $res.pulled) { [Console]::Out.WriteLine("Phone remote: $($res.pulled) new item(s) from your phone.") }
 Done $res

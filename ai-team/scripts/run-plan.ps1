@@ -41,7 +41,7 @@ Write-Log 'runner' "=== $Plan start$(if ($Force) { ' (run again on purpose)' }) 
 $env:WT_SCHEDULED = '1'   # hand-offs from scheduled runs also respect days off
 Write-Audit 'plan_start' '' '' '' '' $Plan
 Send-HeldAlerts
-foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
+foreach ($s in $p.before) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: step $s failed in the $Plan run: $(Get-Short1 "$_" 160)" 'failed' 'open Logs > runner for this run; the rest of the run went on. Run it again from Today when fixed' } }
 # Today's to-do (scheduled jobs, today's plan, carried P1 work). Each agent job below moves its own item.
 try { & "$PSScriptRoot\todo-build.ps1" -Quiet } catch { Write-Log 'runner' "todo-build failed: $_" }
 # "target": "*" means every active site in targets.json whose "schedule" lists this plan. "role" picks the lead
@@ -84,7 +84,7 @@ if (@('morning', 'midday', 'evening') -contains $Plan -and -not (Test-PausedAll)
   try { & "$PSScriptRoot\todo-work.ps1" -Session $Plan } catch { Write-Log 'runner' "todo-work failed: $_" }
 }
 if (-not (Test-PausedAll)) {
-  foreach ($s in $p.after) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: $s failed ($Plan)" 'failed' } }
+  foreach ($s in $p.after) { try { & "$PSScriptRoot\$s" } catch { Write-Log 'runner' "$s failed: $_"; Send-Alert "Webtricker AI: step $s failed in the $Plan run: $(Get-Short1 "$_" 160)" 'failed' 'open Logs > runner for this run; the rest of the run went on. Run it again from Today when fixed' } }
 }
 $n = (Get-ChildItem (Join-Path $Team "outbox\drafts\$Today") -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count
 # Only when there is something to approve; a run with nothing new sends nothing.

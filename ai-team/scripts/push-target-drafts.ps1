@@ -147,4 +147,4 @@ foreach ($r in $rows) {
 }
 if ($sent) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
 Write-Host "Done: $sent sent to the site, $published of them published after your Approve, $dry dry run, $failed failed."
-if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." 'failed' }
+if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." 'failed' 'check the site is up and its key in Settings > Keys; the drafts stay Approved and go on the next run' }

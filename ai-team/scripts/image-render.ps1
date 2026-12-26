@@ -105,4 +105,5 @@ foreach ($j in $jobs) {
     Write-Audit 'images_made' "$($d.agent)" $engine "$($d.target)" $j.File "$($notes.Count) image(s)"
   }
 }
+if ($failed) { Send-Alert "Webtricker AI: $failed image(s) could not be made." 'failed' 'open Logs for the image run; a quota or billing error means the image key needs billing on (or add another image API); the post still goes, and the prompts are on its card' }
 Say "Images: $done made, $failed failed. Folder: ai-team\outbox\images\"
