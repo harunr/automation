@@ -555,8 +555,8 @@ function Get-TargetDir([string]$Id) {
 # Only read, draft and revise can ever be allowed; anything else in targets.json is ignored.
 function Test-TargetAllows($T, [string]$Action) {
   if (@('read','draft','revise','publish') -notcontains $Action) { return $false }
-  # publish: only a site's own agent API, and only when you turned it on in the app (Settings > Targets).
-  if ($Action -eq 'publish' -and "$($T.adapter)" -ne 'agent-api') { return $false }
+  # publish: a site's own agent API or WordPress, and only when you turned it on in the app (Settings > Targets).
+  if ($Action -eq 'publish' -and @('agent-api', 'wordpress') -notcontains "$($T.adapter)") { return $false }
   return (@($T.allow) -contains $Action)
 }
 

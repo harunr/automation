@@ -1047,7 +1047,7 @@
   let siteTimer = null;
   function sitePublishes(d) {
     const t = targetsCache.find((x) => x.id === d.target);
-    return !!(t && d.kind === "blog_post" && t.adapter === "agent-api" && t.mode === "live" && !t.paused && (t.allow || []).includes("publish"));
+    return !!(t && d.kind === "blog_post" && (t.adapter === "agent-api" || t.adapter === "wordpress") && t.mode === "live" && !t.paused && (t.allow || []).includes("publish"));
   }
   function scheduleSitePush(d) {
     if (info.outcomora_mode) return;
@@ -1162,7 +1162,7 @@
       el("span", { text: "may: " + (t.allow.join(", ") || "nothing") }),
       t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: t.key_set ? "" : "bad", text: t.key_set ? "key set" : "key missing in .env" }) : null,
       t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null,
-      t.adapter === "agent-api" ? el("label", { class: "sm", title: "A new post you approve is published on the site about 2 minutes later (2 a day at most). The site must allow it too (WEBTRICKER_AGENT_PUBLISH=true on the server). Revisions always wait for you in the site's admin." },
+      t.adapter === "agent-api" || t.adapter === "wordpress" ? el("label", { class: "sm", title: t.adapter === "wordpress" ? "A new post you approve is published on the WordPress site about 2 minutes later (2 a day at most). Revisions stay drafts for you in WordPress." : "A new post you approve is published on the site about 2 minutes later (2 a day at most). The site must allow it too (WEBTRICKER_AGENT_PUBLISH=true on the server). Revisions always wait for you in the site's admin." },
         el("input", { type: "checkbox", checked: (t.allow || []).includes("publish"), onchange: async (e) => {
           const on = e.target.checked;
           if (on && !confirm(`Publish new ${t.name || t.id} posts after you press Approve on them in this app? Each one still needs your Approve.`)) { e.target.checked = false; return; }
