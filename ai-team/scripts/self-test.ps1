@@ -64,10 +64,11 @@ try {
   }
   Pop-Location
   if (-not $b) { Out-Check 'Code version' 'warn' 'git not found or not a git folder' }
+  elseif ($b -eq 'HEAD') { Out-Check 'Code version' 'warn' 'on an earlier build (rollback). Back to the newest: cd D:\automation; git switch main; git pull' }
   elseif ($b -ne 'main') { Out-Check 'Code version' 'warn' "on branch $b, not main: git switch main; git pull" }
   elseif ($behind -gt 0) {
     $steps = 'cd D:\automation; git switch main; git pull'
-    if ($appChanged) { $steps += '; then rebuild the app: cd ai-team\desktop; npx tauri build' }
+    if ($appChanged) { $steps = 'cd D:\automation\ai-team\scripts; .\build-app.ps1 (pulls, builds and keeps this build so you can go back with rollback.ps1)' }
     Out-Check 'Update ready' 'warn' "GitHub has $behind newer commit(s) on main. In PowerShell: $steps"
   }
   elseif (-not $fetched) { Out-Check 'Code version' 'ok' "main$(if ($dirty) { ", $dirty changed file(s)" }) (could not reach GitHub to check for updates)" }
