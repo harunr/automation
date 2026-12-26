@@ -304,6 +304,11 @@ your Review.
   described (not pixel perfect, made-up content, unfinished sign-in and security, generic look, the last 20 to 30
   percent); offer and proof are empty until you fill them in, and the leads make no proof claim without one. The
   Sunday market research adds up to 3 ideas under **Ideas from research**: Add opens one in the form, Drop hides it.
+- **LinkedIn morning pack (daily, morning run):** lead-growth drafts up to 10 connection notes (200 characters, the
+  free-account limit) and 5 comments, from LinkedIn links you paste in Work > **LinkedIn today** and from the client hunt.
+  LinkedIn does not allow sending these automatically, so you approve each in Review, then in LinkedIn today press
+  **Copy** and **Open**, paste it yourself and press **I sent the request** or **I posted the comment**. People you
+  already connected with are skipped. **Make the pack now** runs it at once.
 - **Market research (weekly, Sunday run):** lead-marketing's worker-marketing-research reads current sources on the
   problems businesses hit with sites built by AI tools and no-code builders and writes
   `outbox\reports\<date>-market-research.md` with sourced findings and up to 3 offer ideas. An offer becomes real only

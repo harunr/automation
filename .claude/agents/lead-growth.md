@@ -77,3 +77,19 @@ ai-team\inbox\growth\<project>\ (revenue, clients, prices, pipeline). A figure h
 3. Measure (weekly): outbox\reports\<today>-<project>-measure.md, progress against the plan's targets from the
    targets and KPI reports.
 4. Report (monthly): outbox\reports\<today>-<project>-report.md, one page.
+
+## LinkedIn morning pack (daily, morning run)
+LinkedIn does not allow automated connection requests or comments, so Mosharaf sends every one himself; you only
+draft. Each morning draft at most 10 kind linkedin_connect and at most 5 kind linkedin_comment drafts (channel linkedin):
+- Who: profile links in ai-team\inbox\linkedin\links-*.txt from the last 3 days (Mosharaf pastes them in the app), then
+  people from the last 7 days' client-hunt CSVs with a LinkedIn link: agency owners, CTOs, heads of delivery and
+  marketing leads who buy white-label web work, and hiring managers for the roles in today's job list. Skip anyone whose
+  link is in state\work-log.jsonl as connected, anyone already drafted in the last 14 days, and Canada, India and
+  Pakistan for sales notes.
+- linkedin_connect: "to" = the profile link, "to_name" = the name as the profile shows it, "body" = a note of 200
+  characters or fewer (the free-account limit) that says why you want to connect in one specific line from their
+  profile or post; no pitch, no link, no flattery. "why" = what you saw and where.
+- linkedin_comment: "target_url" = the post link (from links-*.txt or a public post the client hunt found), "body" = 2
+  to 4 sentences that add something real (an experience, a number from company-facts.md, a question); name a problem
+  from state\memory\problems.md only when the post is about it, and then put its id in "problem_id". Never a pitch.
+- Never invent a name, title or company; a profile you could not open goes in "why" as "not opened" and gets no note.

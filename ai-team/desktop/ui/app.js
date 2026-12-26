@@ -2602,6 +2602,42 @@
       : [el("li", { class: "muted", text: "No new ideas. The Sunday market research adds them." })]));
   }
   workLoaders.push(loadProblems);
+
+  // ---------- LinkedIn today: the morning pack's connection notes and comments, sent by you by hand ----------
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const ta = el("textarea", {}); ta.value = text; document.body.append(ta); ta.select(); try { document.execCommand("copy"); } finally { ta.remove(); } }
+    if (window.wtToast) window.wtToast("ok", what + " copied", "Paste it in LinkedIn.");
+  }
+  async function loadLinkedInPack() {
+    let all = [];
+    try { all = (await invoke("list_drafts", { days: 2 })) || []; } catch (_) { all = []; }
+    const li = all.filter((d) => d.kind === "linkedin_connect" || d.kind === "linkedin_comment");
+    const ready = li.filter((d) => d.status === "Approved");
+    const pend = li.filter((d) => d.status === "Pending");
+    $("li-sum").textContent = `${ready.length} approved, ${pend.length} waiting in Review`;
+    $("li-list").replaceChildren(...(li.length ? li.map((d) => {
+      const link = d.kind === "linkedin_connect" ? d.to : d.target_url;
+      const ok = d.status === "Approved";
+      return el("li", { class: "li" },
+        el("span", { class: "grow col" }, el("span", { class: "b", text: (d.kind === "linkedin_connect" ? "Connect: " : "Comment: ") + (d.to_name || d.subject || link || "") }),
+          el("span", { class: "xs mut", text: (d.body || "").slice(0, 160) })),
+        el("span", { class: "st-chip " + (ok ? "s-approved" : d.status === "Pending" ? "s-pending" : "s-blocked"), text: d.status }),
+        ok ? el("button", { class: "s", type: "button", text: "Copy", onclick: () => copyText(d.body || "", d.kind === "linkedin_connect" ? "Note" : "Comment") }) : null,
+        ok && /^https:\/\/(www\.)?linkedin\.com\//.test(link || "") ? el("button", { class: "s", type: "button", text: "Open", onclick: () => openLink(link, false) }) : null,
+        ok ? draftDidButton(d) : null);
+    }) : [el("li", { class: "muted", text: "No notes or comments yet. The morning plan makes them, or press Make the pack now." })]));
+  }
+  workLoaders.push(loadLinkedInPack);
+  $("li-save").addEventListener("click", async () => {
+    try { const n = await invoke("save_linkedin_links", { text: $("li-paste").value }); $("li-paste").value = ""; $("li-status").textContent = "Saved as " + n + "."; }
+    catch (e) { $("li-status").textContent = String(e); }
+  });
+  $("li-run").addEventListener("click", () => {
+    addItem({ kind: "agent", agent: "lead-growth", engine: "auto", files: [], links: [], target: "",
+      task: "LinkedIn morning pack: draft today's connection notes and comments for Mosharaf to send by hand (see LinkedIn morning pack in your instructions).", label: "Growth: LinkedIn morning pack" });
+    $("li-status").textContent = "Queued. The notes come to Review.";
+  });
   $("prob-add").addEventListener("click", () => probForm(null));
   $("hunt-find").addEventListener("click", () => {
     addItem({ kind: "agent", agent: "lead-growth", task: "Client hunt: find today's client prospects with worker-growth-clienthunter, write outbox\\reports\\<today>-client-hunt.csv and draft replies for the top 3 (Mosharaf posts them himself). This needs web search; if you cannot search the web on this run, say so in a NOTE: line and stop.", engine: "auto", files: [], links: [], target: "", label: "Growth: client hunt" });
@@ -2681,14 +2717,14 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
   function draftDidButton(d) {
     const m = DRAFT_DID[d.kind];
     if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;
     const ref = d.date + "|" + d.file;
     const done = workEntries.some((e) => (e.fields || {}).draft === ref);
     const prefill = { company: d.to_name || (/^https?:/.test(d.to || "") ? "" : d.to || ""), role: d.subject || "", name: d.to_name || "", url: /^https?:/.test(d.to || "") ? d.to : "",
-      link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" ? "Facebook" : d.kind === "linkedin_post" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
+      link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" ? "Facebook" : d.kind === "linkedin_post" || d.kind === "linkedin_comment" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
       hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "",
       site: d.target || "", task: d.kind === "citation" ? "Citation: " + (d.subject || d.target_url || "") : "" };
     return el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
