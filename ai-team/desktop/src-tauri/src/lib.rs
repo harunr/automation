@@ -58,6 +58,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
     ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
     ("go-live", "Go-live check: one safe, read-only test of each service (Zoho, Outcomora and LinkedIn, Facebook, Google, YouTube, images, ElevenLabs, Telegram, your sites)"),
+    ("pipeline", "Update the lead pipeline (emailed, replied, call, proposal, won) and add the next-step drafts to today's to-do"),
     ("go-live-daily", "Morning go-live check: alerts for a service that stopped working and for a key that runs out within 7 days"),
     ("go-live-samples", "Go-live check with samples: also one test image, one short voice sample and one Telegram message to you (nothing public)"),
     ("social-images", "Make the images of today's waiting LinkedIn and Facebook posts, so you see them while you review"),
@@ -3429,6 +3430,13 @@ fn get_scorecard(app: AppHandle, state: State<AppState>) -> serde_json::Value {
     names.last().map(|n| read_json_bom(&dir.join(n))).unwrap_or(serde_json::Value::Null)
 }
 
+/// The lead pipeline (state\pipeline.json from pipeline.ps1), or null before the first one.
+#[tauri::command]
+fn get_pipeline(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let f = team(&app, &state).join("state").join("pipeline.json");
+    if f.exists() { read_json_bom(&f) } else { serde_json::Value::Null }
+}
+
 /// The last go-live check (state\go-live.json from go-live.ps1), or null before the first one.
 #[tauri::command]
 fn get_go_live(app: AppHandle, state: State<AppState>) -> serde_json::Value {
@@ -5029,6 +5037,7 @@ pub fn run() {
             set_target_publish,
             get_scorecard,
             get_go_live,
+            get_pipeline,
             set_draft_image_note,
             make_draft_images,
             image_preview,

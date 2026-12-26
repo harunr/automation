@@ -2429,8 +2429,8 @@
     connected: { label: "Sent a LinkedIn request", short: "LinkedIn request", fields: [["url", "Profile link (https://...) *"], ["name", "Name"], ["company", "Company"]] },
     hunt: { label: "Bid or DM (client hunt)", short: "Client hunt", fields: [["platform", "Platform *", "Upwork", ["Upwork", "Fiverr", "LinkedIn", "Facebook group", "Marketplace", "Other"]], ["lead", "Lead or job *"], ["link", "Link"], ["action", "What you did", "Bid or DM"], ["next_date", "Next date", "", "date"], ["notes", "Notes"]] },
     seo: { label: "SEO task done", short: "SEO", fields: [["site", "Site *", SITES[0], SITES], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
-    call: { label: "Booked a call or meeting", short: "Call booked", fields: [["lead", "With whom *"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["next_date", "Call date", "", "date"], ["notes", "Notes"]] },
-    won: { label: "Won a client", short: "Client won", fields: [["lead", "Client *"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["notes", "What they bought"]] },
+    call: { label: "Booked a call or meeting", short: "Call booked", fields: [["lead", "With whom *"], ["email", "Their email (moves them on in the pipeline)"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["next_date", "Call date", "", "date"], ["notes", "Notes"]] },
+    won: { label: "Won a client", short: "Client won", fields: [["lead", "Client *"], ["email", "Their email (moves them on in the pipeline)"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["notes", "What they bought"]] },
     client_work: { label: "Client work done", short: "Client work", fields: [["site", "Client or site *"], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
   };
   let workEntries = [];
@@ -2753,6 +2753,29 @@
     if (!s.targets_set) $("sc-sum").textContent += " · set your weekly targets in targets.md";
   }
   workLoaders.push(loadScorecard);
+  // Lead pipeline (pipeline.ps1): emailed, replied, call, proposal, won; the leads in the middle with their next step.
+  const PL_STAGE = { replied: ["s-ready", "Replied"], call: ["s-approved", "Call"], proposal: ["s-waiting", "Proposal"], won: ["s-done", "Won"], lost: ["s-rejected", "Lost"], emailed: ["", "Emailed"] };
+  async function loadPipeline() {
+    let p = null;
+    try { p = await invoke("get_pipeline"); } catch (_) { p = null; }
+    const sum = $("pl-sum"), list = $("pl-list");
+    if (!sum || !list) return;
+    if (!p || !p.funnel) { sum.textContent = "Not built yet: it is made after each mail check."; list.replaceChildren(); return; }
+    const f = p.funnel, pct = (x) => (x == null ? "" : ` (${x}%)`);
+    sum.textContent = `${f.emailed} emailed · ${f.replied} replied${pct(f.reply_rate)} · ${f.call} call${pct(f.call_rate)} · ${f.proposal} proposal${pct(f.proposal_rate)} · ${f.won} won${pct(f.win_rate)} · ${f.lost} lost`;
+    const active = (p.leads || []).filter((l) => ["replied", "call", "proposal"].includes(l.stage)).slice(0, 30);
+    list.replaceChildren(...(active.length ? active.map((l) => {
+      const [sc, sl] = PL_STAGE[l.stage] || ["", l.stage];
+      const pre = { lead: l.name || l.email, email: l.email, platform: "Email" };
+      return el("li", { class: "row" }, el("span", { class: "st-chip status " + sc, text: sl }),
+        el("span", { class: "b", text: l.name || l.email }), el("span", { class: "xs mut", text: (l.name ? l.email + " · " : "") + "since " + l.since }),
+        el("span", { class: "sp" }), el("span", { class: "xs", text: l.next }),
+        l.stage === "replied" ? el("button", { class: "s", type: "button", text: "I booked a call", onclick: () => openDidForm("call", pre) }) : null,
+        l.stage !== "replied" ? el("button", { class: "s", type: "button", text: "I won the client", onclick: () => openDidForm("won", pre) }) : null);
+    }) : [el("li", { class: "muted", text: "No lead between a reply and a deal right now." })]));
+  }
+  workLoaders.push(loadPipeline);
+  $("pl-run").addEventListener("click", () => runScript("pipeline", "update the lead pipeline").catch(() => {}));
   $("sc-run").addEventListener("click", () => runScript("scorecard", "count this week's results").catch(() => {}));
   $("sc-call").addEventListener("click", () => openDidForm("call"));
   $("sc-won").addEventListener("click", () => openDidForm("won"));

@@ -103,11 +103,20 @@ foreach ($k in $labels.Keys) {
   $md.Add("| $($labels[$k]) | $($m[$k].week) | $(if ($null -ne $t) { $t } else { 'not set' }) | $($m[$k].plan) | $(if ($null -ne $t) { $t * $weeksSoFar } else { '' }) |")
 }
 $md.Add(''); $md.Add('Counted from the outreach log, the Zoho check, Work > I did it, the audit log and your tracker Dashboard. Weekly targets come from state\memory\targets.md.')
-$card = [ordered]@{ from = $s7; to = $e7; plan_day = $planDay; made = $Now.ToString('s'); rows = $rowsOut; targets_set = [bool]$tg.Count }
+# The lead pipeline (pipeline.ps1) goes with it: how many reached each step and the rates between them.
+$funnel = $null
+$pf = Join-Path $Team 'state\pipeline.json'
+if (Test-Path $pf) { try { $funnel = (Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json).funnel } catch {} }
+if ($funnel) { $md.Add(''); $md.Add("Pipeline: $($funnel.emailed) emailed, $($funnel.replied) replied, $($funnel.call) call, $($funnel.proposal) proposal, $($funnel.won) won, $($funnel.lost) lost.") }
+$card = [ordered]@{ from = $s7; to = $e7; plan_day = $planDay; made = $Now.ToString('s'); rows = $rowsOut; targets_set = [bool]$tg.Count; funnel = $funnel }
 $rep = Join-Path $Team 'outbox\reports'; New-Item -ItemType Directory -Force $rep | Out-Null
 [IO.File]::WriteAllText((Join-Path $rep "$e7-scorecard.json"), ($card | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
 [IO.File]::WriteAllText((Join-Path $rep "$e7-scorecard-numbers.md"), ($md -join "`r`n"), (New-Object Text.UTF8Encoding $false))
 $line = "Week $s7 to ${e7}: " + (@($rowsOut | ForEach-Object { "$($_.label) $($_.week)$(if ($null -ne $_.week_target) { "/$($_.week_target)" })" }) -join ', ') + '.'
+if (Use-Outcomora) {
+  # The results board on Outcomora (Automation 90D); an Outcomora without the board yet answers 404, which is fine.
+  try { Invoke-Outcomora 'Post' '/api/agent/scorecard' $card | Out-Null } catch { $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }; if ($code -ne 404) { Write-Log 'runner' "scorecard board to Outcomora failed: $($_.Exception.Message)" } }
+}
 if (Use-Outcomora) { try { Invoke-Outcomora 'Post' '/api/agent/runs' @{ agent = 'scorecard'; ok = $true; summary = "Webtricker AI results. $line" } | Out-Null } catch { Write-Log 'runner' "scorecard to Outcomora failed: $_" } }
 Send-Alert "Webtricker AI results. $line" 'summary'
 Write-Audit 'scorecard' 'lead-data-ads' '' '' "$e7-scorecard.json" $line
