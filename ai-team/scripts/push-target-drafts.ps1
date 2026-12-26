@@ -1,6 +1,6 @@
 # Sends APPROVED website drafts (kind blog_post / blog_revision) to their target as UNPUBLISHED drafts.
 # A new post you approved is then published only when the target allows 'publish' (Settings > Targets, agent-api
-# sites only) and the site itself has publishing on; the site allows 2 a day. Revisions are never applied here.
+# and WordPress sites) and the site itself has publishing on; the site allows 2 a day. Revisions are never applied here.
 # Never deletes or sends anything else. A target in mode dry-run only logs what it would send.
 # Marks sent rows Status=InSite (or Published) in outbox\approvals.csv. No argument needed.
 . "$PSScriptRoot\lib.ps1"
@@ -30,6 +30,9 @@ function Send-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body) {
   return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $Headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
 }
 
+# WordPress publishes after your Approve: at most 2 a day per site (state\targets\<id>\published-<date>.txt counts them).
+function Get-WpPublishedToday([string]$Id) { $f = Join-Path (Get-TargetDir $Id) "published-$Today.txt"; if (Test-Path $f) { return @(Get-Content $f).Count }; return 0 }
+function Add-WpPublished([string]$Id) { Add-Content -Path (Join-Path (Get-TargetDir $Id) "published-$Today.txt") -Value (Get-Date).ToString('s') }
 foreach ($r in $rows) {
   if ($r.Status -ne 'Approved' -or $kinds -notcontains $r.Kind) { continue }
   $d = Read-Draft $r
@@ -48,6 +51,7 @@ foreach ($r in $rows) {
     Write-Host "DRY RUN $id ${action}: '$($payload.title)'$(if ($d.slug) { " ($($d.slug))" }) - not sent. Set mode to live in targets.json to send."
     Write-Log 'targets' "dry-run $action $id $($r.File)"; $dry++; continue
   }
+  $wpDone = $false
   try {
     switch ("$($t.adapter)") {
       'agent-api' {
@@ -63,13 +67,22 @@ foreach ($r in $rows) {
         $h = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$pw")) }
         # WordPress: always a NEW post with status draft. A revision becomes a separate draft titled "Revision: ...".
         $title = if ($action -eq 'revise') { "Revision: $($payload.title) ($($d.slug))" } else { $payload.title }
-        $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h ([ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = 'draft' })
+        # Publish after your Approve (Settings > Targets): a new post goes up published, 2 a day at most; a revision
+        # always stays a separate draft for you.
+        $wpPublish = $action -eq 'draft' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
+        $wpBody = [ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = $(if ($wpPublish) { 'publish' } else { 'draft' }) }
+        if ($d.slug -and $action -eq 'draft') { $wpBody.slug = "$($d.slug)" }
+        $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h $wpBody
         $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
+        if ($wpPublish -and "$($res.status)" -eq 'publish') {
+          $wpDone = $true; $published++; Add-WpPublished $id
+          Write-Audit 'site_publish' $r.Agent 'wordpress' $id $r.File "published $($res.link) after your Approve"
+        }
       }
       default { throw "adapter $($t.adapter) cannot receive drafts (read-only or research)" }
     }
-    $r.Status = 'InSite'; $sent++
-    Write-Host "SENT $id ${action}: '$($payload.title)' -> $where (unpublished)"
+    $r.Status = if ($wpDone) { 'Published' } else { 'InSite' }; $sent++
+    Write-Host "SENT $id ${action}: '$($payload.title)' -> $where $(if ($wpDone) { '(published after your Approve)' } else { '(unpublished)' })"
     Write-Log 'targets' "sent $action $id $($r.File)"
     Write-Audit 'site_push' $r.Agent $t.adapter $id $r.File "$action, unpublished"
     # Publish after your Approve: only a new post, only where you allowed it for this target.

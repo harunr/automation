@@ -310,6 +310,11 @@ your Review.
   Turn on LinkedIn job alerts to your Zoho address to feed it. `JOB_ALERTS_SOURCE=none` turns the mail part off. A job
   applied to on a site or form gets an **Apply pack** on its Review card: Open the job, Copy the cover letter, Open the
   CV, and the screening answers to copy; the ones only you know say "Mosharaf to fill". You submit it yourself.
+- **WordPress publish after your Approve:** tick "Publish after my Approve" on a WordPress target (Settings >
+  Targets) and an approved new post goes up published (2 a day per site); without the tick, or for a revision, it
+  stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
+- **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
+  webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
 - **Facebook Page posts after your Approve:** `fb-publish.ps1` posts each approved facebook_post to your Page through
   Meta's Graph API about 2 minutes after Approve (and after the midday and evening runs), 2 a day at most
   (`FB_DAILY_MAX`), with its image as a photo post when it has one. Off until you set `FB_PUBLISH_ENABLED=true`,

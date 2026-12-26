@@ -1904,7 +1904,7 @@ fn list_targets_in(t: &Path) -> Vec<TargetInfo> {
                 .get("allow")
                 .and_then(|a| a.as_array())
                 .map(|a| a.iter().filter_map(|x| x.as_str())
-                    .filter(|x| ["read", "draft", "revise"].contains(x) || (*x == "publish" && jstr(cfg, "adapter") == "agent-api"))
+                    .filter(|x| ["read", "draft", "revise"].contains(x) || (*x == "publish" && ["agent-api", "wordpress"].contains(&jstr(cfg, "adapter").as_str())))
                     .map(|x| x.to_string()).collect())
                 .unwrap_or_default(),
             paused: cfg.get("paused").and_then(|p| p.as_bool()).unwrap_or(false),
@@ -3686,8 +3686,8 @@ fn set_target_publish(app: AppHandle, state: State<AppState>, id: String, on: bo
     let p = t.join("config").join("targets.json");
     let mut v = read_json_bom(&p);
     let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("That target is not in config\\targets.json.")?;
-    if e.get("adapter").and_then(|a| a.as_str()) != Some("agent-api") {
-        return Err("Only a site with its own agent API can publish after your Approve.".into());
+    if !matches!(e.get("adapter").and_then(|a| a.as_str()), Some("agent-api") | Some("wordpress")) {
+        return Err("Only a site with its own agent API or WordPress access can publish after your Approve.".into());
     }
     let mut allow: Vec<String> = e.get("allow").and_then(|a| a.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|x| *x != "publish").map(|x| x.to_string()).collect()).unwrap_or_default();
