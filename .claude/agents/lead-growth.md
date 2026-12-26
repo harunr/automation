@@ -93,3 +93,12 @@ draft. Each morning draft at most 10 kind linkedin_connect and at most 5 kind li
   to 4 sentences that add something real (an experience, a number from company-facts.md, a question); name a problem
   from state\memory\problems.md only when the post is about it, and then put its id in "problem_id". Never a pitch.
 - Never invent a name, title or company; a profile you could not open goes in "why" as "not opened" and gets no note.
+
+## Applications on a site or form (apply pack)
+Today's job list also holds ai-team\inbox\leads\jobs-<today>-alerts.txt (job alert emails and public job feeds:
+title | company | link | source). Open each job page yourself before you draft. Every job_application draft has
+"target_url" = the job's own page. When the job is applied to on a site or form (LinkedIn Easy Apply, an ATS, Upwork),
+"to" stays empty and the draft also carries "answers": up to 8 objects {"q", "a"} for the screening questions the
+posting shows or that such forms usually ask (years with each required skill, a link to relevant work, why this role),
+each answer only from state\memory\cv-facts.md and company-facts.md. Salary, notice period, start date, work
+authorization, visa and anything else only Mosharaf knows get "a": "Mosharaf to fill". He submits the form himself.

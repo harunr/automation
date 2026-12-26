@@ -1,0 +1,9 @@
+{
+  "_note": "Job boards job-alerts.ps1 reads before the evening run (public feeds only; nothing is applied to). type rss = an RSS feed, remoteok = Remote OK's public JSON (their notice asks that you link back and name them as the source: the job list keeps the source and the link). keywords: a job is kept only if its title or tags hold one of these. Turn a feed off with \"on\": false; add others the same way.",
+  "keywords": ["wordpress", "woocommerce", "shopify", "next.js", "nextjs", "react", "laravel", "php", "full stack", "full-stack", "frontend", "front-end", "headless", "web developer", "technical seo", "vue", "nuxt"],
+  "feeds": [
+    { "id": "wwr-fullstack", "name": "We Work Remotely (full-stack)", "type": "rss", "url": "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss", "on": true },
+    { "id": "wwr-frontend", "name": "We Work Remotely (front-end)", "type": "rss", "url": "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss", "on": true },
+    { "id": "remoteok", "name": "Remote OK", "type": "remoteok", "url": "https://remoteok.com/api", "on": true }
+  ]
+}

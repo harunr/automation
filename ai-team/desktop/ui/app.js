@@ -890,6 +890,18 @@
         el("pre", { class: "prev body sm", text: d.cv_markdown }),
         d.cv_pdf ? el("button", { class: "s", type: "button", text: "Open the CV (PDF)", onclick: () => call("open_cv", { date: d.date, file: d.file }).catch(() => {}) }) : null));
       if (cvLine) main.append(el("div", { class: d.cv_pdf || (isMail && info.cv_set) ? "sm mut" : "small warn-text", text: cvLine }));
+      if (!isMail) {
+        // Apply pack: a site or form application is yours to submit; everything it asks for is ready to copy.
+        const jobLink = /^https:\/\//.test(d.target_url || "") ? d.target_url : /^https:\/\//.test(d.to || "") ? d.to : "";
+        const cp = async (text, what) => { try { await navigator.clipboard.writeText(text); } catch (_) { const ta = el("textarea", {}); ta.value = text; document.body.append(ta); ta.select(); try { document.execCommand("copy"); } finally { ta.remove(); } } if (window.wtToast) window.wtToast("ok", what + " copied", "Paste it in the application form."); };
+        main.append(el("details", { class: "cv-box apply-pack", open: true }, el("summary", { class: "sm b", text: "Apply pack (you submit it on the site)" }),
+          el("div", { class: "row wrap" },
+            jobLink ? el("button", { class: "s", type: "button", text: "Open the job", onclick: () => openLink(jobLink, false) }) : null,
+            d.body ? el("button", { class: "s", type: "button", text: "Copy the cover letter", onclick: () => cp(d.body, "Cover letter") }) : null,
+            d.cv_pdf ? el("button", { class: "s", type: "button", text: "Open the CV (PDF)", onclick: () => call("open_cv", { date: d.date, file: d.file }).catch(() => {}) }) : null),
+          ...(d.answers || []).map((x) => el("div", { class: "li" }, el("span", { class: "grow col" }, el("span", { class: "sm b", text: x.q }), el("span", { class: "sm" + (/Mosharaf to fill/i.test(x.a) ? " warn-text" : ""), text: x.a || "-" })),
+            x.a && !/Mosharaf to fill/i.test(x.a) ? el("button", { class: "s txt", type: "button", text: "Copy", onclick: () => cp(x.a, "Answer") }) : null))));
+      }
     }
     if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
     if (isWeb) {

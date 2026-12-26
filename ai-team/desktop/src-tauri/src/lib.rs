@@ -216,6 +216,8 @@ struct Draft {
     cv_pdf: String,
     /// The library problem this post, page or email is about (state\\memory\\problems.md).
     problem_id: String,
+    /// job_application on a site or form: likely screening questions with answers ([{ "q", "a" }]).
+    answers: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -895,6 +897,11 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     cv_markdown: jstr(&v, "cv_markdown").chars().take(20000).collect(),
                     cv_pdf: jstr(&v, "cv_pdf"),
                     problem_id: { let p = jstr(&v, "problem_id"); if problem_id_ok(&p) { p } else { String::new() } },
+                    answers: v.get("answers").and_then(|a| a.as_array()).map(|a| a.iter().take(12).filter_map(|x| {
+                        let q: String = jstr(x, "q").chars().take(300).collect();
+                        let an: String = jstr(x, "a").chars().take(1500).collect();
+                        if q.is_empty() { None } else { Some(serde_json::json!({ "q": q, "a": an })) }
+                    }).collect()).unwrap_or_default(),
                 }),
                 Err(e) => out.push(Draft {
                     date: date.clone(),
@@ -925,6 +932,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     cv_markdown: String::new(),
                     cv_pdf: String::new(),
                     problem_id: String::new(),
+                    answers: vec![],
                 }),
             }
         }
