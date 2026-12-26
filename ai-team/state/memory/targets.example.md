@@ -4,3 +4,5 @@
 - LinkedIn posts: <n>
 - Job applications: <n>
 - Calls booked: <n>
+- Replies: <n>
+- Clients won: <n>

@@ -315,6 +315,12 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Weekly results scorecard (Saturday, and Count now on the Work tab):** `scorecard.ps1` counts, from the logs and
+  not by AI, emails sent, replies, calls or meetings booked, clients won, posts published, job applications and
+  LinkedIn requests, this week and the 90-day plan so far (from `PLAN_START`, default 2026-12-01), against the weekly
+  targets in `state\memory\targets.md`. It shows on the Work tab ("This week's results", with I booked a call and
+  I won a client buttons), goes to Outcomora's Automation page (agent "scorecard") and to Telegram; lead-data-ads
+  then adds the best and worst channel and one change to try.
 - **Failure alerts on your phone:** every failure alert says what failed and the next step, goes to Telegram
   (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and shows on Outcomora's Automation page as agent "alerts". It covers
   lead runs that failed on every engine, a failed step in a scheduled run, site pushes, Facebook posts, images,

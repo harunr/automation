@@ -2420,6 +2420,8 @@
     connected: { label: "Sent a LinkedIn request", short: "LinkedIn request", fields: [["url", "Profile link (https://...) *"], ["name", "Name"], ["company", "Company"]] },
     hunt: { label: "Bid or DM (client hunt)", short: "Client hunt", fields: [["platform", "Platform *", "Upwork", ["Upwork", "Fiverr", "LinkedIn", "Facebook group", "Marketplace", "Other"]], ["lead", "Lead or job *"], ["link", "Link"], ["action", "What you did", "Bid or DM"], ["next_date", "Next date", "", "date"], ["notes", "Notes"]] },
     seo: { label: "SEO task done", short: "SEO", fields: [["site", "Site *", SITES[0], SITES], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
+    call: { label: "Booked a call or meeting", short: "Call booked", fields: [["lead", "With whom *"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["next_date", "Call date", "", "date"], ["notes", "Notes"]] },
+    won: { label: "Won a client", short: "Client won", fields: [["lead", "Client *"], ["company", "Company"], ["platform", "From", "Email", ["Email", "LinkedIn", "Upwork", "WhatsApp", "Referral", "Other"]], ["notes", "What they bought"]] },
     client_work: { label: "Client work done", short: "Client work", fields: [["site", "Client or site *"], ["task", "Task *"], ["link", "Link or PR"], ["hours", "Hours"], ["notes", "Notes"]] },
   };
   let workEntries = [];
@@ -2726,6 +2728,25 @@
     }) : [el("li", { class: "muted", text: "No notes or comments yet. The morning plan makes them, or press Make the pack now." })]));
   }
   workLoaders.push(loadLinkedInPack);
+  // This week's results (scorecard.ps1): one row per measure, this week and the 90-day plan so far, against targets.
+  async function loadScorecard() {
+    let s = null;
+    try { s = await invoke("get_scorecard"); } catch (_) { s = null; }
+    if (!s || !s.rows) { $("sc-sum").textContent = "Not counted yet"; $("sc-table").replaceChildren(el("tr", {}, el("td", { class: "muted", text: "Press Count now, or wait for Saturday's run." }))); return; }
+    $("sc-sum").textContent = `${s.from} to ${s.to}, plan day ${s.plan_day} of 90`;
+    const head = el("tr", {}, ...["Measure", "This week", "Target", "Plan so far"].map((h) => el("th", { text: h })));
+    $("sc-table").replaceChildren(head, ...s.rows.map((r) => {
+      const t = r.week_target;
+      const tone = t == null ? "" : r.week >= t ? "ok" : r.week >= t / 2 ? "warn-text" : "bad";
+      return el("tr", {}, el("td", { text: r.label }), el("td", { class: tone, text: String(r.week) }), el("td", { class: "mut", text: t == null ? "not set" : String(t) }),
+        el("td", { text: String(r.plan) + (r.plan_target != null ? " / " + r.plan_target : "") }));
+    }));
+    if (!s.targets_set) $("sc-sum").textContent += " · set your weekly targets in targets.md";
+  }
+  workLoaders.push(loadScorecard);
+  $("sc-run").addEventListener("click", () => runScript("scorecard", "count this week's results").catch(() => {}));
+  $("sc-call").addEventListener("click", () => openDidForm("call"));
+  $("sc-won").addEventListener("click", () => openDidForm("won"));
   $("li-save").addEventListener("click", async () => {
     try { const n = await invoke("save_linkedin_links", { text: $("li-paste").value }); $("li-paste").value = ""; $("li-status").textContent = "Saved as " + n + "."; }
     catch (e) { $("li-status").textContent = String(e); }

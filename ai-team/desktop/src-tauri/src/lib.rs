@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("scorecard", "Count this week's results: emails, replies, calls, clients, posts, job applications against your targets"),
     ("video-pack", "Make the production folders of approved video scripts (script, shots, voiceover text, YouTube details)"),
     ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
@@ -3410,6 +3411,16 @@ fn problem_usage(t: &Path) -> serde_json::Map<String, serde_json::Value> {
     m.into_iter().map(|(k, v)| (k, serde_json::json!(v))).collect()
 }
 
+/// The newest weekly results (outbox\\reports\\<date>-scorecard.json from scorecard.ps1), or Null.
+#[tauri::command]
+fn get_scorecard(app: AppHandle, state: State<AppState>) -> serde_json::Value {
+    let dir = team(&app, &state).join("outbox").join("reports");
+    let mut names: Vec<String> = fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.len() == 26 && n.ends_with("-scorecard.json") && valid_date(&n[..10])).collect()).unwrap_or_default();
+    names.sort();
+    names.last().map(|n| read_json_bom(&dir.join(n))).unwrap_or(serde_json::Value::Null)
+}
+
 #[tauri::command]
 fn get_problems(app: AppHandle, state: State<AppState>) -> Result<serde_json::Value, String> {
     let t = team(&app, &state);
@@ -4059,6 +4070,8 @@ const WORK_KINDS: &[(&str, &str)] = &[
     ("hunt", "work_hunt"),
     ("seo", "work_seo"),
     ("client_work", "work_seo"),
+    ("call", "work_hunt"),
+    ("won", "work_hunt"),
     ("lead", "work_lead"),
 ];
 /// Fields a work entry may carry (anything else is dropped).
@@ -4113,6 +4126,7 @@ fn build_work_entry(kind: &str, fields: &serde_json::Value, now: chrono::DateTim
         "hunt" => &["platform", "lead"],
         "seo" | "client_work" => &["site", "task"],
         "lead" => &["company"],
+        "call" | "won" => &["lead"],
         _ => &[],
     };
     for n in need {
@@ -4998,6 +5012,7 @@ pub fn run() {
             open_project_folder,
             set_target_paused,
             set_target_publish,
+            get_scorecard,
             set_draft_image_note,
             make_draft_images,
             image_preview,
