@@ -879,6 +879,7 @@
     if (isMail) main.append(el("h2", { class: "subject", text: d.to_name || d.to }));
     if (d.why) main.append(el("p", { class: "sm mut why" }, el("span", { class: "b ink", text: "Why it was made. " }), el("span", { text: d.why })));
     if (d.note) main.append(el("div", { class: "small warn-text", text: "Check: " + d.note }));
+    if (d.kind === "facebook_post") main.append(el("div", { class: "xs mut", text: info.fb_ready ? "Approve posts it on your Facebook Page about 2 minutes later (2 a day at most)." : "Facebook Page publishing is off (see the setup checklist): approve it, post it yourself, then press I posted it." }));
     if (d.problem_id) main.append(el("div", { class: "xs mut", text: "Problem it names: " + d.problem_id + " (Work > Problems we solve)" }));
     if (d.kind === "job_application") {
       const cvLine = d.cv_pdf ? "This tailored CV goes with it. Check it as well as the email."
@@ -1036,6 +1037,7 @@
     if (reason && window.wtToast) window.wtToast("ok", "Rejected", `${shortOf(d.agent)} reads your reason next time: ${reason}`);
     if (status === "Approved" && isMailDraft(d) && approveMode() !== "send") scheduleAutoZoho();
     if (status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision")) scheduleSitePush(d);
+    if (status === "Approved" && d.kind === "facebook_post" && info.fb_ready) scheduleFbPush();
     loadDrafts();
   }
 
@@ -1055,6 +1057,18 @@
     siteTimer = setTimeout(function tryRun() {
       if (currentRun != null) { siteTimer = setTimeout(tryRun, 30000); return; }
       runScript("push-target-drafts", "approved website drafts go to their site (automatic)").catch(() => {});
+    }, 120000);
+  }
+
+  // Facebook Page: 2 minutes after you approve a facebook_post (your Undo window) it is published to your Page.
+  let fbTimer = null;
+  function scheduleFbPush() {
+    if (info.outcomora_mode) return;
+    out("Approved. In about 2 minutes it is posted on your Facebook Page. Undo on the draft stops it until then.", "sys");
+    clearTimeout(fbTimer);
+    fbTimer = setTimeout(function tryRun() {
+      if (currentRun != null) { fbTimer = setTimeout(tryRun, 30000); return; }
+      runScript("fb-publish", "approved Facebook posts go to your Page (automatic)").catch(() => {});
     }, 120000);
   }
 
