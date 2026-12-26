@@ -15,8 +15,9 @@ Write ai-team\outbox\reports\<today>-kpi.json:
 {"date":"yyyy-MM-dd","emails_sent":0,"li_requests":0,"li_posts":0,"job_apps":0,
  "replies":0,"positive_replies":0,"calls_booked":0,"notes":""}
 Only count what you can see. Unknown = 0 and say so in notes.
-Weekly (Saturday): ai-team\outbox\reports\<today>-scorecard.md: week totals vs the targets in
-ai-team\state\memory\targets.md, best and worst channel, one change to try.
+Weekly (Saturday): scorecard.ps1 has already counted the week in ai-team\outbox\reports\<today>-scorecard-numbers.md
+(from the logs, not guessed). Use those numbers as they are and write ai-team\outbox\reports\<today>-scorecard.md:
+the table, the best and worst channel, one change to try next week.
 Ads/analytics: read CSVs in ai-team\inbox\ads\, list changes over 20% week on week, propose
 changes as a report only. Never change a live campaign.
 
