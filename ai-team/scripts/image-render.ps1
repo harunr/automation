@@ -6,7 +6,10 @@
 # card) is added to every prompt of that draft. Only public content: never send private or client-only details.
 #   -Date <yyyy-MM-dd> -File <draft.json>  one draft (the app's Make images button)
 #   no arguments                            every APPROVED post, page or social draft that still lacks its images
-param([string]$Date = '', [string]$File = '')
+#   -Social                                 also today's and yesterday's WAITING social posts (LinkedIn, Facebook Page,
+#                                           personal Facebook), so you see the image when you review them on the PC or
+#                                           the phone and it goes out with the post (social-images.ps1, after each run)
+param([string]$Date = '', [string]$File = '', [switch]$Social)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 function Say([string]$t) { [Console]::Out.WriteLine($t) }
@@ -17,7 +20,8 @@ if ($engine -eq 'none') { Say 'Images are off: set GEMINI_IMAGE_KEY (or GEMINI_A
 $max = 10; if ("$env:IMAGE_DAILY_MAX" -match '^\d{1,3}$') { $max = [int]$env:IMAGE_DAILY_MAX }
 $countF = Join-Path $Team "state\image-usage-$Today.txt"
 $made = if (Test-Path $countF) { @(Get-Content $countF).Count } else { 0 }
-$kinds = @('blog_post', 'landing_page', 'linkedin_post', 'facebook_post', 'blog_revision', 'video_script')
+$kinds = @('blog_post', 'landing_page', 'linkedin_post', 'facebook_post', 'facebook_personal', 'blog_revision', 'video_script')
+$socialKinds = @('linkedin_post', 'facebook_post', 'facebook_personal')
 
 # lower-case words joined by hyphens, a-z and 0-9 only, at most 60 characters: what search engines read best.
 function Get-SeoName([string]$s) {
@@ -28,7 +32,7 @@ function Get-SeoName([string]$s) {
 }
 function Get-Aspect([string]$Kind, [string]$Asked) {
   if (@('1:1', '4:5', '16:9', '9:16', '3:2', '4:3') -contains $Asked) { return $Asked }
-  switch ($Kind) { 'facebook_post' { '4:5' } 'linkedin_post' { '16:9' } default { '16:9' } }
+  switch ($Kind) { { $_ -in 'facebook_post', 'facebook_personal' } { '4:5' } 'linkedin_post' { '16:9' } default { '16:9' } }
 }
 function Invoke-ImageApi([string]$Prompt, [string]$Aspect) {
   if ($engine -eq 'gemini') {
@@ -56,7 +60,21 @@ if ($Date -and $File) {
   $jobs += [pscustomobject]@{ Date = $Date; File = $File }
 } else {
   $csv = Join-Path $Team 'outbox\approvals.csv'
-  if (Test-Path $csv) { $jobs = @(Import-Csv $csv -Encoding UTF8 | Where-Object { $_.Status -eq 'Approved' -and $kinds -contains $_.Kind }) }
+  $csvRows = if (Test-Path $csv) { @(Import-Csv $csv -Encoding UTF8) } else { @() }
+  $jobs = @($csvRows | Where-Object { $_.Status -eq 'Approved' -and $kinds -contains $_.Kind })
+  if ($Social) {
+    $st = @{}; foreach ($r in $csvRows) { if ($r.File) { $st["$($r.Date)|$($r.File)"] = "$($r.Status)" } }
+    foreach ($day in @($Today, (Get-Date).Date.AddDays(-1).ToString('yyyy-MM-dd'))) {
+      $ddir = Join-Path $Team "outbox\drafts\$day"
+      if (-not (Test-Path $ddir)) { continue }
+      foreach ($f in Get-ChildItem $ddir -Filter *.json -File) {
+        if ($f.Name -notmatch '^[A-Za-z0-9._-]{1,150}\.json$') { continue }
+        $s = $st["$day|$($f.Name)"]
+        if ($s -and $s -ne 'Pending') { continue }
+        $jobs += [pscustomobject]@{ Date = $day; File = $f.Name; Social = $true }
+      }
+    }
+  }
 }
 $done = 0; $failed = 0
 foreach ($j in $jobs) {
@@ -65,6 +83,8 @@ foreach ($j in $jobs) {
   $d = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
   $imgs = @($d.images)
   if (-not $imgs.Count -or $kinds -notcontains "$($d.kind)") { continue }
+  if ($j.PSObject.Properties['Social'] -and $socialKinds -notcontains "$($d.kind)") { continue }
+  if ($j.PSObject.Properties['Social'] -and (@($d.risk_flags) | Where-Object { @('invalid', 'injected?') -contains "$_" })) { continue }
   if (@($imgs | Where-Object { $_.prompt -and -not $_.file }).Count -eq 0) { continue }
   $dir = Join-Path $Team "outbox\images\$($j.Date)"; New-Item -ItemType Directory -Force $dir | Out-Null
   $changed = $false
@@ -88,7 +108,7 @@ foreach ($j in $jobs) {
       $im | Add-Member -NotePropertyName engine -NotePropertyValue $engine -Force
       $changed = $true; $done++; $made++
       Add-Content -Path $countF -Value "$($j.File) $name"
-      $where = switch ("$($d.kind)") { 'video_script' { 'YouTube thumbnail (add the big words in thumbnail_text yourself)' } 'linkedin_post' { 'LinkedIn post image (add the alt text when you post)' } 'facebook_post' { 'Facebook post image' } default { if ("$($im.placement)" -eq 'inline') { 'inside the page, where the text says' } else { 'featured image' } } }
+      $where = switch ("$($d.kind)") { 'video_script' { 'YouTube thumbnail (add the big words in thumbnail_text yourself)' } 'linkedin_post' { 'LinkedIn post image (posted with it, alt text as its description, when Outcomora posts it; add it yourself when you post)' } 'facebook_post' { 'Facebook Page post image' } 'facebook_personal' { 'image for your personal Facebook post (you add it when you post)' } default { if ("$($im.placement)" -eq 'inline') { 'inside the page, where the text says' } else { 'featured image' } } }
       $notes.Add("- $name -> $where | alt: $($im.alt) | title: $($im.title)")
       Say "IMAGE $name ($aspect) for $($j.File)"
     } catch {

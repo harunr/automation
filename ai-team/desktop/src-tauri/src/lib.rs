@@ -57,6 +57,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
     ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
+    ("social-images", "Make the images of today's waiting LinkedIn and Facebook posts, so you see them while you review"),
     ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
     ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
@@ -97,6 +98,8 @@ struct Info {
     root_ok: bool,
     today: String,
     outcomora_mode: bool,
+    /// OUTCOMORA_URL and AGENT_TOKEN are both set: the phone sync runs (LinkedIn posts are posted from Outcomora).
+    remote_ready: bool,
     env_found: bool,
     agents: Vec<String>,
     paused: Vec<String>,
@@ -381,7 +384,8 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
     let t = r.join("ai-team");
     // Same test as Use-Outcomora in lib.ps1: both values must be filled.
     let (env_found, url) = env_has_value(&t, "OUTCOMORA_URL");
-    let outcomora = url && env_has_value(&t, "AGENT_TOKEN").1 && read_engines(&t).approvals == "outcomora";
+    let remote_ready = url && env_has_value(&t, "AGENT_TOKEN").1;
+    let outcomora = remote_ready && read_engines(&t).approvals == "outcomora";
     let gemini_key = env_has_value(&t, "GEMINI_API_KEY").1;
     let running = state.running.lock().unwrap().as_ref().map(|j| j.id);
     Info {
@@ -389,6 +393,7 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         root_ok: looks_like_repo(&r),
         today: today(),
         outcomora_mode: outcomora,
+        remote_ready,
         env_found,
         agents: list_agents(&r),
         paused: read_paused(&t),

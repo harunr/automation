@@ -153,7 +153,7 @@ if (Test-Path $appr) {
     $r = $last[$k]
     if (@('Approved', 'InZoho') -notcontains "$($r.Status)") { continue }
     $kind = "$($r.Kind)"
-    if (@('job_application', 'linkedin_post', 'facebook_post', 'linkedin_connect') -notcontains $kind) { continue }
+    if (@('job_application', 'linkedin_post', 'facebook_post', 'facebook_personal', 'linkedin_connect') -notcontains $kind) { continue }
     $d = $null
     try { $d = Get-Content (Join-Path $Team "outbox\drafts\$($r.Date)\$($r.File)") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
     $to = if ($d) { "$($d.to)" } else { "$($r.To)" }
@@ -171,7 +171,7 @@ if (Test-Path $appr) {
       if ($to -match '^https?://') { Add-Event 'connect_approved' "draft|$k" "$($r.Date)" @{ date = "$($r.Date)"; url = $to; name = $toName } }
     } else {
       $hook = "$(@("$body" -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1))".Trim()
-      $platform = if ($kind -eq 'facebook_post') { 'Facebook' } else { 'LinkedIn' }
+      $platform = if ($kind -like 'facebook_*') { 'Facebook' } else { 'LinkedIn' }
       Add-Event 'post_approved' "draft|$k" "$($r.Date)" @{ date = $date; platform = $platform; hook = (Get-Short1 $hook 100) }
     }
   }
@@ -218,10 +218,10 @@ function Add-DraftFields($F, [string]$Day, [string]$File) {
       $F['role'] = Get-Short1 "$($d.subject)" 120
       if (-not $F['platform']) { $F['platform'] = "$($d.channel)" }
     }
-    { $_ -in 'linkedin_post', 'facebook_post' } {
+    { $_ -in 'linkedin_post', 'facebook_post', 'facebook_personal' } {
       $hook = "$(@("$($d.body)" -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1))".Trim()
       $F['hook'] = Get-Short1 $hook 100
-      $F['platform'] = if ("$($d.kind)" -eq 'facebook_post') { 'Facebook' } else { 'LinkedIn' }
+      $F['platform'] = if ("$($d.kind)" -like 'facebook_*') { 'Facebook' } else { 'LinkedIn' }
     }
     'linkedin_connect' { if ($to -match '^https?://') { $F['url'] = $to }; if (-not $F['name']) { $F['name'] = $toName } }
     default { if (-not $F['name'] -and $toName) { $F['name'] = $toName } }

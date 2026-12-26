@@ -166,6 +166,39 @@ if (-not (Use-OutcomoraApprovals)) {
       $bad = @($r.rejected | ForEach-Object { "$_" })
       foreach ($b in $batch) { if ($bad -notcontains $b.source_file) { $mir[$b.pc_ref] = 'Pending'; $res.mirrored++ } }
     }
+    # The image of each waiting social post goes to Outcomora too (one file a post, at most 4 MB), so the phone's
+    # Review queue shows it and the LinkedIn post goes out with it. Sent again only when the image changes.
+    $imgFile = Join-Path $Team 'state\remote-images.json'
+    $sentImg = @{}
+    if (Test-Path $imgFile) { try { (Get-Content $imgFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $sentImg[$_.Name] = "$($_.Value)" } } catch {} }
+    $upN = 0
+    foreach ($ref in @($mir.Keys)) {
+      if ($upN -ge 5 -or -not $seen.ContainsKey($ref)) { continue }
+      $date, $file = $ref -split '\|', 2
+      try { $dd = Get-Content (Join-Path $Team "outbox\drafts\$date\$file") -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+      if (@('linkedin_post', 'facebook_post', 'facebook_personal') -notcontains "$($dd.kind)") { continue }
+      $im = @($dd.images | Where-Object { $_ -and "$($_.file)" }) | Select-Object -First 1
+      if (-not $im -or "$($im.file)" -notmatch '^\d{4}-\d{2}-\d{2}/[A-Za-z0-9._-]{1,120}\.(png|jpe?g|webp)$') { continue }
+      if ($sentImg[$ref] -eq "$($im.file)") { continue }
+      $ip = Join-Path $Team ("outbox\images\" + ("$($im.file)" -replace '/', '\'))
+      if (-not (Test-Path $ip)) { continue }
+      if ((Get-Item $ip).Length -gt 4MB) { Write-Log 'remote' "image of $ref is over 4 MB, not sent to Outcomora"; $sentImg[$ref] = "$($im.file)"; continue }
+      $mime = switch -regex ("$($im.file)") { '\.png$' { 'image/png' } '\.webp$' { 'image/webp' } default { 'image/jpeg' } }
+      $q = 'pc_ref=' + [uri]::EscapeDataString($ref) + '&name=' + [uri]::EscapeDataString(("$($im.file)" -split '/')[-1]) +
+        '&alt=' + [uri]::EscapeDataString((Get-Short1 "$($im.alt)" 300)) + '&title=' + [uri]::EscapeDataString((Get-Short1 "$($im.title)" 200))
+      try {
+        Invoke-RestMethod -Method Post -Uri ($env:OUTCOMORA_URL.TrimEnd('/') + '/api/agent/drafts/image?' + $q) -Headers @{ Authorization = "Bearer $($env:AGENT_TOKEN)" } `
+          -ContentType $mime -Body ([IO.File]::ReadAllBytes($ip)) -TimeoutSec 60 | Out-Null
+        $sentImg[$ref] = "$($im.file)"; $upN++
+      } catch {
+        $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+        if ($code -eq 404) { break }  # Outcomora without image support yet: the posts still go, text only
+        Write-Log 'remote' "image of $ref not sent: $($_.Exception.Message)"
+      }
+    }
+    if ($upN) { $res.images = $upN }
+    $keepI = [ordered]@{}; foreach ($k in @($sentImg.Keys)) { if ($seen.ContainsKey($k)) { $keepI[$k] = $sentImg[$k] } }
+    [IO.File]::WriteAllText($imgFile, ($keepI | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
     if ($changes.Count) {
       $send = @($changes | ForEach-Object { @{ pc_ref = $_.pc_ref; pc_status = $_.pc_status } })
       Invoke-Outcomora 'Post' '/api/agent/drafts/mirror' @{ items = $send } | Out-Null
@@ -186,11 +219,24 @@ if (-not (Use-OutcomoraApprovals)) {
     [IO.File]::WriteAllText($mirFile, ($keepM | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
   } catch { $res.error = (@($res.error, "drafts: $($_.Exception.Message)") | Where-Object { $_ }) -join '; '; Write-Log 'remote' "drafts not mirrored: $($_.Exception.Message)" }
 }
-# 5. LinkedIn posts you approved on Outcomora go out 2 minutes after your Approve (Outcomora decides; off unless
-#    LINKEDIN_AUTO_PUBLISH=true there). This only asks whether one is due.
+# 5. LinkedIn posts you approved (on Outcomora, or here in the app, which tells Outcomora) go out 2 minutes after
+#    Outcomora hears of your Approve, with their image (Outcomora decides; off unless LINKEDIN_AUTO_PUBLISH=true
+#    there). This only asks whether one is due; the posted ones are marked Published here.
 try {
   $li = Invoke-Outcomora 'Post' '/api/agent/linkedin/publish-due' @{}
-  if ($li.published) { $res.linkedin = [int]$li.published; Write-Audit 'linkedin_published' 'lead-marketing' 'outcomora' '' '' "$($li.published) post(s) after your Approve on Outcomora" }
+  if ($li.published) { $res.linkedin = [int]$li.published; Write-Audit 'linkedin_published' 'lead-marketing' 'outcomora' '' '' "$($li.published) post(s) after your Approve" }
+  $pubRefs = @($li.pc_refs | Where-Object { "$_" -match '^\d{4}-\d{2}-\d{2}\|[A-Za-z0-9._-]{1,150}\.json$' })
+  if ($pubRefs.Count) {
+    $lkP = Enter-Lock 'approvals' 2
+    try {
+      $csvP = Join-Path $Team 'outbox\approvals.csv'
+      if (Test-Path $csvP) {
+        $rowsP = @(Import-Csv $csvP -Encoding UTF8); $nP = 0
+        foreach ($r in $rowsP) { if ($pubRefs -contains "$($r.Date)|$($r.File)" -and $r.Kind -eq 'linkedin_post' -and $r.Status -eq 'Approved') { $r.Status = 'Published'; $nP++ } }
+        if ($nP) { $rowsP | Export-Csv $csvP -NoTypeInformation -Encoding UTF8 }
+      }
+    } finally { Exit-Lock $lkP }
+  }
 } catch { $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }; if ($code -ne 404) { Write-Log 'remote' "LinkedIn check: $($_.Exception.Message)" } }
 # 6. -Apply: your phone decisions take effect even while the desktop app is closed.
 if ($Apply -and @($res.decisions).Count -and -not (Test-PausedAll)) {
