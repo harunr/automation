@@ -315,6 +315,11 @@ your Review.
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
+- **Landing and authority pages:** lead-seo drafts kind `landing_page` (page_type landing, service, authority,
+  resource or comparison), at most one a week per project. After your Approve it goes to a WordPress site as a
+  **draft page**, or to an agent-api site that has `pages_url` in targets.json (webtricker.com after its PR #120 is
+  merged and deployed: `https://www.webtricker.com/api/agent/pages`), where it waits in Settings > Services as an AI
+  draft with a Publish button. Other sites: copy it from the Drafts tab. The app never publishes a page.
 - **Facebook Page posts after your Approve:** `fb-publish.ps1` posts each approved facebook_post to your Page through
   Meta's Graph API about 2 minutes after Approve (and after the midday and evening runs), 2 a day at most
   (`FB_DAILY_MAX`), with its image as a photo post when it has one. Off until you set `FB_PUBLISH_ENABLED=true`,

@@ -49,7 +49,7 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
 ## Draft format (one file per item, UTF-8 JSON)
 {
   "agent": "lead-collections",
-  "kind": "email | follow_up | invoice_reminder | whatsapp | linkedin_post | linkedin_comment | linkedin_connect | facebook_post | job_application | chat_reply | blog_post | blog_revision | proposal | citation | listing | pull_request",
+  "kind": "email | follow_up | invoice_reminder | whatsapp | linkedin_post | linkedin_comment | linkedin_connect | facebook_post | job_application | chat_reply | blog_post | blog_revision | landing_page | proposal | citation | listing | pull_request",
   "channel": "zoho | whatsapp | linkedin | facebook | upwork | job_site | chat | website",
   "to": "address, profile URL or empty",
   "to_name": "",
@@ -69,7 +69,13 @@ Website drafts (blog_post, blog_revision) add: "target" (id from config\targets.
 "seo_description" (max 160), "focus_keyword", "excerpt"; "subject" is the title and "body" is the full HTML content (HTML
 is allowed only for these two kinds; no <script>, no iframes, no AggregateRating or Review schema). A blog_revision
 names an existing slug from the target's content list and holds only the fields it changes; "why" says why.
-Website drafts reach the site only as UNPUBLISHED drafts after Mosharaf approves them; he publishes.
+Website drafts reach the site only as UNPUBLISHED drafts after Mosharaf approves them; he publishes (a blog_post can
+publish after his Approve where he turned that on for the target).
+A landing_page draft is one landing, service, authority, resource or comparison page: the website fields above plus
+"page_type"; "subject" is the H1 and "body" is the whole page as HTML sections (the problem, the offer, proof only as
+written in the facts, a short FAQ, one call to action). A resource or authority page exists to earn links: real,
+useful content in the project's field (a guide, a checklist, a glossary, a tools list), no sales copy in its body.
+It always reaches the site as an UNPUBLISHED page draft; Mosharaf publishes it.
 A job_application draft also carries "cv_markdown": the CV tailored to that job, from state\memory\cv-facts.md only.
 The runner flags anything cv-facts.md doesn't show (cv_check, which blocks sending) and prints it to a PDF for review.
 A citation draft (kind citation, channel browser) is one directory or profile listing: "target" (project id),

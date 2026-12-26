@@ -2541,6 +2541,14 @@ fn clean_target_entry(e: &serde_json::Value, schedule: &[String]) -> Result<serd
         }
         out["api_url"] = serde_json::Value::String(api);
     }
+    // Landing and service page drafts go to pages_url (agent-api sites that have one, such as webtricker.com).
+    let pages = s("pages_url");
+    if !pages.is_empty() {
+        if !web_url_ok(&pages) || !pages.starts_with(site_url.as_str()) {
+            return Err("The pages API address has to be on the same site.".into());
+        }
+        out["pages_url"] = serde_json::Value::String(pages);
+    }
     let mut leads = serde_json::Map::new();
     if let Some(m) = e.get("leads").and_then(|l| l.as_object()) {
         for (k, v) in m {
@@ -5278,6 +5286,10 @@ mod tests {
         assert!(clean_target_entry(&api, &[]).is_err());
         api["api_url"] = "https://markupmarvel.com/api/agent/blogs".into();
         assert_eq!(clean_target_entry(&api, &[]).unwrap()["allow"], serde_json::json!(["read", "draft", "revise"]));
+        api["pages_url"] = "https://evil.example/api/agent/pages".into();
+        assert!(clean_target_entry(&api, &[]).is_err());
+        api["pages_url"] = "https://markupmarvel.com/api/agent/pages".into();
+        assert_eq!(clean_target_entry(&api, &[]).unwrap()["pages_url"], "https://markupmarvel.com/api/agent/pages");
         assert!(web_url_ok("http://localhost/works/site") && !web_url_ok("javascript:alert(1)") && !web_url_ok("https://a b"));
     }
 

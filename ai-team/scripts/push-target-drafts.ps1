@@ -8,7 +8,7 @@ Import-Env
 $csv = Join-Path $Team 'outbox\approvals.csv'
 if (-not (Test-Path $csv)) { Write-Host 'No approvals.csv yet.'; return }
 $rows = @(Import-Csv $csv -Encoding UTF8)
-$kinds = @('blog_post', 'blog_revision')
+$kinds = @('blog_post', 'blog_revision', 'landing_page')
 $sent = 0; $dry = 0; $failed = 0; $published = 0
 
 function Read-Draft($Row) {
@@ -44,6 +44,7 @@ foreach ($r in $rows) {
   if (-not (Test-TargetAllows $t $action)) { Write-Host "$($r.File): target $id does not allow '$action', skipped"; Write-Log 'targets' "refused $action on $id ($($r.File))"; continue }
   if (@($d.risk_flags) -contains 'invalid') { Write-Host "$($r.File): marked invalid by the checker, skipped"; continue }
   if (@('agent-api', 'wordpress') -notcontains "$($t.adapter)") { Write-Host "$($r.File): $id has no write access (adapter $($t.adapter)); copy the approved draft from the Drafts tab and paste it into the site yourself"; continue }
+  if ($r.Kind -eq 'landing_page' -and "$($t.adapter)" -eq 'agent-api' -and "$($t.pages_url)" -notmatch '^https?://') { Write-Host "$($r.File): $id takes no pages through its API yet (no pages_url); copy the approved page from the Drafts tab and build it in the site yourself"; continue }
   $payload = Get-Payload $d
   if ($r.Kind -eq 'blog_revision' -and -not $d.slug) { Write-Host "$($r.File): revision has no slug, skipped"; continue }
 
@@ -58,6 +59,14 @@ foreach ($r in $rows) {
         $key = [Environment]::GetEnvironmentVariable("$($t.key_env)")
         if (-not $key) { throw "$($t.key_env) is not set in config\.env" }
         $h = @{ Authorization = "Bearer $key" }
+        if ($r.Kind -eq 'landing_page') {
+          # Pages go to the site's pages endpoint (pages_url in targets.json, e.g. .../api/agent/pages), always unpublished.
+          if ("$($t.pages_url)" -notmatch '^https?://') { throw "this site has no pages endpoint (pages_url in targets.json); copy the page from the Drafts tab instead" }
+          $pp = Get-Payload $d; $pp.pageType = "$($d.page_type)"
+          $res = Send-Json 'Post' "$($t.pages_url)" $h $pp
+          $where = if ($res.adminPath) { "$($t.site_url)$($res.adminPath)" } else { "$($t.site_url)" }
+          break
+        }
         $res = if ($action -eq 'draft') { Send-Json 'Post' "$($t.api_url)" $h $payload } else { Send-Json 'Put' "$($t.api_url)/$($d.slug)" $h $payload }
         $where = if ($res.adminPath) { "$($t.site_url)$($res.adminPath)" } else { "$($t.site_url)" }
       }
@@ -67,9 +76,17 @@ foreach ($r in $rows) {
         $h = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${u}:$pw")) }
         # WordPress: always a NEW post with status draft. A revision becomes a separate draft titled "Revision: ...".
         $title = if ($action -eq 'revise') { "Revision: $($payload.title) ($($d.slug))" } else { $payload.title }
+        if ($r.Kind -eq 'landing_page') {
+          # A landing or authority page is always a draft PAGE in WordPress; you publish it there after a look.
+          $pg = [ordered]@{ title = $title; content = $payload.content; status = 'draft' }
+          if ($d.slug) { $pg.slug = "$($d.slug)" }
+          $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/pages" $h $pg
+          $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
+          break
+        }
         # Publish after your Approve (Settings > Targets): a new post goes up published, 2 a day at most; a revision
         # always stays a separate draft for you.
-        $wpPublish = $action -eq 'draft' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
+        $wpPublish = $action -eq 'draft' -and $r.Kind -eq 'blog_post' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
         $wpBody = [ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = $(if ($wpPublish) { 'publish' } else { 'draft' }) }
         if ($d.slug -and $action -eq 'draft') { $wpBody.slug = "$($d.slug)" }
         $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h $wpBody
@@ -86,7 +103,7 @@ foreach ($r in $rows) {
     Write-Log 'targets' "sent $action $id $($r.File)"
     Write-Audit 'site_push' $r.Agent $t.adapter $id $r.File "$action, unpublished"
     # Publish after your Approve: only a new post, only where you allowed it for this target.
-    if ($action -eq 'draft' -and "$($t.adapter)" -eq 'agent-api' -and (Test-TargetAllows $t 'publish') -and "$($res.slug)" -match '^[a-z0-9-]{1,120}$') {
+    if ($action -eq 'draft' -and $r.Kind -eq 'blog_post' -and "$($t.adapter)" -eq 'agent-api' -and (Test-TargetAllows $t 'publish') -and "$($res.slug)" -match '^[a-z0-9-]{1,120}$') {
       try {
         $pub = Send-Json 'Post' "$($t.api_url)/$($res.slug)/publish" $h ([ordered]@{ agent = "$($d.agent)"; approval_ref = "$($r.Date)|$($r.File)" })
         if ($pub.published) {
