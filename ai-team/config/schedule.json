@@ -6,6 +6,7 @@
       "zoho-fetch-inbox.ps1",
       "zoho-sync-outreach.ps1",
       "zoho-check.ps1",
+      "pipeline.ps1",
       "whatsapp-candidates.ps1"
     ],
     "agents": [
@@ -98,7 +99,8 @@
   "night": {
     "before": [
       "zoho-sync-outreach.ps1",
-      "zoho-check.ps1"
+      "zoho-check.ps1",
+      "pipeline.ps1"
     ],
     "agents": [
       {
