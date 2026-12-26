@@ -58,6 +58,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
     ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
     ("go-live", "Go-live check: one safe, read-only test of each service (Zoho, Outcomora and LinkedIn, Facebook, Google, YouTube, images, ElevenLabs, Telegram, your sites)"),
+    ("go-live-daily", "Morning go-live check: alerts for a service that stopped working and for a key that runs out within 7 days"),
     ("go-live-samples", "Go-live check with samples: also one test image, one short voice sample and one Telegram message to you (nothing public)"),
     ("social-images", "Make the images of today's waiting LinkedIn and Facebook posts, so you see them while you review"),
     ("fb-publish", "Publish approved Facebook Page posts (needs FB_PUBLISH_ENABLED, FB_PAGE_ID and FB_PAGE_TOKEN)"),
