@@ -1746,6 +1746,34 @@
   const CATEGORIES = [["wordpress", "WordPress site"], ["woocommerce", "WooCommerce store"], ["shopify", "Shopify store"], ["nextjs", "Next.js site"], ["headless-nextjs", "Headless (Next.js + a CMS)"], ["react", "React app or site"], ["vue-nuxt", "Vue or Nuxt"], ["laravel", "Laravel"], ["php", "PHP (custom)"], ["nodejs", "Node.js / NestJS"], ["webflow", "Webflow"], ["framer", "Framer"], ["site-builder", "Wix, Squarespace or another builder"], ["web-app", "Web application"], ["saas", "SaaS product"], ["mobile-app", "Mobile app"], ["api", "API or integration"], ["software", "Other software"], ["seo-only", "SEO or marketing only (no build)"], ["other", "Other"]];
   const catLabel = (c) => (CATEGORIES.find((x) => x[0] === c) || [c, ""])[1];
   const NO_SITE_CATS = ["web-app", "saas", "mobile-app", "api", "software", "other"];
+  // Citations: your business details and each directory listing; the Sunday check compares them (citations-check.ps1).
+  async function fillCitations(p) {
+    const box = $("pj-cit"); if (!box) return;
+    const c = await invoke("get_citations", { id: p.id });
+    const res = {}; for (const r of (c.check && c.check.results) || []) res[r.dir] = r;
+    $("pj-cit-sub").textContent = c.check && c.check.date ? "checked " + c.check.date : "not checked yet";
+    const napIn = {};
+    const napRow = [["name", "Business name"], ["address", "Street address"], ["city", "City"], ["postcode", "Postcode"], ["phone", "Phone"]].map(([k, label]) => {
+      const i = el("input", { type: "text", maxlength: "160" }); i.value = (c.nap && c.nap[k]) || ""; napIn[k] = i; return el("label", { class: "lab" }, label, i); });
+    const urlIn = {};
+    const chip = (st) => st === "ok" ? "s-done" : st === "details differ" || st === "listing gone" ? "s-blocked" : st === "no listing" ? "s-needs" : "s-pending";
+    const rows = (c.directories || []).map((d) => {
+      const i = el("input", { type: "url", placeholder: "https://... your listing on " + d.name }); i.value = (c.listings && c.listings[d.id] && c.listings[d.id].url) || ""; urlIn[d.id] = i;
+      const r = res[d.id];
+      const st = r ? r.status + (r.missing && r.missing.length ? ": " + r.missing.join(", ") : "") : (d.check === "hand" ? "check by hand" : "not checked");
+      return el("div", { class: "li" }, el("span", { class: "sm b", style: "min-width:11em", text: d.name }), el("span", { class: "grow" }, i), el("span", { class: "st-chip " + chip(r ? r.status : ""), text: st }));
+    });
+    const msg = el("span", { class: "small" });
+    box.append(el("p", { class: "sm mut", text: "The details every listing should show, exactly as on your site. The Sunday run opens each listing that can be read without a sign-in and compares; a difference becomes a to-do for lead-seo, who drafts the corrected listing text. Editing a profile or opening an account stays yours." }),
+      el("div", { class: "grid2" }, ...napRow), ...rows,
+      el("div", { class: "row" },
+        el("button", { class: "primary s", type: "button", text: "Save citations", onclick: async () => {
+          const listings = {}; for (const k in urlIn) listings[k] = urlIn[k].value.trim();
+          const nap = {}; for (const k in napIn) nap[k] = napIn[k].value;
+          try { await invoke("save_citations", { id: p.id, nap, listings }); msg.textContent = "Saved."; } catch (err) { msg.textContent = String(err); }
+        } }),
+        el("button", { class: "s", type: "button", "data-runs": "1", text: "Check listings now", onclick: () => runScript("citations-check", "check the directory listings").catch(() => {}) }), msg));
+  }
   function goalForTask(p) {
     const g = String(p.m.goal || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join("; ").replace(/\.$/, "");
     const cat = p.m.category ? ` (project category: ${catLabel(p.m.category)})` : "";
@@ -2052,7 +2080,9 @@
               el("button", { class: "s", type: "button", "data-runs": "1", text: "Check SEO now", title: "Search Console this week against last week, index status, and the live pages. Read only; changes nothing on the site.", onclick: () => runScript("seo-daily", "check SEO for the site projects").catch(() => {}) }),
               docBtn("seo-daily", "Read the last SEO check"))))),
     ];
+    if (seo || p.m.url || (p.t && p.t.site_url)) page.push(el("section", { class: "card col", id: "pj-cit" }, el("div", { class: "head" }, el("h2", { text: "Citations" }), el("span", { class: "sm mut", id: "pj-cit-sub" }))));
     $("pj-page").replaceChildren(...page);
+    if ($("pj-cit")) fillCitations(p).catch(() => {});
     invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });
     if (p.t) invoke("read_board", { target: p.id }).then((b) => {
       const lines = (b && b.lines ? b.lines : []).slice(-8).reverse(), notes = (b && b.notes ? b.notes : []).slice(-5).reverse();
