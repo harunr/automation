@@ -682,3 +682,42 @@ function Get-TodoRules {
   }
   return $r
 }
+
+# Emails that went to each address in the last $Days days: approvals.csv (Sent or In Zoho), the app's daily sent
+# logs and outreach.md (your Zoho Sent). Address (lower case) -> newest @{ date; file }.
+function Get-RecentMail([int]$Days = 30) {
+  $cut = (Get-Date).Date.AddDays(-$Days).ToString('yyyy-MM-dd')
+  $m = @{}
+  $add = { param($a, $dt, $f) $a = "$a".Trim().ToLower(); if ($a -notmatch '@' -or "$dt" -lt $cut) { return }; if (-not $m.ContainsKey($a) -or "$dt" -ge $m[$a].date) { $m[$a] = @{ date = "$dt"; file = "$f" } } }
+  $csv = Join-Path $Team 'outbox\approvals.csv'
+  if (Test-Path $csv) { foreach ($r in @(Import-Csv $csv -Encoding UTF8)) { if (@('Sent', 'InZoho') -contains "$($r.Status)") { & $add $r.To $r.Date $r.File } } }
+  for ($i = 0; $i -le $Days; $i++) {
+    $day = (Get-Date).Date.AddDays(-$i).ToString('yyyy-MM-dd')
+    $f = Join-Path $Team "state\sent-$day.txt"
+    if (Test-Path $f) { foreach ($line in Get-Content $f -Encoding UTF8) { $p = @("$line".Trim([char]0xFEFF).Trim() -split '\s+'); if ($p.Count -ge 2) { & $add $p[1] $day $(if ($p.Count -ge 3) { $p[2] } else { '' }) } } }
+  }
+  $log = Join-Path $Team 'state\memory\outreach.md'
+  if (Test-Path $log) {
+    foreach ($line in Get-Content $log -Encoding UTF8) {
+      if ($line -notmatch '^\s*\|') { continue }
+      $c = $line.Trim().Trim('|').Split('|') | ForEach-Object { $_.Trim() }
+      if ($c.Count -ge 3 -and $c[0] -match '^\d{4}-\d{2}-\d{2}$' -and $c[2] -match '@') { & $add $c[2] $c[0] '' }
+    }
+  }
+  return $m
+}
+
+# A first email (kind email, not "Re:") to an address that already got one in the last 30 days and has not written
+# back since: returns that earlier mail (@{ date; file }), else $null. Follow-ups, invoice reminders and replies pass.
+function Get-RepeatMail($D, [string]$File, $Recent = $null) {
+  if ("$($D.kind)" -ne 'email' -or "$($D.to)" -notmatch '@' -or "$($D.subject)" -match '^\s*(re|aw|sv)\s*:') { return $null }
+  if ($null -eq $Recent) { $Recent = Get-RecentMail }
+  $a = "$($D.to)".Trim().ToLower()
+  $prev = $Recent[$a]
+  if (-not $prev -or ($File -and $prev.file -eq $File)) { return $null }
+  $zc = Join-Path $Team 'state\zoho-check.json'
+  if (Test-Path $zc) {
+    try { foreach ($r in @((Get-Content $zc -Raw -Encoding UTF8 | ConvertFrom-Json).replied)) { if ("$($r.email)".ToLower() -eq $a -and "$($r.date)" -ge $prev.date) { return $null } } } catch {}
+  }
+  return $prev
+}

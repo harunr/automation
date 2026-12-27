@@ -896,6 +896,23 @@ if ($newDrafts.Count) {
         $toLow = "$($d.to)".Trim().ToLower()
         if ($script:secondVersions.ContainsKey($p)) { $dupNote = "new version of $($script:secondVersions[$p]); approve only one" }
         elseif ($openEmail.ContainsKey($toLow)) { $dupNote = "another email to $toLow is already waiting or approved ($($openEmail[$toLow]))" }
+        # One pitch per person: a new first email (not a follow-up, not a reply) to someone who already has one
+        # waiting, approved or sent (in the last 30 days, without a reply since) is not kept. It moves to the day's
+        # skipped folder, so it never reaches Review. On 27 Dec two pitches to one address were waiting at once.
+        $prevMail = $null
+        if (-not $script:secondVersions.ContainsKey($p) -and "$($d.kind)" -eq 'email' -and "$($d.subject)" -notmatch '^\s*(re|aw|sv)\s*:') {
+          if ($null -eq $script:recentMail) { $script:recentMail = Get-RecentMail }
+          $prevMail = Get-RepeatMail $d (Split-Path $p -Leaf) $script:recentMail
+          if (-not $prevMail -and $openEmail.ContainsKey($toLow)) { $prevMail = @{ date = 'waiting'; file = $openEmail[$toLow] } }
+        }
+        if ($prevMail) {
+          $skipDir = Join-Path (Split-Path $p) 'skipped'
+          New-Item -ItemType Directory -Force $skipDir | Out-Null
+          Move-Item -LiteralPath $p -Destination (Join-Path $skipDir (Split-Path $p -Leaf)) -Force
+          Say "SKIPPED: $(Split-Path $p -Leaf): $toLow already has an email ($($prevMail.date) $($prevMail.file)); a second pitch is not kept."
+          Write-Audit 'draft_skipped' $Agent $used $Target (Split-Path $p -Leaf) "second email to $toLow"
+          continue
+        }
         $openEmail[$toLow] = Split-Path $p -Leaf
       }
       if ($dupNote) {
