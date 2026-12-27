@@ -4,11 +4,19 @@
 # (WebtrickerAI:GSC_REFRESH_TOKEN). The token is never printed. Scope: webmasters.readonly (it can't change anything).
 # -For youtube: the same sign-in for YouTube uploads (scope youtube, saved as WebtrickerAI:YT_REFRESH_TOKEN). Sign in
 # with the Google account that owns the channel and pick the channel (Mystery 99) when Google asks which one.
-param([ValidateSet('gsc', 'youtube')][string]$For = 'gsc')
+# -For youtube -Channel <id>: the sign-in for another channel in config\video-series.json (saved under its token_env).
+param([ValidateSet('gsc', 'youtube')][string]$For = 'gsc', [string]$Channel = '')
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 $yt = $For -eq 'youtube'
 $tokName = if ($yt) { 'YT_REFRESH_TOKEN' } else { 'GSC_REFRESH_TOKEN' }
+if ($yt -and $Channel) {
+  $ch = (Get-Content (Join-Path $Team 'config\video-series.json') -Raw -Encoding UTF8 | ConvertFrom-Json).channels.$Channel
+  if (-not $ch) { throw "No channel '$Channel' in config\video-series.json." }
+  if ("$($ch.token_env)" -notmatch '^YT_REFRESH_TOKEN[A-Z0-9_]*$') { throw "Channel '$Channel' needs a token_env such as YT_REFRESH_TOKEN_$($Channel.ToUpper() -replace '[^A-Z0-9]', '_')." }
+  $tokName = "$($ch.token_env)"
+  Write-Host "Sign in with the Google account that owns $($ch.name), and pick that channel when Google asks."
+}
 $scope = if ($yt) { 'https://www.googleapis.com/auth/youtube' } else { 'https://www.googleapis.com/auth/webmasters.readonly' }
 if (-not $env:GSC_CLIENT_ID -or -not $env:GSC_CLIENT_SECRET) { throw 'Put GSC_CLIENT_ID and GSC_CLIENT_SECRET in config\.env first (Google Cloud > APIs and services > Credentials > OAuth client, type Desktop app).' }
 $port = Get-Random -Minimum 49200 -Maximum 49900

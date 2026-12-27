@@ -148,6 +148,12 @@ if ($Agent -like 'lead-*' -and (Test-Path $planFile)) {
   } catch { Say "  could not read today-plan.json: $($_.Exception.Message)" }
 }
 if ($memory) { Say "MEMORY: $(@($memory -split "`n").Count - 1) note line(s) from team-notes.md" }
+# Playbooks (ai-team\skills\<lead>): Claude gets the list and opens the one that fits; other engines get the best one
+# or two inline. Files this lead read last time and that have not changed are named, so Claude can skip them.
+$playbooks = Get-Playbooks $Agent $Task
+if (@($playbooks.all).Count) { Say "PLAYBOOKS: $(@($playbooks.all).Count) for $Agent$(if (@($playbooks.picked).Count) { "; best fit: $((@($playbooks.picked) | ForEach-Object { Split-Path $_.path -Leaf }) -join ', ')" })" }
+$unchanged = Get-UnchangedHint $Agent
+function Get-PlaybookBlock { return (Get-PlaybookText $playbooks) }
 # Version for engines that may not get private data (free keys, FreeLLMAPI): no email addresses, and only this
 # agent's own lines plus NOTEs.
 function Get-MemoryBlock([bool]$Private) {
@@ -428,9 +434,10 @@ function Invoke-Claude {
   $extras = Get-TeamClaudeExtras
   if ($extras.mcp) { $claudeArgs += @('--mcp-config', $extras.mcp) }
   foreach ($pd in $extras.plugins) { $claudeArgs += @('--plugin-dir', $pd) }
-  if ($memory) {
+  $sys = (@($memory, (Get-PlaybookIndex $playbooks), $unchanged) | Where-Object { $_ }) -join "`n`n"
+  if ($sys) {
     $memFile = Join-Path $logDir "$Agent-memory.md"
-    [IO.File]::WriteAllText($memFile, $memory, (New-Object System.Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText($memFile, $sys, (New-Object System.Text.UTF8Encoding $false))
     $claudeArgs += @('--append-system-prompt-file', $memFile)
   }
   # Valued flags: an older Claude Code that does not know one is run again without it (and its value).
@@ -552,6 +559,7 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 $(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 
 $(Get-MemoryBlock ($env:GEMINI_SEND_PRIVATE_FILES -eq 'true'))
+$(Get-PlaybookBlock)
 
 ===== PRIVATE FILES (from this PC) =====
 $private
@@ -639,6 +647,7 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 $(Get-Content (Join-Path $Team 'state\memory\decisions.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 
 $(Get-MemoryBlock ($env:AGY_SEND_PRIVATE_FILES -eq 'true'))
+$(Get-PlaybookBlock)
 
 ===== FILES =====
 $private
@@ -706,6 +715,7 @@ $(Get-Content (Join-Path $Team 'RULES.md') -Raw -Encoding UTF8)
 $($public -join "`n`n")
 
 $(Get-MemoryBlock $false)
+$(Get-PlaybookBlock)
 "@
   $base = $env:OMNIROUTE_BASE_URL.TrimEnd('/')
   $model = if ($env:OMNIROUTE_MODEL) { $env:OMNIROUTE_MODEL } else { 'auto' }
@@ -1020,6 +1030,7 @@ Exit-Lock $targetLock
 if ($result) {
   # Shared memory for later runs (every engine): what was done and which drafts were made.
   try { Add-TeamNotes $Agent $used "$($result.text)" $newDrafts } catch { Write-Log 'runner' "team-notes.md not updated: $_" }
+  try { Save-ContextSeen $Agent } catch { Write-Log 'runner' "context-seen not saved: $_" }
 }
 
 if (-not $result) {

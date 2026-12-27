@@ -721,3 +721,85 @@ function Get-RepeatMail($D, [string]$File, $Recent = $null) {
   }
   return $prev
 }
+
+# ---- Playbooks: step-by-step skill files for each lead, in ai-team\skills\<lead>\*.md (and ai-team\skills\shared) ----
+# Line 1 "# Title", then "Use when: phrase, phrase, ..." and "About: one line". Claude runs get only the list and read
+# the one that fits (so a run pays for one playbook, not all); Gemini and FreeLLMAPI runs get the text of the best one
+# or two inline, because they cannot open files.
+function Get-Playbooks([string]$ForAgent, [string]$ForTask) {
+  $dirs = @((Join-Path $Team "skills\$ForAgent"), (Join-Path $Team 'skills\shared'))
+  $task = " $("$ForTask".ToLower()) "
+  $list = New-Object System.Collections.Generic.List[object]
+  foreach ($dir in $dirs) {
+    if (-not (Test-Path $dir)) { continue }
+    foreach ($f in Get-ChildItem $dir -Filter *.md -File | Sort-Object Name) {
+      $head = @(Get-Content $f.FullName -TotalCount 6 -Encoding UTF8)
+      $title = (@($head | Where-Object { $_ -match '^# ' }) | Select-Object -First 1) -replace '^#\s*', ''
+      $when = ((@($head | Where-Object { $_ -match '^Use when:' }) | Select-Object -First 1) -replace '^Use when:\s*', '')
+      $about = ((@($head | Where-Object { $_ -match '^About:' }) | Select-Object -First 1) -replace '^About:\s*', '')
+      $isDefault = [bool](@($head | Where-Object { $_ -match '^Default:\s*yes' }).Count)
+      $score = 0
+      foreach ($w in ($when -split ',')) { $w = $w.Trim().ToLower(); if ($w.Length -ge 3 -and $task.Contains($w)) { $score += 1 + [int]($w.Length / 8) } }
+      $rel = $f.FullName.Substring($Root.Length).TrimStart('\', '/')
+      $shared = ($dir -eq $dirs[1])
+      $list.Add([pscustomobject]@{ path = $rel; full = $f.FullName; title = $title; about = $about; when = $when; score = $(if ($shared) { 0 } else { $score }); default = ($isDefault -and -not $shared) })
+    }
+  }
+  $picked = @($list | Where-Object { $_.score -gt 0 } | Sort-Object -Property score -Descending | Select-Object -First 2)
+  if (-not $picked.Count) { $picked = @($list | Where-Object { $_.default } | Select-Object -First 1) }
+  return [pscustomobject]@{ all = $list.ToArray(); picked = $picked }
+}
+# The list for Claude runs (appended to the system prompt; the files are read only when needed).
+function Get-PlaybookIndex($Pb) {
+  if (-not $Pb -or -not @($Pb.all).Count) { return '' }
+  $lines = @('PLAYBOOKS for your job. Before you start, open the one that fits this task with the Read tool and follow its steps; do not read the others.')
+  foreach ($p in @($Pb.all)) { $lines += "- $($p.full): $($p.title). $($p.about)" }
+  if (@($Pb.picked).Count) { $lines += "Best fit for this task: $((@($Pb.picked) | ForEach-Object { $_.full }) -join ', ')." }
+  return ($lines -join "`n")
+}
+# The text for engines that cannot open files: the best one or two playbooks, at most $Max characters.
+function Get-PlaybookText($Pb, [int]$Max = 9000) {
+  if (-not $Pb -or -not @($Pb.picked).Count) { return '' }
+  $out = New-Object System.Text.StringBuilder
+  foreach ($p in @($Pb.picked)) {
+    $t = Get-Content $p.full -Raw -Encoding UTF8
+    if ($out.Length + $t.Length -gt $Max) { $t = $t.Substring(0, [Math]::Max(0, $Max - $out.Length)) }
+    if (-not $t) { break }
+    [void]$out.Append("===== PLAYBOOK ($($p.path)): follow these steps`n$t`n")
+  }
+  return $out.ToString()
+}
+
+# ---- Files a lead reads each run that have not changed since its last good run (so Claude can skip re-reading) ----
+function Get-ContextFiles([string]$ForAgent) {
+  $cfg = Get-AgentContextConfig
+  $a = $cfg.agents.$ForAgent
+  $files = New-Object System.Collections.Generic.List[string]
+  $mem = Join-Path $Team 'state\memory'
+  foreach ($pat in @($a.memory)) {
+    if (-not $pat -or $pat -eq '*') { continue }
+    foreach ($f in Get-ChildItem $mem -Filter $pat -File -ErrorAction SilentlyContinue) { $files.Add($f.FullName) }
+  }
+  foreach ($x in @('config\video-series.json', 'config\projects.json')) { $p = Join-Path $Team $x; if (Test-Path $p) { $files.Add($p) } }
+  return @($files | Select-Object -Unique)
+}
+function Get-UnchangedHint([string]$ForAgent) {
+  $seenF = Join-Path $Team "state\context-seen\$ForAgent.json"
+  if (-not (Test-Path $seenF)) { return '' }
+  try { $seen = Get-Content $seenF -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return '' }
+  $same = @()
+  foreach ($f in Get-ContextFiles $ForAgent) {
+    $k = $f.Substring($Root.Length).TrimStart('\', '/')
+    $v = $seen.files.$k
+    if ($v -and "$v" -eq "$((Get-Item $f).LastWriteTimeUtc.Ticks)") { $same += $k }
+  }
+  if (-not $same.Count) { return '' }
+  return "UNCHANGED since your last run on $($seen.at): $($same -join ', '). Open these only when this task needs a detail from them; TEAM MEMORY above says what you did last time."
+}
+function Save-ContextSeen([string]$ForAgent) {
+  $dir = Join-Path $Team 'state\context-seen'; New-Item -ItemType Directory -Force $dir | Out-Null
+  $files = [ordered]@{}
+  foreach ($f in Get-ContextFiles $ForAgent) { $files[$f.Substring($Root.Length).TrimStart('\', '/')] = "$((Get-Item $f).LastWriteTimeUtc.Ticks)" }
+  $o = [ordered]@{ at = (Get-Date -Format 'yyyy-MM-dd HH:mm'); files = $files }
+  [IO.File]::WriteAllText((Join-Path $dir "$ForAgent.json"), ($o | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
+}

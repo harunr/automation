@@ -23,6 +23,17 @@ $video = Get-Item (Join-Path $dir 'video.mp4') -ErrorAction SilentlyContinue
 if (-not $video) { $video = Get-ChildItem $dir -File -Include *.mp4, *.mov -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
 if (-not $video) { Say "No finished video yet: save it as video.mp4 in $dir, then press Upload again."; return }
 $meta = Get-Content (Join-Path $dir 'youtube.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+# Which channel: the draft's channel_id, else the channel whose order holds its series. Each channel uploads only
+# with its own YouTube sign-in (token_env), so a series never goes up on another channel.
+$vcfg = $null; try { $vcfg = Get-Content (Join-Path $Team 'config\video-series.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+$chId = "$($d.channel_id)"
+if (-not $chId -and $vcfg -and $vcfg.channels) { foreach ($cp in $vcfg.channels.PSObject.Properties) { if (@($cp.Value.order) -contains "$($d.series)") { $chId = $cp.Name; break } } }
+if (-not $chId) { $chId = 'mystery-99' }
+$ch = if ($vcfg -and $vcfg.channels) { $vcfg.channels.$chId } else { $null }
+if ($vcfg -and $vcfg.channels -and -not $ch) { Say "This video is for channel '$chId', which is not in config\video-series.json. Not uploaded."; return }
+$tokEnv = if ($ch -and $ch.token_env) { "$($ch.token_env)" } else { 'YT_REFRESH_TOKEN' }
+$ytToken = [Environment]::GetEnvironmentVariable($tokEnv)
+if ($ch -and -not $ytToken) { Say "$($ch.name) has no YouTube sign-in yet: run gsc-auth.ps1 -For youtube -Channel $chId once with the account that owns it. Not uploaded."; return }
 $max = 2; if ("$env:VIDEO_DAILY_MAX" -match '^\d{1,2}$') { $max = [int]$env:VIDEO_DAILY_MAX }
 $logF = Join-Path $Team "state\video-uploads-$Today.txt"
 if ((Test-Path $logF) -and @(Get-Content $logF).Count -ge $max) { Say "Daily limit of $max uploads reached; this one waits for tomorrow."; return }
@@ -33,11 +44,11 @@ $did = New-Object System.Collections.Generic.List[string]
 
 # ---- YouTube ----
 if ($d.video_id) { Say "Already on YouTube: https://youtu.be/$($d.video_id)" }
-elseif (-not $env:GSC_CLIENT_ID -or -not $env:GSC_CLIENT_SECRET -or -not $env:YT_REFRESH_TOKEN) { Say 'YouTube is not connected: run gsc-auth.ps1 -For youtube once (see the setup checklist).' }
+elseif (-not $env:GSC_CLIENT_ID -or -not $env:GSC_CLIENT_SECRET -or -not $ytToken) { Say 'YouTube is not connected: run gsc-auth.ps1 -For youtube once (see the setup checklist).' }
 else {
   try {
     $tokenUrl = if ($env:GSC_TOKEN_URL) { $env:GSC_TOKEN_URL } else { 'https://oauth2.googleapis.com/token' }
-    $tok = (Invoke-RestMethod -Method Post -Uri $tokenUrl -Body @{ client_id = $env:GSC_CLIENT_ID; client_secret = $env:GSC_CLIENT_SECRET; refresh_token = $env:YT_REFRESH_TOKEN; grant_type = 'refresh_token' }).access_token
+    $tok = (Invoke-RestMethod -Method Post -Uri $tokenUrl -Body @{ client_id = $env:GSC_CLIENT_ID; client_secret = $env:GSC_CLIENT_SECRET; refresh_token = $ytToken; grant_type = 'refresh_token' }).access_token
     $api = if ($env:YT_API_BASE) { $env:YT_API_BASE.TrimEnd('/') } else { 'https://www.googleapis.com' }
     $privacy = if (@('public', 'unlisted', 'private') -contains "$env:YOUTUBE_PRIVACY") { "$env:YOUTUBE_PRIVACY" } else { 'public' }
     $body = [ordered]@{
