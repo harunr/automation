@@ -818,7 +818,7 @@
     const list = filter === "all" ? mineOnly
       : filter === "done" ? mineOnly.filter((d) => d.status !== "Pending").sort((a, b) => (b.date + b.file).localeCompare(a.date + a.file))
       : mineOnly.filter((d) => d.status === filter);
-    if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; window.wtDraftCounts(n); }
+    if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; n.done = mineOnly.length - (n.Pending || 0); window.wtDraftCounts(n); }
     $("review-sub").textContent = approveMode() === "send"
       ? "Nothing leaves this PC until you approve it. An email you approve is sent from your Zoho 10 seconds later, and Undo stops it."
       : "Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve & send.";
@@ -1065,6 +1065,7 @@
   const pendingSends = {};   // date|file -> { timer, tick, left }
   async function approveAndSend(d) {
     try { await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" }); } catch (_) { return; }
+    refreshGlanceSoon();
     const key = d.date + "|" + d.file;
     const p = pendingSends[key] = { left: SEND_DELAY };
     p.tick = setInterval(() => { p.left--; const x = document.querySelector(`[data-send="${CSS.escape(key)}"]`); if (x) x.textContent = `Sending in ${Math.max(p.left, 0)} s`; }, 1000);
@@ -1112,7 +1113,11 @@
     // A LinkedIn post's Approve (or its Undo) reaches Outcomora within seconds, so its 2-minute wait is your Undo window.
     if (d.kind === "linkedin_post" && info.remote_ready) setTimeout(function again() { if (remoteBusy) { setTimeout(again, 5000); return; } remoteTick(); }, 2000);
     loadDrafts();
+    refreshGlanceSoon();
   }
+  // Today's numbers (its badge, Waiting on you) follow every Approve, Reject or Undo within a second.
+  let glanceSoon = null;
+  function refreshGlanceSoon() { clearTimeout(glanceSoon); glanceSoon = setTimeout(() => { loadGlance().catch(() => {}); }, 600); }
 
   // ---------- automation: website drafts after approving ----------
   // 2 minutes after you approve a website draft (your Undo window) it goes to its site: as an unpublished draft,
@@ -1591,14 +1596,19 @@
     const web = drafts.filter((d) => d.status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")).length;
     const jobs = plan && Array.isArray(plan.items) ? plan.items.filter((i) => i.source === "90d_job").length : 0;
     const badChecks = o && o.checks ? o.checks.filter((c) => !c.ok) : [];
+    // Each line says how many open items it stands for (data-n). The Today badge adds them up, so it drops by one as
+    // soon as you approve, send, reject or finish one. Work the app does by itself after your Approve (Zoho drafts,
+    // website drafts) is shown but not counted.
     const waiting = [];
-    if (pending.length) waiting.push(li(`${pending.length} draft(s) to approve: ` + Object.entries(byAgent).map(([a, n]) => `${a.replace("lead-", "")} ${n}`).join(", "), "warn", () => goTab("drafts")));
-    if (o && o.approved_not_in_zoho) waiting.push(li(`${o.approved_not_in_zoho} approved email(s) not in Zoho yet`, "", () => goTab("drafts")));
-    if (web) waiting.push(li(`${web} approved website draft(s) not sent to the site yet (Settings > Targets)`, "", () => goTab("settings")));
-    if (jobs) waiting.push(li(`${jobs} job application(s) waiting on you in Outcomora 90D`, "", null));
-    if (rel && rel.paused_all) waiting.unshift(li("Pause all is on: nothing runs until you press Resume all (top right).", "bad", null));
-    for (const c of badChecks) waiting.push(li(`Setup: ${c.name}: ${c.note}`, "bad", null));
-    for (const c of selfBad) waiting.push(li(`This PC: ${c.name}: ${c.note}`, "bad", null));
+    const wl = (n, text, cls, onclick) => { const x = li(text, cls, onclick); x.dataset.n = String(n); return x; };
+    const appZoho = autoZohoOn() && !info.outcomora_mode;
+    if (pending.length) waiting.push(wl(pending.length, `${pending.length} draft(s) to approve: ` + Object.entries(byAgent).map(([a, n]) => `${a.replace("lead-", "")} ${n}`).join(", "), "warn", () => goTab("drafts")));
+    if (o && o.approved_not_in_zoho) waiting.push(wl(appZoho ? 0 : o.approved_not_in_zoho, `${o.approved_not_in_zoho} approved email(s) not in Zoho yet` + (appZoho ? " (the app makes them Zoho drafts; one already mailed in the last 30 days stays here)" : ": press Make Zoho drafts from approved in Review"), "", () => goTab("drafts")));
+    if (web) waiting.push(wl(info.outcomora_mode ? web : 0, `${web} approved website draft(s) not sent to the site yet (Settings > Targets)`, "", () => goTab("settings")));
+    if (jobs) waiting.push(wl(jobs, `${jobs} job application(s) waiting on you in Outcomora 90D`, "", null));
+    if (rel && rel.paused_all) waiting.unshift(wl(1, "Pause all is on: nothing runs until you press Resume all (top right).", "bad", null));
+    for (const c of badChecks) waiting.push(wl(1, `Setup: ${c.name}: ${c.note}`, "bad", null));
+    for (const c of selfBad) waiting.push(wl(1, `This PC: ${c.name}: ${c.note}`, "bad", null));
     if (!waiting.length) waiting.push(li("Nothing. You're clear.", "ok"));
     $("g-waiting").replaceChildren(...waiting);
     // Task cards (design): lead and status on top, the text, then the time. Same items as before.
@@ -1626,7 +1636,7 @@
     // Sidebar badges and the next run, from what was just read (design restyle; no new data).
     let due = 0;
     try { const m = await invoke("mail_check"); due = ((m && m.followups) || []).filter((f) => f.due_now).length; } catch (_) { due = 0; }
-    const realWaiting = waiting.filter((x) => !x.classList.contains("ok")).length;
+    const realWaiting = waiting.reduce((sum, x) => sum + (Number(x.dataset.n) || 0), 0);
     $("gc-waiting").textContent = realWaiting ? String(realWaiting) : "";
     $("gc-done").textContent = String(g.done.length);
     $("gc-failed").textContent = String(g.failed.length);
@@ -2168,7 +2178,7 @@
           el("section", { class: "card" }, el("h2", { text: "Next approval" }), pend
             ? el("div", { class: "col" }, el("span", { class: "lead-mark " + (window.wtLeadClass ? window.wtLeadClass(pend.agent) : "") }, el("span", { class: "rh" }), el("span", { text: shortOf(pend.agent) })),
               el("div", {}, el("div", { class: "b", text: pend.subject || pend.kind }), el("p", { class: "sm mut", text: pend.why || "" })),
-              el("div", { class: "row" }, el("button", { class: "primary lg", type: "button", text: "Approve", title: "Marks it approved. Website drafts go to the site as unpublished drafts from Settings > Targets.", onclick: async () => { await call("set_draft_status", { date: pend.date, file: pend.file, status: "Approved", reason: null }); await loadProjects(); } }),
+              el("div", { class: "row" }, el("button", { class: "primary lg", type: "button", text: "Approve", title: "Marks it approved. Website drafts go to the site as unpublished drafts from Settings > Targets.", onclick: async () => { await call("set_draft_status", { date: pend.date, file: pend.file, status: "Approved", reason: null }); await loadProjects(); refreshGlanceSoon(); } }),
                 el("button", { class: "lg", type: "button", text: "Read it", onclick: () => { goTab("drafts"); } })))
             : el("div", { class: "empty", text: p.prop ? "The setup proposal waits in Settings > Targets." : "Nothing waiting." })),
           el("section", { class: "card" }, el("h2", { text: "Team on this project" }), ...(p.leads.length ? p.leads.map((l) => el("div", { class: "li" },
@@ -2594,7 +2604,7 @@
         el("span", {},
           link ? el("button", { text: "Open", onclick: () => openLink(link, true) }) : null,
           done ? null : el("button", { class: "tone t-teal", text: "I applied", onclick: () => openDidForm("applied", { company: d.to_name || "", role: d.subject || "", link, platform: d.channel === "upwork" ? "Upwork" : d.channel || "" }, ref) }),
-          d.status === "Pending" && !done ? el("button", { text: "Skip", title: "Rejects the draft.", onclick: async () => { await call("set_draft_status", { date: d.date, file: d.file, status: "Rejected" }); loadJobs(); } }) : null));
+          d.status === "Pending" && !done ? el("button", { text: "Skip", title: "Rejects the draft.", onclick: async () => { await call("set_draft_status", { date: d.date, file: d.file, status: "Rejected" }); loadJobs(); refreshGlanceSoon(); } }) : null));
     }) : [el("li", { class: "muted", text: "No job application drafts in the last 14 days." })]));
     const draftedLinks = new Set(apps.map((d) => d.target_url || d.to).filter(Boolean));
     // Found jobs as the design's table: role, where, match %, status (drafted, applied or new) and the day found.
