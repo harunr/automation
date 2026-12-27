@@ -71,8 +71,8 @@ is allowed only for these two kinds; no <script>, no iframes, no AggregateRating
 names an existing slug from the target's content list and holds only the fields it changes; "why" says why.
 Website drafts reach the site only as UNPUBLISHED drafts after Mosharaf approves them; he publishes (a blog_post can
 publish after his Approve where he turned that on for the target).
-A video_script draft (kind video_script, channel youtube) is one video for the Mystery 99 channel: "series" (id from
-config\video-series.json), "episode" (number), "subject" = the YouTube title (max 70), "body" = the story in 3 to 6
+A video_script draft (kind video_script, channel youtube) is one video for one YouTube channel: "channel_id" (a channel
+in config\video-series.json "channels"), "series" (a series of that channel), "episode" (number), "subject" = the YouTube title (max 70), "body" = the story in 3 to 6
 sentences, "scenes" = [{ "n", "seconds", "narration", "visual", "camera", "sound" }], "voiceover" = the whole narration
 for ElevenLabs with <break time="1.0s" /> between scenes, "youtube" = { "description", "tags": [...], "category":
 "Entertainment" or "Education", "playlist" }, "facebook_caption", "source" (the public-domain tale it retells, or

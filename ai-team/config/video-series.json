@@ -1,11 +1,53 @@
 {
-  "_help": "Story series for the Mystery 99 channel (lead-video). order = the round robin. source: public-domain (retold in our own words) or original. Edit freely; episodes_done is counted from the drafts, not kept here.",
-  "channel": { "name": "Mystery 99", "url": "https://www.youtube.com/@Rohosso99", "language": "en", "playlist_prefix": "Mystery 99:" },
-  "order": ["arabian-nights", "vikram-betal", "unknown-facts", "sci-fi-mysteries"],
+  "_help": "Video channels and their story series (lead-video). channels: each YouTube channel with its own style, series order (round robin), YouTube sign-in (token_env, made by gsc-auth.ps1 -For youtube -Channel <id>) and status: live = the daily run writes for it; setup = only when a task names it, and nothing uploads until its sign-in exists. A series belongs to one channel only. Learned notes per channel: state\\memory\\video-<channel id>.md. Edit freely; episodes are counted from the drafts.",
+  "channels": {
+    "mystery-99": {
+      "name": "Mystery 99",
+      "url": "https://www.youtube.com/@Rohosso99",
+      "language": "en",
+      "status": "live",
+      "playlist_prefix": "Mystery 99:",
+      "token_env": "YT_REFRESH_TOKEN",
+      "order": [
+        "vikram-betal",
+        "unknown-facts",
+        "sci-fi-mysteries"
+      ],
+      "style": "Calm, curious narrator; mysteries, unknown facts and sci-fi with a twist; dark blue and amber visuals; every claim about the real world has a named source."
+    },
+    "arabian-nights": {
+      "name": "Arabian Nights Tales (name to be decided)",
+      "url": "",
+      "language": "en",
+      "status": "setup",
+      "playlist_prefix": "",
+      "token_env": "YT_REFRESH_TOKEN_ARABIAN_NIGHTS",
+      "order": [
+        "arabian-nights"
+      ],
+      "style": "Warm storyteller in the voice of Scheherazade's frame story; rich desert and palace visuals, lantern light; one tale or tale-within-a-tale per episode; skip graphic violence."
+    }
+  },
   "series": {
-    "arabian-nights": { "title": "Tales of the Thousand and One Nights", "source": "public-domain", "notes": "Scheherazade frame story, retold for a modern audience. Skip tales with graphic violence." },
-    "vikram-betal": { "title": "Vikram and the Vampire (Betal) Riddles", "source": "public-domain", "notes": "Baital Pachisi: each episode is one riddle story; end with Betal's question and pause before the answer." },
-    "unknown-facts": { "title": "Unknown Facts and Real Mysteries", "source": "original", "notes": "Real places, events and unsolved cases. Name sources in the description; say what is proven and what is not." },
-    "sci-fi-mysteries": { "title": "Sci-fi Mysteries", "source": "original", "notes": "Original short sci-fi stories with a twist ending." }
+    "arabian-nights": {
+      "title": "Tales of the Thousand and One Nights",
+      "source": "public-domain",
+      "notes": "Scheherazade frame story, retold for a modern audience. Skip tales with graphic violence."
+    },
+    "vikram-betal": {
+      "title": "Vikram and the Vampire (Betal) Riddles",
+      "source": "public-domain",
+      "notes": "Baital Pachisi: each episode is one riddle story; end with Betal's question and pause before the answer."
+    },
+    "unknown-facts": {
+      "title": "Unknown Facts and Real Mysteries",
+      "source": "original",
+      "notes": "Real places, events and unsolved cases. Name sources in the description; say what is proven and what is not."
+    },
+    "sci-fi-mysteries": {
+      "title": "Sci-fi Mysteries",
+      "source": "original",
+      "notes": "Original short sci-fi stories with a twist ending."
+    }
   }
 }
