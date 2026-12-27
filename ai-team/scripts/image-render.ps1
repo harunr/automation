@@ -1,7 +1,11 @@
 # Renders the images a draft asks for (its "images" list: prompt, file_name, alt, title, placement, aspect) and
 # saves them with SEO-friendly names in outbox\images\<date>\, with IMAGES.md saying which file goes where.
-# Claude cannot draw: images come from Gemini (GEMINI_IMAGE_KEY, or GEMINI_API_KEY) or an image API you add
-# (IMAGE_ENGINE=openai-compatible with IMAGE_API_BASE, IMAGE_API_KEY and IMAGE_MODEL). IMAGE_ENGINE=none turns it off.
+# Engines (IMAGE_ENGINE): gemini (GEMINI_IMAGE_KEY, or GEMINI_API_KEY), openai-compatible (IMAGE_API_BASE,
+# IMAGE_API_KEY, IMAGE_MODEL), claude-card (a design card: Claude, or Gemini text or FreeLLMAPI when Claude is out,
+# writes an HTML card that Edge photographs on this PC; see card-lib.ps1) or none. The design card is the default.
+# When you choose Gemini (or your image API), it goes first: when it fails for an image (quota, rate limit, billing, no
+# image), that image is made as a design card instead, and IMAGES.md says which engine made each file. After 3 quota
+# errors in a day, Gemini is skipped until tomorrow. IMAGE_FALLBACK=none turns the design card fallback off.
 # At most IMAGE_DAILY_MAX (default 10) images a day. Your own instruction for a draft (image_note, set on the draft
 # card) is added to every prompt of that draft. Only public content: never send private or client-only details.
 #   -Date <yyyy-MM-dd> -File <draft.json>  one draft (the app's Make images button)
@@ -12,12 +16,24 @@
 #   -Test                                   the go-live check: one test image in outbox\images\go-live\ (not counted)
 param([string]$Date = '', [string]$File = '', [switch]$Social, [switch]$Test)
 . "$PSScriptRoot\lib.ps1"
+. "$PSScriptRoot\card-lib.ps1"
 Import-Env
 function Say([string]$t) { [Console]::Out.WriteLine($t) }
 $engine = "$env:IMAGE_ENGINE".Trim().ToLower()
 $gKey = if ($env:GEMINI_IMAGE_KEY) { $env:GEMINI_IMAGE_KEY } else { $env:GEMINI_API_KEY }
-if (-not $engine) { $engine = if ($gKey) { 'gemini' } elseif ($env:IMAGE_API_BASE -and $env:IMAGE_API_KEY) { 'openai-compatible' } else { 'none' } }
-if ($engine -eq 'none') { if ($Test) { Write-Output 'IMAGE TEST FAILED images are off (no image key)'; return }; Say 'Images are off: set GEMINI_IMAGE_KEY (or GEMINI_API_KEY), or an image API (IMAGE_ENGINE=openai-compatible, IMAGE_API_BASE, IMAGE_API_KEY, IMAGE_MODEL). See the setup checklist.'; return }
+if ($engine -eq 'card') { $engine = 'claude-card' }
+# The design card is the default: a free Gemini key has no image quota (its answer is 429, limit 0). Gemini images
+# only when you choose them (IMAGE_ENGINE=gemini, after turning on billing in AI Studio); they fall back to the card.
+if (-not $engine) { $engine = if ($env:IMAGE_API_BASE -and $env:IMAGE_API_KEY) { 'openai-compatible' } else { 'claude-card' } }
+if ($engine -eq 'none') { if ($Test) { Write-Output 'IMAGE TEST FAILED images are off (IMAGE_ENGINE=none)'; return }; Say 'Images are off (IMAGE_ENGINE=none in .env).'; return }
+if (@('gemini', 'openai-compatible', 'claude-card') -notcontains $engine) { Say "IMAGE_ENGINE=$engine is not known; using the design card."; $engine = 'claude-card' }
+$quotaF = Join-Path $Team "state\image-quota-$Today.txt"
+$canFall = ("$env:IMAGE_FALLBACK".Trim().ToLower() -ne 'none')
+$firstEngine = $engine
+$script:skipPrimary = $false
+$quotaHits = if (Test-Path $quotaF) { @(Get-Content $quotaF).Count } else { 0 }
+if ($engine -ne 'claude-card' -and $canFall -and $quotaHits -ge 3) { $engine = 'claude-card'; Say "Image engine: design card for the rest of today ($firstEngine answered with a quota error 3 times today)." }
+function Test-QuotaError([string]$m) { return ($m -match '(?i)\b429\b|too many requests|quota|resource.?exhausted|billing|rate.?limit') }
 $max = 10; if ("$env:IMAGE_DAILY_MAX" -match '^\d{1,3}$') { $max = [int]$env:IMAGE_DAILY_MAX }
 $countF = Join-Path $Team "state\image-usage-$Today.txt"
 $made = if (Test-Path $countF) { @(Get-Content $countF).Count } else { 0 }
@@ -35,7 +51,8 @@ function Get-Aspect([string]$Kind, [string]$Asked) {
   if (@('1:1', '4:5', '16:9', '9:16', '3:2', '4:3') -contains $Asked) { return $Asked }
   switch ($Kind) { { $_ -in 'facebook_post', 'facebook_personal' } { '4:5' } 'linkedin_post' { '16:9' } default { '16:9' } }
 }
-function Invoke-ImageApi([string]$Prompt, [string]$Aspect) {
+function Invoke-ImageApi([string]$Prompt, [string]$Aspect, $D = $null, $Im = $null) {
+  if ($engine -eq 'claude-card') { return New-CardImage $D $Im $Aspect }
   if ($engine -eq 'gemini') {
     $model = if ($env:GEMINI_IMAGE_MODEL) { $env:GEMINI_IMAGE_MODEL } else { 'gemini-2.5-flash-image' }
     $base = if ($env:GEMINI_IMAGE_BASE) { $env:GEMINI_IMAGE_BASE.TrimEnd('/') } else { 'https://generativelanguage.googleapis.com/v1beta' }
@@ -57,12 +74,30 @@ function Invoke-ImageApi([string]$Prompt, [string]$Aspect) {
 
 if ($Test) {
   $td = Join-Path $Team 'outbox\images\go-live'; New-Item -ItemType Directory -Force $td | Out-Null
-  try {
-    $img = Invoke-ImageApi 'A clean, modern desk with a laptop showing a tidy website layout, soft morning light, no words or letters.' '16:9'
-    $name = "image-test.$($img.ext)"
-    [IO.File]::WriteAllBytes((Join-Path $td $name), $img.bytes)
-    Write-Output "IMAGE TEST OK $name ($engine, $([Math]::Round($img.bytes.Length / 1024)) KB)"
-  } catch { Write-Output "IMAGE TEST FAILED $(Get-Short1 "$($_.Exception.Message)" 200)" }
+  $testDraft = [pscustomobject]@{ kind = 'linkedin_post'; subject = 'Image test for the Webtricker AI team'; body = 'A short test post: the AI team makes the image of each post before you review it, so you see it on the card.'; image_note = '' }
+  $testImg = [pscustomobject]@{ prompt = 'A clean, modern desk with a laptop showing a tidy website layout, soft morning light.'; alt = 'Test image for the AI team'; title = 'Your posts now come with their image' }
+  $ok = @()
+  # With the design card as engine, a Gemini key is still tried once here, only to show whether it can make images.
+  $checkOnly = $false
+  if ($engine -eq 'claude-card' -and $gKey) { $engine = 'gemini'; $checkOnly = $true }
+  if ($engine -ne 'claude-card') {
+    try {
+      $img = Invoke-ImageApi "$($testImg.prompt) No words or letters." '16:9' $testDraft $testImg
+      $name = "image-test-$engine.$($img.ext)"
+      [IO.File]::WriteAllBytes((Join-Path $td $name), $img.bytes)
+      Write-Output "IMAGE TEST $engine OK $name ($([Math]::Round($img.bytes.Length / 1024)) KB)$(if ($checkOnly) { '; your key can make images: add IMAGE_ENGINE=gemini to .env to use it first' })"; if (-not $checkOnly) { $ok += "$name ($engine)" }
+    } catch { Write-Output "IMAGE TEST $engine FAILED $(Get-Short1 "$($_.Exception.Message)" 200)$(if (Test-QuotaError "$($_.Exception.Message)") { ' (this key has no image quota, so the design card makes the images)' })" }
+  }
+  if ($checkOnly -or $engine -eq 'claude-card' -or $canFall) {
+    $engine = 'claude-card'
+    try {
+      $img = Invoke-ImageApi '' '16:9' $testDraft $testImg
+      $name = "image-test-card.$($img.ext)"
+      [IO.File]::WriteAllBytes((Join-Path $td $name), $img.bytes)
+      Write-Output "IMAGE TEST design card OK $name (HTML by $($img.card), $([Math]::Round($img.bytes.Length / 1024)) KB)"; $ok += "$name (design card by $($img.card))"
+    } catch { Write-Output "IMAGE TEST design card FAILED $(Get-Short1 "$($_.Exception.Message)" 200)" }
+  }
+  if ($ok.Count) { Write-Output "IMAGE TEST OK $($ok -join ', ')" } else { Write-Output 'IMAGE TEST FAILED no engine made an image' }
   return
 }
 $jobs = @()
@@ -111,17 +146,29 @@ foreach ($j in $jobs) {
     $prompt += "`nNo words or letters in the image unless the prompt asks for them. No logos of other companies and no real person's face."
     $nameBase = Get-SeoName $(if ($im.file_name) { "$($im.file_name)" -replace '\.[a-z]{3,4}$', '' } elseif ($im.alt) { "$($im.alt)" } else { "$($d.slug) $i" })
     try {
-      $img = Invoke-ImageApi $prompt $aspect
+      try { $img = Invoke-ImageApi $prompt $aspect $d $im }
+      catch {
+        if ($engine -eq 'claude-card' -or -not $canFall) { throw }
+        $msg = "$($_.Exception.Message)"
+        Say "  $engine failed ($(Get-Short1 $msg 120)); making this image as a design card"
+        if (Test-QuotaError $msg) {
+          Add-Content -Path $quotaF -Value "$engine $(Get-Date -Format s)" -Encoding ASCII; $quotaHits++
+          if ($quotaHits -ge 3) { Say "  $engine answered with a quota error 3 times today; the design card makes the rest of today's images"; $script:skipPrimary = $true }
+        }
+        $keep = $engine; $engine = 'claude-card'
+        try { $img = Invoke-ImageApi $prompt $aspect $d $im } finally { if (-not $script:skipPrimary) { $engine = $keep } }
+      }
+      $usedEngine = if ($img.card) { "claude-card:$($img.card)" } else { $engine }
       $name = "$nameBase.$($img.ext)"; $n = 2
       while (Test-Path (Join-Path $dir $name)) { $name = "$nameBase-$n.$($img.ext)"; $n++ }
       [IO.File]::WriteAllBytes((Join-Path $dir $name), $img.bytes)
       $im | Add-Member -NotePropertyName file -NotePropertyValue "$($j.Date)/$name" -Force
-      $im | Add-Member -NotePropertyName engine -NotePropertyValue $engine -Force
+      $im | Add-Member -NotePropertyName engine -NotePropertyValue $usedEngine -Force
       $changed = $true; $done++; $made++
       Add-Content -Path $countF -Value "$($j.File) $name"
       $where = switch ("$($d.kind)") { 'video_script' { 'YouTube thumbnail (add the big words in thumbnail_text yourself)' } 'linkedin_post' { 'LinkedIn post image (posted with it, alt text as its description, when Outcomora posts it; add it yourself when you post)' } 'facebook_post' { 'Facebook Page post image' } 'facebook_personal' { 'image for your personal Facebook post (you add it when you post)' } default { if ("$($im.placement)" -eq 'inline') { 'inside the page, where the text says' } else { 'featured image' } } }
-      $notes.Add("- $name -> $where | alt: $($im.alt) | title: $($im.title)")
-      Say "IMAGE $name ($aspect) for $($j.File)"
+      $notes.Add("- $name -> $where | made by: $usedEngine | alt: $($im.alt) | title: $($im.title)")
+      Say "IMAGE $name ($aspect, $usedEngine) for $($j.File)"
     } catch {
       $failed++
       Say "IMAGE FAILED for $($j.File): $(Get-Short1 "$($_.Exception.Message)" 200)"
@@ -136,5 +183,5 @@ foreach ($j in $jobs) {
     Write-Audit 'images_made' "$($d.agent)" $engine "$($d.target)" $j.File "$($notes.Count) image(s)"
   }
 }
-if ($failed) { Send-Alert "Webtricker AI: $failed image(s) could not be made." 'failed' 'open Logs for the image run; a quota or billing error means the image key needs billing on (or add another image API); the post still goes, and the prompts are on its card' }
+if ($failed) { Send-Alert "Webtricker AI: $failed image(s) could not be made." 'failed' 'open Logs for the image run; for a design card, Edge (or Chrome) must be on this PC, or set CARD_BROWSER; the post still goes, and the prompts are on its card' }
 Say "Images: $done made, $failed failed. Folder: ai-team\outbox\images\"

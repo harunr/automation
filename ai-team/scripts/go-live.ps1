@@ -1,7 +1,7 @@
 # Go-live check: one safe, real test of each service the team uses, so you know before a run whether it will work.
 # Every test only READS (a token refresh, an account or page name, a quota) and never posts, sends, publishes or
 # uploads anything. Services without their keys are listed as "not set up" and skipped.
-#   -Samples  also makes one test image (Gemini or your image API) in outbox\images\go-live\, one short ElevenLabs
+#   -Samples  also makes one test image (design card, plus Gemini or your image API) in outbox\images\go-live\, one short ElevenLabs
 #             voice sample in outbox\video\go-live\ and sends one Telegram message to you. Nothing public.
 #   -Daily    the morning run (go-live-daily.ps1): the same checks, then an alert only for a service that stopped
 #             working since the last check and for a key that runs out within 7 days (once a day each)
@@ -145,20 +145,26 @@ if (-not $env:GSC_CLIENT_ID -or -not $env:YT_REFRESH_TOKEN) {
   } catch { Add-Check 'YouTube' 'bad' "Google refused: $(Clean-Err $_)" 'run gsc-auth.ps1 -For youtube again (enable YouTube Data API v3 first)' }
 }
 
-# 6. Gemini (images) and any other image API
+# 6. Images: the design card (default), Gemini images or your image API
+. "$PSScriptRoot\card-lib.ps1"
 $gKey = if ($env:GEMINI_IMAGE_KEY) { $env:GEMINI_IMAGE_KEY } else { $env:GEMINI_API_KEY }
 $imgEngine = "$env:IMAGE_ENGINE".Trim().ToLower()
 if ($imgEngine -eq 'none') { Add-Check 'Images' 'off' 'IMAGE_ENGINE=none: images are off' }
-elseif ($gKey -and $imgEngine -ne 'openai-compatible') {
-  $gbase = if ($env:GEMINI_IMAGE_BASE) { $env:GEMINI_IMAGE_BASE.TrimEnd('/') } else { 'https://generativelanguage.googleapis.com/v1beta' }
-  $model = if ($env:GEMINI_IMAGE_MODEL) { $env:GEMINI_IMAGE_MODEL } else { 'gemini-2.5-flash-image' }
-  try {
-    $m = Invoke-RestMethod -Method Get -Uri "$gbase/models/$model" -Headers @{ 'x-goog-api-key' = $gKey } -TimeoutSec 60
-    Add-Check 'Images (Gemini)' 'ok' "the key reaches $model$(if (-not $Samples) { '; a test image shows whether billing allows images (Run with samples)' })"
-  } catch { Add-Check 'Images (Gemini)' 'bad' "Gemini refused: $(Clean-Err $_)" 'check GEMINI_IMAGE_KEY (or GEMINI_API_KEY) in Settings > Keys; images may need billing on in Google AI Studio' }
-} elseif ($env:IMAGE_API_BASE -and $env:IMAGE_API_KEY) {
-  Add-Check 'Images (your image API)' 'ok' "set up ($($env:IMAGE_API_BASE)); Run with samples makes one test image"
-} else { Add-Check 'Images' 'off' 'no image key: posts keep their image prompts for you' 'Settings > Keys: GEMINI_IMAGE_KEY (setup checklist section 4)' }
+else {
+  $br = Get-CardBrowser
+  if ($br) { Add-Check 'Images (design card)' 'ok' "drawn by $(Split-Path $br -Leaf); Claude writes the card, then Gemini text or FreeLLMAPI when Claude is out$(if (-not $Samples) { '; Run with samples makes one test card' })" }
+  else { Add-Check 'Images (design card)' 'bad' 'no Edge or Chrome found to draw the cards' 'install Microsoft Edge, or set CARD_BROWSER in .env to the full path of msedge.exe or chrome.exe' }
+  if ($imgEngine -eq 'gemini' -and $gKey) {
+    $gbase = if ($env:GEMINI_IMAGE_BASE) { $env:GEMINI_IMAGE_BASE.TrimEnd('/') } else { 'https://generativelanguage.googleapis.com/v1beta' }
+    $model = if ($env:GEMINI_IMAGE_MODEL) { $env:GEMINI_IMAGE_MODEL } else { 'gemini-2.5-flash-image' }
+    try {
+      $m = Invoke-RestMethod -Method Get -Uri "$gbase/models/$model" -Headers @{ 'x-goog-api-key' = $gKey } -TimeoutSec 60
+      Add-Check 'Images (Gemini, first)' 'ok' "the key reaches $model; a free key has no image quota, so then the design card makes them"
+    } catch { Add-Check 'Images (Gemini, first)' 'bad' "Gemini refused: $(Clean-Err $_)" 'check GEMINI_IMAGE_KEY (or GEMINI_API_KEY) in Settings > Keys, or remove IMAGE_ENGINE=gemini to use only the design card' }
+  } elseif ($imgEngine -eq 'openai-compatible' -or (-not $imgEngine -and $env:IMAGE_API_BASE -and $env:IMAGE_API_KEY)) {
+    Add-Check 'Images (your image API, first)' 'ok' "set up ($($env:IMAGE_API_BASE)); the design card takes over when it fails"
+  }
+}
 
 # 7. ElevenLabs (voiceover)
 if (-not $env:ELEVENLABS_API_KEY) {
@@ -219,7 +225,7 @@ if ($Samples) {
   if ($checks | Where-Object { $_.name -like 'Images*' -and $_.level -eq 'ok' }) {
     $o = (& "$PSScriptRoot\image-render.ps1" -Test 2>&1 | Out-String)
     if ($o -match 'IMAGE TEST OK (\S+)') { Add-Check 'Test image' 'ok' "made $($Matches[1]) (open outbox\images\go-live)" }
-    else { Add-Check 'Test image' 'bad' "no image: $(Get-Short1 ($o -replace '[\r\n]+', ' ') 200)" 'a quota or billing error means the image key needs billing on in Google AI Studio, or add another image API' }
+    else { Add-Check 'Test image' 'bad' "no image: $(Get-Short1 ($o -replace '[\r\n]+', ' ') 200)" 'the design card needs Edge (or Chrome) on this PC and one of Claude, Gemini text or FreeLLMAPI; without them it uses the built-in card' }
   }
   if ($checks | Where-Object { $_.name -eq 'ElevenLabs' -and $_.level -ne 'bad' -and $_.level -ne 'off' }) {
     $o = (& "$PSScriptRoot\elevenlabs-tts.ps1" -Test 2>&1 | Out-String)
