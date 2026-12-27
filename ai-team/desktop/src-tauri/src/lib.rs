@@ -56,7 +56,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("video-pack", "Make the production folders of approved video scripts (script, shots, voiceover text, YouTube details)"),
     ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),
     ("video-upload", "Upload one finished, approved video to YouTube (and your Facebook Page when turned on)"),
-    ("image-render", "Make the images approved posts and pages ask for (Gemini or your image API)"),
+    ("image-render", "Make the images approved posts and pages ask for (design card by default; Gemini or your image API when you turn them on)"),
     ("go-live", "Go-live check: one safe, read-only test of each service (Zoho, Outcomora and LinkedIn, Facebook, Google, YouTube, images, ElevenLabs, Telegram, your sites)"),
     ("pipeline", "Update the lead pipeline (emailed, replied, call, proposal, won) and add the next-step drafts to today's to-do"),
     ("go-live-daily", "Morning go-live check: alerts for a service that stopped working and for a key that runs out within 7 days"),
@@ -411,7 +411,9 @@ fn get_info(app: AppHandle, state: State<AppState>) -> Info {
         gemini_key,
         voice_ready: voice_ready(&t),
         cv_set: env_has_value(&t, "JOB_CV_FILE").1,
-        image_ready: env_value(&t, "IMAGE_ENGINE").as_deref() != Some("none") && (env_has_value(&t, "GEMINI_IMAGE_KEY").1 || env_has_value(&t, "GEMINI_API_KEY").1 || (env_has_value(&t, "IMAGE_API_BASE").1 && env_has_value(&t, "IMAGE_API_KEY").1)),
+        // The design card (Claude, then Gemini text, then FreeLLMAPI write it; Edge draws it) needs no key, so images
+        // are ready unless they are turned off.
+        image_ready: env_value(&t, "IMAGE_ENGINE").as_deref() != Some("none"),
         fb_ready: env_value(&t, "FB_PUBLISH_ENABLED").as_deref() == Some("true") && env_has_value(&t, "FB_PAGE_ID").1 && env_has_value(&t, "FB_PAGE_TOKEN").1,
     }
 }

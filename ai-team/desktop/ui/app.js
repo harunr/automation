@@ -1011,7 +1011,7 @@
       try { await call("set_draft_image_note", { date: d.date, file: d.file, note: note.value }); banner("Saved. The images are made again with your instruction."); loadDrafts(); } catch (_) {}
     } });
     const make = info.image_ready ? el("button", { class: "tone t-green", text: "Make images now", onclick: () => call("make_draft_images", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) })
-      : el("span", { class: "xs warn-text", text: "No image engine yet (Gemini key or an image API, see the setup checklist): use the prompts in your own tool." });
+      : el("span", { class: "xs warn-text", text: "Images are off (IMAGE_ENGINE=none in .env): use the prompts in your own tool." });
     const folder = el("button", { text: "Open images folder", onclick: () => call("open_images_folder", { date: d.date }).catch(() => {}) });
     const where = d.kind === "linkedin_post" ? "LinkedIn: goes with the post when Outcomora posts it (the alt text as its description). If you post it yourself, add the image and the alt text." : d.kind === "facebook_post" ? "Facebook Page: posted with the post when Page publishing is on." : d.kind === "facebook_personal" ? "Personal Facebook: add this image yourself when you post (Open images folder)." : "Website: uploaded as the featured image on WordPress; other sites get it from the folder (IMAGES.md says where).";
     return el("details", { class: "img-box", open: true }, el("summary", { class: "sm b", text: `Images (${d.images.length})` }),

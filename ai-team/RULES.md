@@ -91,8 +91,9 @@ sentence of at most 125 characters that says what is in the image and why it is 
 alt text), "title" (a short title), "placement" (featured, inline or social) and "aspect" (16:9, 1:1, 4:5 or 9:16).
 A blog or landing page gets one featured image and at most two inline ones; a social post gets one. Mosharaf may add
 his own instruction for the images ("image_note"); the app adds it to every prompt. Images are made after his Approve
-(social posts: right after the run, so he sees them while reviewing; or when he presses Make images) by Gemini or the
-image API he added, never by you.
+(social posts: right after the run, so he sees them while reviewing; or when he presses Make images) by the app: a
+design card (an HTML card with the headline, written in a separate run and drawn by the browser) or, when he turns
+them on, Gemini or his image API. Never make images yourself in a draft run; write the prompt, alt and title.
 A landing_page draft is one landing, service, authority, resource or comparison page: the website fields above plus
 "page_type"; "subject" is the H1 and "body" is the whole page as HTML sections (the problem, the offer, proof only as
 written in the facts, a short FAQ, one call to action). A resource or authority page exists to earn links: real,
