@@ -36,6 +36,10 @@ $cut = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
 $toLow = "$to".Trim().ToLower()
 $other = $rows | Where-Object { "$($_.To)".Trim().ToLower() -eq $toLow -and @('Sent', 'InZoho') -contains "$($_.Status)" -and "$($_.Date)" -ge $cut -and $_.File -ne $File } | Select-Object -First 1
 if ($other) { throw "Another email to $to is already $($other.Status) ($($other.Date) $($other.File)). Not sent; reject one of them first." }
+# One pitch per person: a first email to someone who already got one from you in the last 30 days (and has not
+# written back) is not sent. Follow-ups and replies are not affected.
+$prev = Get-RepeatMail $d $File
+if ($prev) { throw "$to already got an email from you on $($prev.date)$(if ($prev.file) { " ($($prev.file))" }). Not sent, so they don't get two; reject this draft, or send a follow-up instead." }
 
 # A job application goes with its tailored CV (or your default base CV), or not at all.
 $cv = $null

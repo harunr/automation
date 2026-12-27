@@ -413,6 +413,8 @@
     const ok = p.code === 0;
     if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
     if (runItem && (runItem.kind === "open-pr" || runItem.kind === "merge-pr") && !$("view-drafts").hidden) loadDrafts();
+    // A send changes the draft's status: the card leaves Waiting for you, and the counts on Review and Today update.
+    if (runItem && runItem.kind === "send") { refreshPendingCount(); if (!$("view-drafts").hidden) loadDrafts(); if (typeof loadGlance === "function") loadGlance(); }
     if (runItem && runItem.kind === "script" && /^go-live/.test(runItem.script)) loadGoLive();
     if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
@@ -811,13 +813,17 @@
     const who = $("draft-agent").value;
     const short = who.replace(/^lead-/, "");
     const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
-    const list = filter === "all" ? mineOnly : mineOnly.filter((d) => d.status === filter);
+    // Waiting for you shows only what still needs you: an item leaves it the moment you approve, send or reject it.
+    // Completed lists those, newest first, each with its status.
+    const list = filter === "all" ? mineOnly
+      : filter === "done" ? mineOnly.filter((d) => d.status !== "Pending").sort((a, b) => (b.date + b.file).localeCompare(a.date + a.file))
+      : mineOnly.filter((d) => d.status === filter);
     if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; window.wtDraftCounts(n); }
     $("review-sub").textContent = approveMode() === "send"
       ? "Nothing leaves this PC until you approve it. An email you approve is sent from your Zoho 10 seconds later, and Undo stops it."
       : "Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve & send.";
     const box = $("drafts");
-    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: "No drafts here." })); return; }
+    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: filter === "Pending" ? "Nothing waiting for you. Done items are under Completed." : "No drafts here." })); return; }
     box.replaceChildren(...list.map(renderDraft));
   }
 
@@ -943,7 +949,7 @@
         ? el("button", { class: "primary lg", text: sendMode ? "Approve and send" : isMail ? "Approve (to Zoho Drafts)" : "Approve",
           title: sendMode ? "Sends it from your Zoho 10 seconds after you press, unless you press Undo. The daily cap and the suppression list still apply." : isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "",
           onclick: () => (sendMode ? approveAndSend(d) : mark(d, "Approved")) }) : null,
-      isMail && !sendMode && d.status !== "Rejected" ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
+      isMail && !sendMode && d.status !== "Rejected" && !(d.risk_flags || []).includes("already_mailed") ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
       d.status !== "Rejected" ? el("button", { class: "tone t-red lg", text: "Reject", "aria-expanded": "false", onclick: (e) => { reasons.hidden = !reasons.hidden; e.currentTarget.setAttribute("aria-expanded", String(!reasons.hidden)); } }) : null,
       reasons,
       d.status === "Approved" || d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,

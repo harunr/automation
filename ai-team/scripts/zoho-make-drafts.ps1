@@ -51,6 +51,7 @@ if (Use-OutcomoraApprovals) {
   $csv = Join-Path $Team 'outbox\approvals.csv'
   if (-not (Test-Path $csv)) { return }
   $rows = Import-Csv $csv
+  $recentMail = Get-RecentMail; $repeat = 0
   foreach ($r in $rows) {
     if (@('InZoho', 'Sent') -contains "$($r.Status)" -and "$($r.Date)" -ge $cut -and $r.To) { $recent["$($r.To)".Trim().ToLower()] = "$($r.File)" }
   }
@@ -61,6 +62,14 @@ if (Use-OutcomoraApprovals) {
     if ($recent.ContainsKey($key)) {
       $r.Status = 'Rejected'; $skipped++
       Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File "second email to $key (first: $($recent[$key]))"
+      continue
+    }
+    # A first email to someone who already got one in the last 30 days (and has not written back) stays Approved
+    # here with a note, so nobody gets two pitches; follow-ups and replies are not affected.
+    $prev = Get-RepeatMail ([pscustomobject]@{ kind = "$($r.Kind)"; to = "$($r.To)"; subject = "$($r.Subject)" }) "$($r.File)" $recentMail
+    if ($prev) {
+      $repeat++
+      Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File "$key already got an email on $($prev.date)"
       continue
     }
     $cv = $null
@@ -74,5 +83,6 @@ if (Use-OutcomoraApprovals) {
 }
 Write-Log 'zoho' "Made $made Zoho drafts; skipped $skipped second email(s) to the same address"
 if ($skipped -gt 0) { [Console]::Out.WriteLine("Skipped $skipped approved email(s): another email to the same address was already made a Zoho draft or sent in the last 3 days. They are marked Rejected; approve one again in Drafts if you really want two.") }
+if ($repeat -gt 0) { [Console]::Out.WriteLine("$repeat approved email(s) not made Zoho drafts: that address already got an email from you in the last 30 days. Reject them in Review, or send a follow-up instead.") }
 if ($noCv -gt 0) { [Console]::Out.WriteLine("$noCv approved job application(s) not made Zoho drafts: no CV to attach (its tailored CV is missing or changed, and no default JOB_CV_FILE). See logs\$Today\zoho.log.") }
 if ($made -gt 0) { Send-Alert "Webtricker AI: $made approved emails are in Zoho Drafts. Check the date and press Send in Zoho." 'summary' }

@@ -972,7 +972,100 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
             }
         }
     }
+    mark_repeat_mail(&t, &rows, &mut out, now);
     Ok(out)
+}
+
+const REPEAT_MAIL_DAYS: i64 = 30;
+
+/// Each address that got an email from you in the last 30 days, with the newest date and draft file: approvals.csv
+/// (Sent or In Zoho), the app's daily sent logs and outreach.md (your Zoho Sent, from zoho-sync-outreach).
+fn recent_mail(t: &Path, rows: &[BTreeMap<String, String>], today: chrono::NaiveDate) -> BTreeMap<String, (String, String)> {
+    let cut = (today - chrono::Duration::days(REPEAT_MAIL_DAYS)).format("%Y-%m-%d").to_string();
+    let mut m: BTreeMap<String, (String, String)> = BTreeMap::new();
+    let mut add = |addr: &str, date: &str, file: &str| {
+        let a = addr.trim().to_lowercase();
+        if !a.contains('@') || date < cut.as_str() { return; }
+        let e = m.entry(a).or_insert((String::new(), String::new()));
+        if date >= e.0.as_str() { *e = (date.to_string(), file.to_string()); }
+    };
+    for r in rows {
+        let st = r.get("Status").map(|s| s.as_str()).unwrap_or("");
+        if st == "Sent" || st == "InZoho" {
+            add(r.get("To").map(|s| s.as_str()).unwrap_or(""), r.get("Date").map(|s| s.as_str()).unwrap_or(""), r.get("File").map(|s| s.as_str()).unwrap_or(""));
+        }
+    }
+    for i in 0..=REPEAT_MAIL_DAYS {
+        let day = (today - chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+        let Ok(txt) = fs::read_to_string(t.join("state").join(format!("sent-{day}.txt"))) else { continue };
+        for line in txt.lines() {
+            let parts: Vec<&str> = line.trim_start_matches('\u{feff}').split_whitespace().collect();
+            if parts.len() >= 2 { add(parts[1], &day, parts.get(2).copied().unwrap_or("")); }
+        }
+    }
+    if let Ok(txt) = fs::read_to_string(t.join("state").join("memory").join("outreach.md")) {
+        for line in txt.lines() {
+            let l = line.trim();
+            if !l.starts_with('|') { continue; }
+            let c: Vec<&str> = l.trim_matches('|').split('|').map(|x| x.trim()).collect();
+            if c.len() >= 3 && c[0].len() == 10 && c[0].as_bytes()[4] == b'-' && c[2].contains('@') { add(c[2], c[0], ""); }
+        }
+    }
+    m
+}
+
+/// The newest reply date of each address that replied to you (state\zoho-check.json, from the daily mail check).
+fn replied_dates(t: &Path) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    let Ok(txt) = fs::read_to_string(t.join("state").join("zoho-check.json")) else { return m };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')) else { return m };
+    for r in v.get("replied").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+        let e = jstr(&r, "email").trim().to_lowercase();
+        let d = jstr(&r, "date");
+        if !e.is_empty() && d.len() >= 10 { m.insert(e, d[..10].to_string()); }
+    }
+    m
+}
+
+/// A first email (kind email, not a reply) to someone who already got one in the last 30 days, or two waiting
+/// drafts to one address: flagged on the card, so you never send two pitches to the same person. A follow-up,
+/// an invoice reminder and a reply to someone who wrote back are left alone.
+fn mark_repeat_mail(t: &Path, rows: &[BTreeMap<String, String>], out: &mut [Draft], today: chrono::NaiveDate) {
+    let recent = recent_mail(t, rows, today);
+    let replied = replied_dates(t);
+    let first_touch = |d: &Draft| -> bool {
+        let subj = d.subject.trim_start().to_lowercase();
+        d.kind == "email" && d.to.contains('@') && !subj.starts_with("re:") && !subj.starts_with("aw:")
+    };
+    let mut open: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, d) in out.iter().enumerate() {
+        if (d.status == "Pending" || d.status == "Approved") && first_touch(d) { open.entry(d.to.trim().to_lowercase()).or_default().push(i); }
+    }
+    for i in 0..out.len() {
+        if out[i].status != "Pending" || !first_touch(&out[i]) { continue; }
+        let addr = out[i].to.trim().to_lowercase();
+        let mut notes = vec![];
+        let mut flags = vec![];
+        if let Some((date, file)) = recent.get(&addr) {
+            let answered = replied.get(&addr).map(|r| r.as_str() >= date.as_str()).unwrap_or(false);
+            if file != &out[i].file && !answered {
+                notes.push(format!("{addr} already got an email from you on {date}{}; sending this one makes two", if file.is_empty() { String::new() } else { format!(" ({file})") }));
+                flags.push("already_mailed".to_string());
+            }
+        }
+        if let Some(others) = open.get(&addr) {
+            let names: Vec<String> = others.iter().filter(|&&j| j != i).map(|&j| format!("{} {}", out[j].date, out[j].file)).collect();
+            if !names.is_empty() {
+                notes.push(format!("another draft to {addr} is waiting ({}); send only one and reject the rest", names.join(", ")));
+                flags.push("same_address_waiting".to_string());
+            }
+        }
+        if flags.is_empty() { continue; }
+        let d = &mut out[i];
+        for f in flags { if !d.risk_flags.contains(&f) { d.risk_flags.push(f); } }
+        let extra = notes.join("; ");
+        d.note = if d.note.is_empty() { extra } else { format!("{}; {extra}", d.note) };
+    }
 }
 
 /// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
@@ -5134,6 +5227,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn repeat_mail_sources() {
+        let t = std::env::temp_dir().join(format!("aiteam-repeat-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(t.join("state").join("memory")).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+        fs::write(t.join("state").join("sent-2026-12-27.txt"), "\u{feff}21:30 Hello@ClientJoy.com lead-seo-email-a.json\n").unwrap();
+        fs::write(t.join("state").join("memory").join("outreach.md"), "| date | name | email | step | status |\n|---|---|---|---|---|\n| 2026-12-20 | Becky | becky@gigwise.com | 1 | sent |\n| 2026-10-01 | Old | old@x.com | 1 | sent |\n").unwrap();
+        fs::write(t.join("state").join("zoho-check.json"), r#"{"replied":[{"email":"becky@gigwise.com","date":"2026-12-21"}]}"#).unwrap();
+        let mut r = BTreeMap::new();
+        for (k, v) in [("Status", "InZoho"), ("To", "zed@y.com"), ("Date", "2026-12-25"), ("File", "z.json")] { r.insert(k.to_string(), v.to_string()); }
+        let m = recent_mail(&t, &[r], today);
+        assert_eq!(m.get("hello@clientjoy.com").map(|x| x.1.as_str()), Some("lead-seo-email-a.json"));
+        assert_eq!(m.get("becky@gigwise.com").map(|x| x.0.as_str()), Some("2026-12-20"));
+        assert_eq!(m.get("zed@y.com").map(|x| x.0.as_str()), Some("2026-12-25"));
+        assert!(m.get("old@x.com").is_none(), "older than 30 days");
+        assert_eq!(replied_dates(&t).get("becky@gigwise.com").map(|s| s.as_str()), Some("2026-12-21"));
+        let _ = fs::remove_dir_all(&t);
+    }
+
     use super::*;
 
     #[test]
