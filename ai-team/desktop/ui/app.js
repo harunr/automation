@@ -1447,6 +1447,7 @@
     const ti = todoData && Array.isArray(todoData.items) ? todoData.items.find((x) => x.done_key === doneKey(i)) : null;
     if (ti && (done ? ti.status !== "done" : ti.status === "done")) { try { await invoke("todo_set", { id: ti.id, status: done ? "done" : "pending" }); } catch (_) { /* the to-do still reads it from the plan */ } }
     loadTodo();
+    refreshGlanceSoon();
     if (done && i.source === "90d_task") $("plan-note").textContent = "Marked done here. Outcomora still lists it until it is ticked there.";
     loadPlan();
   }
@@ -1594,7 +1595,9 @@
     const byAgent = {};
     for (const d of pending) byAgent[d.agent] = (byAgent[d.agent] || 0) + 1;
     const web = drafts.filter((d) => d.status === "Approved" && (d.kind === "blog_post" || d.kind === "blog_revision" || d.kind === "landing_page")).length;
-    const jobs = plan && Array.isArray(plan.items) ? plan.items.filter((i) => i.source === "90d_job").length : 0;
+    // Only 90D jobs you have not marked Done yet (the same marks the plan list uses).
+    try { doneMap = (await invoke("done_list")) || {}; } catch (_) { /* keep the last marks */ }
+    const jobs = plan && Array.isArray(plan.items) ? plan.items.filter((i) => i.source === "90d_job" && !doneMap[doneKey(i)]).length : 0;
     const badChecks = o && o.checks ? o.checks.filter((c) => !c.ok) : [];
     // Each line says how many open items it stands for (data-n). The Today badge adds them up, so it drops by one as
     // soon as you approve, send, reject or finish one. Work the app does by itself after your Approve (Zoho drafts,
