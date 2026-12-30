@@ -4,8 +4,10 @@ A small Windows app (Tauri 2) for commanding the AI team from your PC. It runs t
 `ai-team\scripts\*.ps1` files you already have, on your machine only.
 
 **Agents draft and queue. They never send.** No agent, plan or schedule can send email, post, comment, connect,
-apply, pay, push or deploy. The one exception is yours: the **Approve & send via Zoho** button on a single email draft,
-which sends that one email from your Zoho account after you confirm (see "Email approvals" below).
+apply, pay, push or deploy. What acts is yours to press: **Approve & send via Zoho** sends that one email; Approve on a
+Facebook Page or LinkedIn post posts it (Facebook from this PC, LinkedIn through Outcomora); Approve on a website post
+publishes it where you ticked "Publish after my Approve"; **Upload** sends a finished video; **Open the PR** opens a
+draft PR. Everything else stays a draft for you.
 
 ## What it does
 - **Today (opens first):** drafts waiting for you, ones waiting over 24 hours (a yellow note reminds you),
@@ -19,7 +21,7 @@ which sends that one email from your Zoho account after you confirm (see "Email 
   It calls `run-agent.ps1 -Agent <agent> -Task "<task>"`, which runs `claude -p --agent ...` with
   `ai-team\config\agent-settings.json`, so the agent has the same limits as scheduled runs.
   The agent's answer shows in the Output panel when the run ends.
-- **Opens on Command.** Tabs: Command, Today, Drafts, Logs, Settings. Buttons have one color per kind of
+- **Opens on Command.** Tabs: Today, Command, Work, Review (the drafts), Projects, Team, Logs, Settings. Buttons have one color per kind of
   action: green approve, red stop or reject, blue scripts and links, violet attach, amber anything that touches
   Zoho, rose voice, indigo runs and logins, teal save.
 - **Today's plan (Today tab, top card):** your todo list for the day from two places, read only:
@@ -38,8 +40,8 @@ which sends that one email from your Zoho account after you confirm (see "Email 
 - **Settings > Tracker:** one card per tracker tab with what each rule writes and whether its columns exist (press
   **Read the sheet's columns** first). **Approve** once per tab; after that updates run by themselves. The change list
   shows each batch with **Undo**.
-- **Team tab:** one view per lead (engineer, collections, communication, data-ads, developer, growth, marketing,
-  seo): what it does, Public or Private, its model, its workers, its drafts (waiting, approved, in Zoho, rejected,
+- **Team tab:** one view per lead (engineer, collections, communication, data-ads, developer, ecommerce, growth,
+  marketing, seo, video): what it does, Public or Private, its model, its workers, its drafts (waiting, approved, in Zoho, rejected,
   last 30 days), its runs and reports from the last 7 days (click one to read it), **Give a task** (opens Command with
   that lead or worker picked), **Open drafts** (Drafts tab filtered to that lead and its workers) and Pause / Resume.
   The Drafts tab also has a lead filter.

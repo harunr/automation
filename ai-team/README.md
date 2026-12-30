@@ -1,12 +1,24 @@
 # Webtricker AI team (ai-team/)
 
-One Lead Engineer agent routes work to seven lead agents. Agents **draft**; you approve; you press send.
-Nothing here sends email, posts, comments, applies, pushes or deploys.
+One Lead Engineer agent routes work to nine lead agents (19 workers under them). Agents **draft**; nothing leaves
+the PC until you press Approve. Agents themselves never send, post, comment, apply, push or deploy. After your
+Approve, some scripts do act for you: one email from Zoho (Approve and send), a Facebook Page post, a LinkedIn post
+(through Outcomora), a WordPress or webtricker.com publish where you ticked "Publish after my Approve", a YouTube
+upload when you press Upload, and a GitHub PR when you press Open the PR. LinkedIn requests and comments, Easy Apply,
+personal Facebook posts, sign-ups and site job applications stay yours.
+
+The app lives in `D:\automation` on your PC (a clone of `harunr/automation`); every command below runs from there.
+
+**Email repeat guards (as the code works today):** 3 days (no second Zoho draft or send to the same address,
+`zoho-make-drafts.ps1` and `zoho-send-one.ps1`), 4 days (agents draft no new email to someone mailed in that time,
+`RULES.md`), 7 days (the app refuses to approve a second email to the same person), 30 days (the `already_mailed`
+flag on a first email to someone already emailed, with no reply since).
 
 Full manual: "Webtricker AI Automation Team: Setup Guide" (Claude Doc).
 
 ## What is where
-- `.claude/agents/` (repo root): the 8 agents. `lead-engineer` routes; the 7 leads do the work.
+- `.claude/agents/` (repo root): 10 leads and 19 workers. `lead-engineer` routes and reviews; collections, communication,
+  data-ads, developer, ecommerce, growth, marketing, seo and video do the work.
 - `ai-team/RULES.md`: hard rules and the draft format every agent follows.
 - `ai-team/config/agent-settings.json`: what scheduled agent runs may do. Used only by `run-agent.ps1`,
   so your own Claude Code sessions in this repo are not restricted by it.
@@ -146,6 +158,10 @@ After its own agent jobs, the morning, midday and evening run each work that ses
 
 On Today you see the three columns. **Start now** or **Try again** runs one item with its lead, **Review** opens its drafts, and **Mark done** is for work you did yourself. A plan item you mark Done on the plan list counts as done here too.
 
+The 23:00 night run also sends the **Review backlog digest** (`scripts\backlog-digest.ps1`, read only): how many
+drafts wait for you, how many over 24 hours and over 7 days, and approved drafts not out yet, by kind. It goes to
+Telegram (alert kind "summary") and `outbox\reports\<date>-backlog.md`; Scripts > backlog-digest runs it at once.
+
 The 23:00 night run saves the end-of-day summary (done, still open, blocked, and each blocker) and carries open P1 items to tomorrow (`scripts\todo-eod.ps1`). Nothing is sent by any of these.
 
 ## 4c. Your Google Sheets tracker and Outcomora get the same updates
@@ -184,7 +200,7 @@ Pause one agent: add its name to `ai-team\config\paused.txt` (or press Pause in 
 ## 6. Desktop app (optional, recommended)
 `ai-team\desktop\` is a small Windows app: a command box to run any agent with a task, buttons for
 the daily runs and scripts, a Drafts list with Approve / Reject (writes `outbox\approvals.csv`), and
-logs. It never sends. Claude Code runs agents first; if it fails (usage limit or error),
+logs. Agents never send; the scripts listed at the top act only after your Approve. Claude Code runs agents first; if it fails (usage limit or error),
 `run-agent.ps1` reruns the task on Gemini CLI (one-time setup: `npm install -g @google/gemini-cli`
 and `GEMINI_API_KEY` in `config\.env`; no key = no fallback). Change the order in the app's Settings (`config\engines.json`). Build steps: `ai-team\desktop\README.md` (Rust + C++ Build Tools once, then
 `npm install` and `npm run dev` in `ai-team\desktop`).
