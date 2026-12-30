@@ -14,6 +14,10 @@
 #                                           personal Facebook), so you see the image when you review them on the PC or
 #                                           the phone and it goes out with the post (social-images.ps1, after each run)
 #   -Test                                   the go-live check: one test image in outbox\images\go-live\ (not counted)
+# IMAGE_FORMAT=webp saves website images (blog posts, revisions, landing pages) as WebP; social posts and video
+# thumbnails stay PNG or JPG, which LinkedIn, Facebook and YouTube take. The converter is cwebp (CWEBP_PATH, or cwebp on
+# PATH, e.g. winget install Google.Libwebp) or else Edge or Chrome on this PC. IMAGE_WEBP_QUALITY 1-100 (default 85).
+# When the conversion fails, the image is kept as PNG and the run says so.
 param([string]$Date = '', [string]$File = '', [switch]$Social, [switch]$Test)
 . "$PSScriptRoot\lib.ps1"
 . "$PSScriptRoot\card-lib.ps1"
@@ -50,6 +54,45 @@ function Get-SeoName([string]$s) {
 function Get-Aspect([string]$Kind, [string]$Asked) {
   if (@('1:1', '4:5', '16:9', '9:16', '3:2', '4:3') -contains $Asked) { return $Asked }
   switch ($Kind) { { $_ -in 'facebook_post', 'facebook_personal' } { '4:5' } 'linkedin_post' { '16:9' } default { '16:9' } }
+}
+$webKinds = @('blog_post', 'blog_revision', 'landing_page')
+$wantWebp = ("$env:IMAGE_FORMAT".Trim().ToLower() -eq 'webp')
+$webpQ = 85; if ("$env:IMAGE_WEBP_QUALITY" -match '^\d{1,3}$' -and [int]$env:IMAGE_WEBP_QUALITY -ge 1 -and [int]$env:IMAGE_WEBP_QUALITY -le 100) { $webpQ = [int]$env:IMAGE_WEBP_QUALITY }
+# PNG or JPG bytes to WebP bytes, or $null when no converter works (the caller keeps the original).
+function ConvertTo-WebpBytes([byte[]]$Bytes, [string]$Ext) {
+  $work = Join-Path ([IO.Path]::GetTempPath()) ('wtai-webp-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force $work | Out-Null
+  try {
+    $in = Join-Path $work "in.$Ext"; $out = Join-Path $work 'out.webp'
+    [IO.File]::WriteAllBytes($in, $Bytes)
+    $cw = if ($env:CWEBP_PATH -and (Test-Path -LiteralPath $env:CWEBP_PATH)) { $env:CWEBP_PATH } else { $c = Get-Command cwebp -ErrorAction SilentlyContinue; if ($c) { $c.Source } else { '' } }
+    if ($cw) {
+      try { & $cw -quiet -q $webpQ $in -o $out 2>&1 | Out-Null } catch {}
+      if ((Test-Path $out) -and (Get-Item $out).Length -gt 0) { return [IO.File]::ReadAllBytes($out) }
+    }
+    # Edge or Chrome: draws the picture on a canvas and writes it out as WebP, in its own empty profile.
+    $exe = Get-CardBrowser
+    if (-not $exe) { return $null }
+    $mime = if ($Ext -match '^jpe?g$') { 'image/jpeg' } else { 'image/png' }
+    $html = "<!doctype html><html><body><script>const i=new Image();i.onload=function(){const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);document.body.setAttribute('data-webp',c.toDataURL('image/webp',$($webpQ / 100)));};i.src='data:$mime;base64,$([Convert]::ToBase64String($Bytes))';</script></body></html>"
+    $hf = Join-Path $work 'webp.html'
+    [IO.File]::WriteAllText($hf, $html, (New-Object Text.UTF8Encoding $false))
+    $a = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
+      '--disable-background-networking', '--disable-sync', "--user-data-dir=$(Join-Path $work 'profile')", '--virtual-time-budget=15000', '--dump-dom',
+      ('file:///' + (($hf -replace '\\', '/').TrimStart('/') -replace ' ', '%20')))
+    if ($env:OS -ne 'Windows_NT') { $a = @('--no-sandbox') + $a }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = (@($a | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $null = $p.StandardError.ReadToEndAsync()
+    $dom = $p.StandardOutput.ReadToEndAsync()
+    if (-not $p.WaitForExit(90000)) { try { $p.Kill() } catch {}; return $null }
+    $m = [regex]::Match("$($dom.Result)", 'data:image/webp;base64,([A-Za-z0-9+/=]+)')
+    if (-not $m.Success) { return $null }
+    return [Convert]::FromBase64String($m.Groups[1].Value)
+  } catch { return $null } finally { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
 }
 function Invoke-ImageApi([string]$Prompt, [string]$Aspect, $D = $null, $Im = $null) {
   if ($engine -eq 'claude-card') { return New-CardImage $D $Im $Aspect }
@@ -157,6 +200,11 @@ foreach ($j in $jobs) {
         }
         $keep = $engine; $engine = 'claude-card'
         try { $img = Invoke-ImageApi $prompt $aspect $d $im } finally { if (-not $script:skipPrimary) { $engine = $keep } }
+      }
+      if ($wantWebp -and $webKinds -contains "$($d.kind)" -and "$($img.ext)" -ne 'webp') {
+        $wb = ConvertTo-WebpBytes $img.bytes "$($img.ext)"
+        if ($wb) { $img = @{ bytes = $wb; ext = 'webp'; card = $img.card } }
+        else { Say "  WebP: no converter worked (cwebp, Edge or Chrome); kept this image as $($img.ext)" }
       }
       $usedEngine = if ($img.card) { "claude-card:$($img.card)" } else { $engine }
       $name = "$nameBase.$($img.ext)"; $n = 2

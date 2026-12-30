@@ -259,6 +259,24 @@ Live mode stays your own edit. Website plans run for every site whose `schedule`
 headless Next.js site) can run them too: its drafts stay in Review for you to copy into the site, and its content list
 comes from the public sitemap (**Read post lists**).
 
+## 5b2a. Affiliate sites (abestfive.com, abestever.com, buybestforyou.com)
+One command checks all three and saves a setup proposal for each (public pages only, nothing changed on the sites):
+```powershell
+cd D:\automation
+powershell -ExecutionPolicy Bypass -File ai-team\scripts\affiliate-onboard.ps1
+```
+It runs `target-inspect.ps1 -Profile affiliate`: new posts go to **lead-ecommerce** (buying guides and comparisons,
+products and specs only from pages it read, an affiliate disclosure line, no invented prices or ratings), refresh and
+audits to **lead-seo**, fixes to lead-developer. Press **Approve setup** for each site in Settings > Targets: the site
+starts in dry-run, its project gets the **SEO growth** playbook and type own (a playbook you already chose stays), and
+its rules file starts from `state\targets\rules.affiliate.example.md` (fill in the disclosure line and the affiliate
+link format there). Then add each site's WordPress Application Password in Settings > Keys (names in the proposal).
+
+**WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
+(social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or
+`CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.
+If no converter works, the image stays PNG and the run says so.
+
 ## 5b3. Projects (a site with a goal, from audit to report)
 
 The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, category, stage and gaps are saved in `config\projects.json`.

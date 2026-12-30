@@ -3,11 +3,14 @@
 # and a ready targets.json entry (dry-run, read/draft only) with the leads and schedules that fit. Nothing is
 # switched on until you press Approve setup in the app (Settings > Targets).
 #   powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-inspect.ps1 -Url https://markupmarvel.com -Owner own
+# -Profile affiliate: an own affiliate or review site. New posts go to lead-ecommerce (buying guides and comparisons),
+# refresh and audit to lead-seo, and the proposal also sets the project's playbook to SEO growth when you approve it.
 param(
   [Parameter(Mandatory)][string]$Url,
   [ValidateSet('own', 'client')][string]$Owner = 'own',
   [string]$Id = '',
-  [string]$Name = ''
+  [string]$Name = '',
+  [ValidateSet('', 'affiliate')][string]$Profile = ''
 )
 . "$PSScriptRoot\lib.ps1"
 try { Import-Env } catch {}
@@ -133,6 +136,10 @@ if ($agentApi -ne 'none') {
 }
 $entry.leads = [ordered]@{ new_post = 'lead-marketing'; refresh = 'lead-seo'; audit = 'lead-seo'; fix = 'lead-developer' }
 if ($stack -eq 'shopify' -or $stack -eq 'wordpress-woocommerce') { $entry.leads.offers = 'lead-ecommerce'; $notes.Add('Store: lead-ecommerce drafts listings, product research and store fixes; it reads sales numbers only from exports you save in ai-team\inbox\ecommerce\<id>\.') }
+if ($Profile -eq 'affiliate') {
+  $entry.leads = [ordered]@{ new_post = 'lead-ecommerce'; refresh = 'lead-seo'; audit = 'lead-seo'; fix = 'lead-developer'; offers = 'lead-ecommerce' }
+  $notes.Add('Affiliate site: lead-ecommerce drafts the new posts (buying guides, comparisons), lead-seo refreshes and audits. Its rules file starts from rules.affiliate.example.md (affiliate disclosure, no invented prices, specs or ratings). The project gets the SEO growth playbook when you approve.')
+}
 if ($Owner -eq 'client') { $entry.leads.replies = 'lead-communication'; $notes.Add('Client site: private, so only Claude login and Private OK engines work on it. Add the client''s own NDA list to its rules.md.') }
 $entry.schedule = @()
 if (@('agent-api', 'wordpress') -contains $entry.adapter) { $entry.schedule = @('website_new_post', 'website_refresh') }
@@ -147,6 +154,7 @@ $proposal = [ordered]@{
     cms_host = $cmsHost; shopify_products_public = [bool]$shopProducts; sitemap_entries = $sitemapUrls; robots_txt = $robots.ok; rss = $rss; signals = @($signals) }
   entry = $entry; setup_steps = @($steps); notes = @($notes)
 }
+if ($Profile -eq 'affiliate') { $proposal.profile = 'affiliate'; $proposal.project = [ordered]@{ playbook = 'SEO growth'; kind = 'own' } }
 $dir = Join-Path $Team 'state\targets\_proposals'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $file = Join-Path $dir "$Id.json"

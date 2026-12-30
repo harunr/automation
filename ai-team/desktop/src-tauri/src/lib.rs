@@ -2918,7 +2918,9 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
     let _ = fs::create_dir_all(&tdir);
     let rules = tdir.join("rules.md");
     if !rules.exists() {
-        let mut text = fs::read_to_string(t.join("state").join("targets").join("rules.example.md")).unwrap_or_else(|_| "# Target rules\n".into());
+        // An affiliate site (target-inspect.ps1 -Profile affiliate) starts from its own rules template.
+        let tpl = if jstr(&prop, "profile") == "affiliate" && t.join("state").join("targets").join("rules.affiliate.example.md").exists() { "rules.affiliate.example.md" } else { "rules.example.md" };
+        let mut text = fs::read_to_string(t.join("state").join("targets").join(tpl)).unwrap_or_else(|_| "# Target rules\n".into());
         text = text.replace("# Target rules (copy to state\\targets\\<id>\\rules.md and edit; that copy stays on this PC)", &format!("# Rules for {} ({id})", jstr(&entry, "name")));
         if jstr(&entry, "owner") == "client" {
             text.push_str("- Client site: never name this client in Webtricker posts; keep its data private. Client's own NDA list: <fill in>.\n");
@@ -2928,6 +2930,13 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
     prop["status"] = serde_json::Value::String("approved".into());
     let _ = fs::write(&pfile, serde_json::to_vec_pretty(&prop).unwrap_or_default());
     write_audit(&t, &[("Target", id.as_str()), ("Action", "target_approved"), ("Note", &format!("{} dry-run, by you in the app", jstr(&entry, "adapter")))]);
+    // A proposal can name the project's playbook and type (target-inspect.ps1 -Profile affiliate: SEO growth, own).
+    // They fill a new project entry, or only the fields an existing one has not set; your own choices stay.
+    if prop.get("project").map(|x| x.is_object()).unwrap_or(false) {
+        let pp = projects_path(&t);
+        let mut pv = read_json_bom(&pp);
+        if apply_proposal_project(&mut pv, &id, &prop) { let _ = write_json_atomic(&pp, &pv); }
+    }
     // The project's category from what intake found, unless you already picked one.
     let stack = prop.get("facts").map(|f| jstr(f, "stack")).unwrap_or_default();
     if !stack.is_empty() {
@@ -2941,6 +2950,22 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
         }
     }
     Ok(format!("{id} added in dry-run. Rules file: state\\targets\\{id}\\rules.md"))
+}
+
+/// Fills a project entry (config\\projects.json) from a proposal's "project" part: playbook and type, only where the
+/// entry has none yet. Returns true when something changed.
+fn apply_proposal_project(pv: &mut serde_json::Value, id: &str, prop: &serde_json::Value) -> bool {
+    let Some(pj) = prop.get("project").and_then(|x| x.as_object()) else { return false };
+    if !pv.is_object() { *pv = serde_json::json!({}); }
+    let Some(all) = pv.as_object_mut() else { return false };
+    let e = all.entry(id.to_string()).or_insert_with(|| serde_json::json!({}));
+    let Some(e) = e.as_object_mut() else { return false };
+    let mut changed = false;
+    let book = pj.get("playbook").and_then(|x| x.as_str()).unwrap_or("");
+    if PLAYBOOKS.contains(&book) && !e.contains_key("playbook") { e.insert("playbook".into(), serde_json::json!(book)); changed = true; }
+    let kind = pj.get("kind").and_then(|x| x.as_str()).unwrap_or("");
+    if ["own", "client"].contains(&kind) && !e.contains_key("kind") { e.insert("kind".into(), serde_json::json!(kind)); changed = true; }
+    changed
 }
 
 #[tauri::command]
@@ -5255,6 +5280,24 @@ mod tests {
         assert!(hhmm_ok("07:30") && hhmm_ok("23:59") && hhmm_ok("00:00"));
         assert!(DAY_CODES.len() == 7 && DAY_CODES.contains(&"Sat"));
         assert!(!hhmm_ok("24:00") && !hhmm_ok("7:30") && !hhmm_ok("07:60") && !hhmm_ok("ab:cd"));
+    }
+
+    #[test]
+    fn proposal_project_fills_only_missing_fields() {
+        let prop = serde_json::json!({ "profile": "affiliate", "project": { "playbook": "SEO growth", "kind": "own" } });
+        let mut pv = serde_json::json!({});
+        assert!(apply_proposal_project(&mut pv, "abestfive", &prop));
+        assert_eq!(pv["abestfive"]["playbook"], "SEO growth");
+        assert_eq!(pv["abestfive"]["kind"], "own");
+        let mut mine = serde_json::json!({ "abestever": { "playbook": "Marketing", "goal": "x" } });
+        assert!(apply_proposal_project(&mut mine, "abestever", &prop));
+        assert_eq!(mine["abestever"]["playbook"], "Marketing");
+        assert_eq!(mine["abestever"]["kind"], "own");
+        assert_eq!(mine["abestever"]["goal"], "x");
+        let bad = serde_json::json!({ "project": { "playbook": "Something else", "kind": "boss" } });
+        let mut pv2 = serde_json::json!({ "x": {} });
+        assert!(!apply_proposal_project(&mut pv2, "x", &bad));
+        assert!(!apply_proposal_project(&mut pv2, "x", &serde_json::json!({})));
     }
 
     #[test]

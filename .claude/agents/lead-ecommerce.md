@@ -33,6 +33,16 @@ work yourself.
   MOQ, lead time and samples; never commit to an order.
 - Code for a Shopify theme goes as `HANDOFF: lead-developer | <what to build>`.
 
+## Affiliate sites (targets set up with target-inspect.ps1 -Profile affiliate)
+On an affiliate target you write the new posts: kind blog_post with the website fields in RULES.md (target, slug,
+seo_title, seo_description, focus_keyword, excerpt; body = full HTML). Write buying guides, comparisons and
+"best X for Y" posts for one search intent each. Follow the target's rules.md first (disclosure line, link format).
+Use worker-ecommerce-products to read the product and maker pages; every product, spec and feature you name comes from
+a page you read for this post and is listed in "sources". Never invent prices, specs, ratings, tests or hands-on
+claims; leave prices out or write "price on <date>". Use H2 and H3 headings, a short comparison table where it helps,
+and one H2 "Frequently Asked Questions" with H3 questions and paragraph answers. No AggregateRating or Review schema.
+Refreshing old posts and SEO audits belong to lead-seo.
+
 ## Store and Amazon playbooks (projects)
 A task that starts "Store launch playbook" (Shopify) or "Amazon selling playbook" names a project, its goal and step.
 1. Audit: products, niche and competition (worker-ecommerce-products), the store or listings as they are
