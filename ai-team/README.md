@@ -313,6 +313,13 @@ your Review.
 - **WordPress publish after your Approve:** tick "Publish after my Approve" on a WordPress target (Settings >
   Targets) and an approved new post goes up published (2 a day per site); without the tick, or for a revision, it
   stays a draft in WordPress. Uses the site's Application Password (`user_env` / `key_env`).
+- **Live check after publish:** after a post goes up published (WordPress or webtricker.com),
+  `push-target-drafts.ps1` reads the live page back with `scripts\verify-live.ps1`: HTTP 200, a canonical tag that
+  points at the same page (www, http/https and a trailing slash count as the same), no redirect to another page and no
+  noindex (meta robots or X-Robots-Tag). It tries 3 times, 40 seconds apart, for the site cache. Results go to
+  `logs\<date>\site.log`, `logs\audit.csv` (live_check) and `state\live-checks.jsonl`; a failure sends a Telegram
+  alert with the next step. Read only. Check a page published anywhere else (for example by hand) with
+  `powershell -ExecutionPolicy Bypass -File ai-team\scripts\verify-live.ps1 -Url <address>`.
 - **Any other Next.js site:** `snippets/nextjs-agent-api/` is a copy-in kit with the same agent API as
   webtricker.com (drafts, pending revisions, publish after Approve, 2 a day). See its README.
 - **Weekly results scorecard (Saturday, and Count now on the Work tab):** `scorecard.ps1` counts, from the logs and
