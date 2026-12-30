@@ -10,6 +10,8 @@ if (-not (Test-Path $csv)) { Write-Host 'No approvals.csv yet.'; return }
 $rows = @(Import-Csv $csv -Encoding UTF8)
 $kinds = @('blog_post', 'blog_revision', 'landing_page')
 $sent = 0; $dry = 0; $failed = 0; $published = 0
+# Pages published in this run; verify-live.ps1 reads each one back at the end (status, canonical, noindex).
+$verify = New-Object System.Collections.Generic.List[object]
 
 function Read-Draft($Row) {
   $f = Join-Path $Team "outbox\drafts\$($Row.Date)\$($Row.File)"
@@ -113,6 +115,7 @@ foreach ($r in $rows) {
         if ($wpPublish -and "$($res.status)" -eq 'publish') {
           $wpDone = $true; $published++; Add-WpPublished $id
           Write-Audit 'site_publish' $r.Agent 'wordpress' $id $r.File "published $($res.link) after your Approve"
+          if ("$($res.link)" -match '^https?://') { $verify.Add([pscustomobject]@{ url = "$($res.link)"; target = $id; file = $r.File }) }
         }
       }
       default { throw "adapter $($t.adapter) cannot receive drafts (read-only or research)" }
@@ -129,6 +132,8 @@ foreach ($r in $rows) {
           $r.Status = 'Published'; $published++
           Write-Host "PUBLISHED $id '$($payload.title)' -> $($t.site_url)/blog/$($res.slug)"
           Write-Audit 'site_publish' $r.Agent $t.adapter $id $r.File "published /blog/$($res.slug) after your Approve"
+          $live = if ("$($pub.url)" -match '^https?://') { "$($pub.url)" } else { "$(("$($t.site_url)").TrimEnd('/'))/blog/$($res.slug)" }
+          $verify.Add([pscustomobject]@{ url = $live; target = $id; file = $r.File })
         }
       } catch {
         $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
@@ -146,5 +151,12 @@ foreach ($r in $rows) {
   }
 }
 if ($sent) { $rows | Export-Csv $csv -NoTypeInformation -Encoding UTF8 }
+# Live check of every page published in this run (read only). A failure is logged and alerted by verify-live.ps1.
+$liveFailed = 0
+foreach ($v in $verify) {
+  try { & "$PSScriptRoot\verify-live.ps1" -Url $v.url -Target $v.target -File $v.file; if ($LASTEXITCODE -ne 0) { $liveFailed++ } }
+  catch { $liveFailed++; Write-Host "Live check of $($v.url) could not run: $($_.Exception.Message)"; Write-Log 'site' "live check could not run for $($v.url): $_" }
+}
+if ($verify.Count) { Write-Host "Live check: $($verify.Count - $liveFailed) of $($verify.Count) published page(s) passed." }
 Write-Host "Done: $sent sent to the site, $published of them published after your Approve, $dry dry run, $failed failed."
 if ($failed) { Send-Alert "Webtricker AI: $failed website draft(s) failed to reach their site. See logs\$Today\targets.log." 'failed' 'check the site is up and its key in Settings > Keys; the drafts stay Approved and go on the next run' }
