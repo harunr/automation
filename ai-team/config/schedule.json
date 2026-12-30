@@ -116,7 +116,8 @@
       "push-metrics.ps1",
       "zoho-make-drafts.ps1",
       "push-tracker.ps1",
-      "read-dashboard.ps1"
+      "read-dashboard.ps1",
+      "backlog-digest.ps1"
     ]
   },
   "weekly_sunday": {

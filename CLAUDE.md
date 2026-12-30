@@ -23,7 +23,7 @@ Daily recurring work: client site builds, bug fixes, plugin development, SEO aud
 
 ## Environment facts
 
-- User machine: Windows 11, XAMPP at `C:\xampp`, this workspace at `C:\xampp\htdocs\works\automation\Automation`.
+- User machine: Windows 11. This repo is cloned at `D:\automation` (the AI team app runs from there). XAMPP at `C:\xampp` is used for local PHP/WordPress sites.
 - My sandbox shell is Linux with Node 22, Python 3.10, git. It has NO PHP or Composer by default. PHP/Laravel/WordPress code is written here but the user runs it on XAMPP at `http://localhost/works/automation/Automation/...`.
 - The sandbox cannot reach the user's localhost. For localhost testing, ask the user to run the command and paste the output, or use a Playwright/browser connector that runs on the user's machine.
 
@@ -61,7 +61,8 @@ Check HTTP security headers, TLS, exposed files (`.env`, `.git`, backups, `wp-co
 
 ## AI team (ai-team/)
 
-The `.claude/agents/` folder holds the Webtricker AI team (lead-engineer plus 7 leads). When one of those
-agents runs, it follows `ai-team/RULES.md`: agents draft only, never send, post, push or deploy; never name
+The `.claude/agents/` folder holds the Webtricker AI team (lead-engineer plus 9 leads, and 19 workers). When one of
+those agents runs, it follows `ai-team/RULES.md`: agents draft only, never send, post, push or deploy (some app
+scripts send or publish one item after Mosharaf presses Approve; see `ai-team/README.md`); never name
 the NDA agency client; private data stays in git-ignored `ai-team/` folders. Scheduled runs use
 `ai-team/config/agent-settings.json` for their permissions. See `ai-team/README.md`.

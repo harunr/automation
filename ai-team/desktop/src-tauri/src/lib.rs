@@ -66,6 +66,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("citations-check", "Check your directory listings against your business name, city, postcode and phone (reads only)"),
     ("seo-daily", "Daily SEO check of every site project: Search Console this week against last week, index status, live pages (reads only)"),
     ("backup", "Back up the team's files now (state, config without keys, approvals, recent drafts and reports)"),
+    ("backlog-digest", "Review backlog digest: drafts waiting for you (over 24 hours, over 7 days) and approved ones not out yet (reads only; the night run sends it to Telegram)"),
     ("claude-team-setup", "Share your Claude Code skills, plugins, MCP servers and CLAUDE.md with AI team Claude runs (read-only tools only)"),
 ];
 const PLANS: &[&str] = &[
