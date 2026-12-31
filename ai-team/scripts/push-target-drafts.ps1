@@ -107,7 +107,8 @@ foreach ($r in $rows) {
         }
         # Publish after your Approve (Settings > Targets): a new post goes up published, 2 a day at most; a revision
         # always stays a separate draft for you.
-        $wpPublish = $action -eq 'draft' -and $r.Kind -eq 'blog_post' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
+        # Approve & draft (J16, publish_mode draft) never publishes; Approve & publish and a plain Approve do, as before.
+        $wpPublish = $action -eq 'draft' -and $r.Kind -eq 'blog_post' -and "$($d.publish_mode)" -ne 'draft' -and (Test-TargetAllows $t 'publish') -and (Get-WpPublishedToday $id) -lt 2
         $wpBody = [ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = $(if ($wpPublish) { 'publish' } else { 'draft' }) }
         if ($d.slug -and $action -eq 'draft') { $wpBody.slug = "$($d.slug)" }
         if ($feat) { $wpBody.featured_media = $feat }
@@ -126,7 +127,7 @@ foreach ($r in $rows) {
     Write-Log 'targets' "sent $action $id $($r.File)"
     Write-Audit 'site_push' $r.Agent $t.adapter $id $r.File "$action, unpublished"
     # Publish after your Approve: only a new post, only where you allowed it for this target.
-    if ($action -eq 'draft' -and $r.Kind -eq 'blog_post' -and "$($t.adapter)" -eq 'agent-api' -and (Test-TargetAllows $t 'publish') -and "$($res.slug)" -match '^[a-z0-9-]{1,120}$') {
+    if ($action -eq 'draft' -and $r.Kind -eq 'blog_post' -and "$($d.publish_mode)" -ne 'draft' -and "$($t.adapter)" -eq 'agent-api' -and (Test-TargetAllows $t 'publish') -and "$($res.slug)" -match '^[a-z0-9-]{1,120}$') {
       try {
         $pub = Send-Json 'Post' "$($t.api_url)/$($res.slug)/publish" $h ([ordered]@{ agent = "$($d.agent)"; approval_ref = "$($r.Date)|$($r.File)" })
         if ($pub.published) {

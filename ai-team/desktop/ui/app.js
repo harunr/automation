@@ -1015,8 +1015,15 @@
       ...REJECT_REASONS.map((r) => el("button", { class: "s", type: "button", text: r, onclick: () => mark(d, "Rejected", r) })),
       el("button", { class: "s", type: "button", text: "Other...", onclick: () => { const r = prompt("What should change? (the lead reads this next time)", ""); if (r && r.trim()) mark(d, "Rejected", r.trim()); } }),
       el("button", { class: "txt s", type: "button", text: "Reject with no reason", onclick: () => mark(d, "Rejected") }));
+    const two = publishChoice(d);
     const side = el("div", { class: "item-a" },
-      d.status === "Pending" || d.status === "Rejected"
+      (d.status === "Pending" || d.status === "Rejected") && two ? two.approveDraft : null,
+      (d.status === "Pending" || d.status === "Rejected") && two ? two.approvePublish : null,
+      (d.status === "Pending" || d.status === "Rejected") && two && two.note ? two.note : null,
+      (d.status === "Pending" || d.status === "Rejected") && !two && manualKind(d) ? el("button", { class: "primary lg", disabled: blocked, text: "Approve, copy & open",
+        title: "No official API posts this for you: Approve copies the text and opens the page. You paste it, send it and press the button that says you did.",
+        onclick: () => approveCopyOpen(d) }) : null,
+      (d.status === "Pending" || d.status === "Rejected") && !two && !manualKind(d)
         ? el("button", { class: "primary lg", disabled: blocked, text: sendMode ? "Approve and send" : isMail ? "Approve (to Zoho Drafts)" : "Approve",
           title: sendMode ? "Sends it from your Zoho 10 seconds after you press, unless you press Undo. The daily cap and the suppression list still apply." : isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "",
           onclick: () => (sendMode ? approveAndSend(d) : mark(d, "Approved")) }) : null,
@@ -1119,6 +1126,57 @@
       parts.push(frame);
     }
     return parts;
+  }
+
+  // ---------- Approve & draft / Approve & publish (J15, J16) ----------
+  // Where an official API takes the item, Approve comes as two buttons, like Zoho's: one puts it on the platform
+  // unpublished (WordPress draft, unpublished Facebook Page post, private YouTube video), the other lets it go live.
+  // LinkedIn posts go live through Outcomora with the existing LINKEDIN_PUBLISH_ENABLED switch (LinkedIn's API has
+  // no drafts). LinkedIn notes, comments and replies, marketplace bids and chat replies have no API: Approve copies
+  // the text and opens the page, and you press the "I did it" button after.
+  function publishChoice(d) {
+    let draftText = "Approve & draft", pubText = "Approve & publish", canPub = true, why = "", draftTip = "", pubTip = "";
+    if (d.kind === "blog_post") {
+      const t = targetsCache.find((x) => x.id === d.target);
+      if (!t || !["wordpress", "agent-api"].includes(t.adapter)) return null;
+      canPub = (t.allow || []).includes("publish");
+      if (!canPub) why = "Approve & publish is off for " + (t.name || t.id) + ": turn on Publish after my Approve in Settings > Targets.";
+      draftTip = "Goes to " + (t.name || t.id) + " as an unpublished draft; you publish it there.";
+      pubTip = "Goes live on " + (t.name || t.id) + " (2 a day at most), then the live check reads it back.";
+    } else if (d.kind === "facebook_post") {
+      if (!info.fb_ready) return null;
+      draftTip = "Saved on your Facebook Page as an unpublished post; you publish it in Meta Business Suite.";
+      pubTip = "Posted on your Facebook Page about 2 minutes later (2 a day at most).";
+    } else if (d.kind === "video_script") {
+      draftText = "Approve & draft (private)"; pubText = "Approve & publish (public)";
+      draftTip = "When you press Upload, the video goes up private, for you to publish in YouTube Studio.";
+      pubTip = "When you press Upload, the video goes up with your usual privacy setting (YOUTUBE_PRIVACY, public if unset).";
+    } else return null;
+    const blocked = (d.blockers || []).length > 0;
+    const go = (mode) => async () => {
+      try { await call("set_publish_mode", { date: d.date, file: d.file, mode }); } catch (_) { return; }
+      try { await mark(d, "Approved"); } catch (_) { /* the banner says why */ }
+    };
+    return {
+      approveDraft: el("button", { class: "primary lg", disabled: blocked, text: draftText, title: draftTip, onclick: go("draft") }),
+      approvePublish: el("button", { class: "tone t-green lg", disabled: blocked || !canPub, text: pubText, title: canPub ? pubTip : why, onclick: go("publish") }),
+      note: why ? el("span", { class: "xs mut", text: why }) : null,
+    };
+  }
+  const MANUAL_KINDS = ["linkedin_connect", "linkedin_comment", "proposal", "chat_reply", "citation"];
+  function manualKind(d) {
+    if (MANUAL_KINDS.includes(d.kind)) return true;
+    if (d.kind === "linkedin_post" && !info.remote_ready) return true;
+    if (d.kind === "facebook_post" && !info.fb_ready) return true;
+    return false;
+  }
+  async function approveCopyOpen(d) {
+    const link = /^https:\/\//.test(d.target_url || "") ? d.target_url : /^https:\/\//.test(d.to || "") ? d.to : "";
+    try { await call("set_draft_status", { date: d.date, file: d.file, status: "Approved" }); } catch (_) { return; }
+    await copyText(d.body || "", "Text");
+    if (link) call("open_link", { url: link }).catch(() => {});
+    refreshGlanceSoon();
+    loadDrafts();
   }
 
   // Sends one email from Zoho, only on his own press and confirm. Runs in the queue like any other command.

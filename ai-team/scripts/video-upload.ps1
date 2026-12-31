@@ -51,6 +51,8 @@ else {
     $tok = (Invoke-RestMethod -Method Post -Uri $tokenUrl -Body @{ client_id = $env:GSC_CLIENT_ID; client_secret = $env:GSC_CLIENT_SECRET; refresh_token = $ytToken; grant_type = 'refresh_token' }).access_token
     $api = if ($env:YT_API_BASE) { $env:YT_API_BASE.TrimEnd('/') } else { 'https://www.googleapis.com' }
     $privacy = if (@('public', 'unlisted', 'private') -contains "$env:YOUTUBE_PRIVACY") { "$env:YOUTUBE_PRIVACY" } else { 'public' }
+    # Approve & draft (J16): the video goes up private, for you to publish in YouTube Studio.
+    if ("$($d.publish_mode)" -eq 'draft') { $privacy = 'private' }
     $body = [ordered]@{
       snippet = [ordered]@{ title = "$($meta.title)"; description = "$($meta.description)"; tags = @($meta.tags); categoryId = $(if ("$($meta.category)" -eq 'Education') { '27' } else { '24' }); defaultLanguage = 'en'; defaultAudioLanguage = 'en' }
       status = [ordered]@{ privacyStatus = $privacy; selfDeclaredMadeForKids = $false; containsSyntheticMedia = $true; embeddable = $true }

@@ -134,6 +134,14 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
   be approved. A guest-post or link pitch to a site that asks for a fee is not kept and is listed in
   `outbox\reports\<date>-paid-skipped.md` as "Paid, skipped". Drafts that are not kept are in that day's
   `skipped` folder with `why.txt`.
+- **Approve & draft / Approve & publish (J15, J16):** where an official API takes the item, Approve comes as two
+  buttons, like Zoho's. Website posts (WordPress, or a custom site's receive endpoint, see
+  `ai-team/integrations/receive-endpoint-spec.md`): unpublished draft on the site, or live (only where Settings >
+  Targets has Publish after my Approve on). Facebook Page posts: an unpublished Page post, or live. YouTube videos:
+  private, or your usual privacy, when you press Upload. Email keeps Approve (to Zoho Drafts) and Approve & send.
+  LinkedIn posts go live through Outcomora with LINKEDIN_PUBLISH_ENABLED as before. LinkedIn notes, comments and
+  replies, bids, chat replies and citations have no API: **Approve, copy & open** copies the text and opens the page;
+  you send it and press the "I did it" button. Shopify listings wait for a store's Admin API token.
 - **Rejected drafts (J9):** Undo shows how many days are left; after 7 days the draft leaves Review (moved to that
   day's `cleared` folder, not deleted; approvals.csv keeps the row).
 
