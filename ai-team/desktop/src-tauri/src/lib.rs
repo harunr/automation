@@ -71,6 +71,7 @@ const SCRIPTS: &[(&str, &str)] = &[
 ];
 const PLANS: &[&str] = &[
     "morning", "midday", "evening", "night", "weekly_sunday", "weekly_saturday", "website_new_post", "website_refresh",
+    "affiliate_daily",
 ];
 const STATUSES: &[&str] = &["Pending", "Approved", "Rejected"];
 const CSV_HEADERS: &[&str] = &[
@@ -2806,7 +2807,9 @@ fn list_proposals(app: AppHandle, state: State<AppState>) -> Vec<serde_json::Val
     out
 }
 
-const SITE_PLANS: &[&str] = &["website_new_post", "website_refresh"];
+const SITE_PLANS: &[&str] = &["website_new_post", "website_refresh", "affiliate_daily"];
+/// What a site with no "schedule" key runs (affiliate_daily is only for sites that list it).
+const DEFAULT_SITE_PLANS: &[&str] = &["website_new_post", "website_refresh"];
 
 /// Checks a proposed targets.json entry and returns the cleaned one: only read/draft/revise, dry-run, known adapters.
 fn clean_target_entry(e: &serde_json::Value, schedule: &[String]) -> Result<serde_json::Value, String> {
@@ -4095,7 +4098,7 @@ fn target_schedule(cfg: &serde_json::Value) -> Vec<String> {
     match cfg.get("schedule").and_then(|s| s.as_array()) {
         Some(a) => a.iter().filter_map(|x| x.as_str()).filter(|x| SITE_PLANS.contains(x)).map(|x| x.to_string()).collect(),
         None if cfg.get("schedule").is_none() && ["agent-api", "wordpress"].contains(&jstr(cfg, "adapter").as_str()) => {
-            SITE_PLANS.iter().map(|x| x.to_string()).collect()
+            DEFAULT_SITE_PLANS.iter().map(|x| x.to_string()).collect()
         }
         None => vec![],
     }
@@ -5699,6 +5702,8 @@ mod tests {
         assert!(target_schedule(&serde_json::json!({ "adapter": "read-only" })).is_empty());
         assert_eq!(target_schedule(&serde_json::json!({ "adapter": "read-only", "schedule": ["website_refresh", "deploy"] })), vec!["website_refresh"]);
         assert!(target_schedule(&serde_json::json!({ "adapter": "wordpress", "schedule": [] })).is_empty());
+        assert_eq!(target_schedule(&serde_json::json!({ "adapter": "wordpress", "schedule": ["affiliate_daily", "x"] })), vec!["affiliate_daily"]);
+        assert!(!target_schedule(&serde_json::json!({ "adapter": "agent-api" })).contains(&"affiliate_daily".to_string()));
     }
 
     #[test]

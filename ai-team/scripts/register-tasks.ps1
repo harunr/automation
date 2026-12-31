@@ -5,10 +5,10 @@
 $team = $Team
 $ps = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$team\scripts\run-plan.ps1`" -Plan"
 $names = [ordered]@{ morning = 'Morning'; midday = 'Midday'; evening = 'Evening'; night = 'Night'; weekly_sunday = 'SundaySEO'
-  weekly_saturday = 'Scorecard'; website_new_post = 'WebsiteNewPost'; website_refresh = 'WebsiteRefresh' }
+  weekly_saturday = 'Scorecard'; website_new_post = 'WebsiteNewPost'; website_refresh = 'WebsiteRefresh'; affiliate_daily = 'AffiliateDaily' }
 $defaults = @{ morning = @('07:30', 'SUN,MON,TUE,WED,THU,SAT'); midday = @('13:00', 'SUN,MON,TUE,WED,THU,SAT'); evening = @('19:30', 'SUN,MON,TUE,WED,THU,SAT')
   night = @('23:00', 'SUN,MON,TUE,WED,THU,SAT'); weekly_sunday = @('09:30', 'SUN'); weekly_saturday = @('18:00', 'SAT')
-  website_new_post = @('10:00', 'TUE,THU'); website_refresh = @('10:00', 'WED') }
+  website_new_post = @('10:00', 'TUE,THU'); website_refresh = @('10:00', 'WED'); affiliate_daily = @('10:30', 'SUN,MON,TUE,WED,THU,SAT') }
 $runs = @((Get-TodoRules).runs)
 foreach ($plan in $names.Keys) {
   $tn = "WebtrickerAI\$($names[$plan])"

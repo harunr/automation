@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('morning','midday','evening','night','weekly_sunday','weekly_saturday','website_new_post','website_refresh')][string]$Plan, [switch]$Force, [switch]$Manual)
+param([Parameter(Mandatory)][ValidateSet('morning','midday','evening','night','weekly_sunday','weekly_saturday','website_new_post','website_refresh','affiliate_daily')][string]$Plan, [switch]$Force, [switch]$Manual)
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 $cfg = Get-Content (Join-Path $Team 'config\schedule.json') -Raw | ConvertFrom-Json
@@ -52,6 +52,8 @@ foreach ($a in $p.agents) {
   $jobNo++
   $todoId = "run-$($Plan -replace '_', '-')-$jobNo"
   if ("$($a.target)" -ne '*') { $jobs += [pscustomobject]@{ agent = $a.agent; target = $a.target; task = $a.task; todo = $todoId }; continue }
+  # "rotate": true (affiliate_daily) runs the job on one of the matching sites per day, in turn by day of the year.
+  $siteJobs = @()
   foreach ($tid in Get-TargetIds) {
     $t = Get-Target $tid
     if (-not $t -or $t.paused -or "$($t.type)" -ne 'site') { continue }
@@ -60,8 +62,10 @@ foreach ($a in $p.agents) {
     if ($sched -notcontains $Plan) { continue }
     $who = $a.agent
     if ($a.role -and $t.leads -and "$($t.leads.$($a.role))" -match '^lead-[a-z-]+$') { $who = "$($t.leads.$($a.role))" }
-    $jobs += [pscustomobject]@{ agent = $who; target = $tid; task = $a.task; todo = $todoId }
+    $siteJobs += [pscustomobject]@{ agent = $who; target = $tid; task = $a.task; todo = $todoId }
   }
+  if ($a.rotate -eq $true -and $siteJobs.Count -gt 1) { $siteJobs = @($siteJobs[(Get-Date).DayOfYear % $siteJobs.Count]) }
+  $jobs += $siteJobs
 }
 if (-not $jobs.Count) { Write-Log 'runner' "${Plan}: no agent or target to run (no active site lists this plan in its schedule)" }
 foreach ($a in $jobs) {

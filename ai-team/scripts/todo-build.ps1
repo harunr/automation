@@ -44,6 +44,12 @@ try {
       if ("$($r.time)" -match '^\d{2}:\d{2}$') { $rs = if ("$($r.time)" -lt '12:00') { 'morning' } elseif ("$($r.time)" -lt '16:30') { 'midday' } else { 'evening' } }
       $p = $sched."$($r.plan)"
       if (-not $p) { continue }
+      # affiliate_daily only shows when an active site lists it (so nothing waits before the sites are approved).
+      if ("$($r.plan)" -eq 'affiliate_daily') {
+        $runsIt = $false
+        foreach ($tid in Get-TargetIds) { $tt = Get-Target $tid; if ($tt -and -not $tt.paused -and @($tt.schedule) -contains 'affiliate_daily') { $runsIt = $true } }
+        if (-not $runsIt) { continue }
+      }
       $n = 0
       foreach ($a in @($p.agents)) {
         $n++

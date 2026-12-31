@@ -1260,7 +1260,8 @@
           try { await call("set_target_publish", { id: t.id, on }); } catch (_) { e.target.checked = !on; }
           loadTargets();
         } }), " Publish after my Approve") : null,
-      ...(t.kind === "site" ? [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh Wed"]].map(([k, label]) =>
+      ...(t.kind === "site" ? [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh Wed"],
+        ...((t.leads || {}).new_post === "lead-ecommerce" || (t.schedule || []).includes("affiliate_daily") ? [["affiliate_daily", "Affiliate daily"]] : [])].map(([k, label]) =>
         el("label", { class: "sm", title: (t.adapter === "agent-api" || t.adapter === "wordpress") ? "Drafts go to the site unpublished after your Approve." : "No write access: drafts stay in the app (Review) for you to copy." },
           el("input", { type: "checkbox", "data-plan": k, checked: (t.schedule || []).includes(k), onchange: async (ev) => {
             const on = ev.target.checked;
@@ -1374,7 +1375,8 @@
     box.replaceChildren(el("h3", { text: "Waiting for your approval" }), ...list.map((p) => {
       const e = p.entry || {}, f = p.facts || {};
       const canWrite = e.adapter === "agent-api" || e.adapter === "wordpress";
-      const plans = [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh an old post Wed"]];
+      const plans = [["website_new_post", "New post Tue + Thu"], ["website_refresh", "Refresh an old post Wed"],
+        ...(p.profile === "affiliate" ? [["affiliate_daily", "Affiliate daily: new post + refresh, sites in turn"]] : [])];
       const checks = plans.map(([k, label]) => el("label", { class: "inline dayoff", title: canWrite ? "Drafts go to the site unpublished after your Approve." : "No write access: drafts stay in the app (Review) for you to copy." },
         el("input", { type: "checkbox", "data-plan": k, checked: (e.schedule || []).includes(k) }), " " + label));
       const card = el("div", { class: "card proposal" },
@@ -1823,7 +1825,7 @@
       TEST[x.id] && x.ok ? el("button", { class: "s", type: "button", "data-runs": "1", text: TEST[x.id][1], title: TEST[x.id][2], onclick: () => runScript(TEST[x.id][0], TEST[x.id][2]).catch(() => {}) }) : null)));
   }
   const SCHED_NAME = { morning: "Morning", midday: "Midday", evening: "Evening (job applications)", night: "Night (KPIs, summary, end of day)", weekly_sunday: "Weekly SEO, content and growth",
-    weekly_saturday: "Weekly scorecard", website_new_post: "Website: new post", website_refresh: "Website: refresh an older post" };
+    weekly_saturday: "Weekly scorecard", website_new_post: "Website: new post", website_refresh: "Website: refresh an older post", affiliate_daily: "Affiliate sites: new post and refresh" };
   const DAYS7 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   let sched = [];
   async function loadSchedule() {
