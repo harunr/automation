@@ -259,6 +259,12 @@ Live mode stays your own edit. Website plans run for every site whose `schedule`
 headless Next.js site) can run them too: its drafts stay in Review for you to copy into the site, and its content list
 comes from the public sitemap (**Read post lists**).
 
+**Items you submit yourself:** where the app cannot submit for you (LinkedIn requests and comments, job sites, bids,
+directory listings, store listings, chat replies, personal Facebook, a website with no write access, and LinkedIn or
+Facebook posts while their publishing is off), an approved item shows **Copy text**, **Copy title** and **Open the
+page**. Submit it yourself, then press its I did it button (I sent it, I submitted it, I put it on the site and so on):
+that logs it as done in the Work tab and the tracker, and the button shows (logged).
+
 ## 5b2a. Affiliate sites (abestfive.com, abestever.com, buybestforyou.com)
 One command checks all three and saves a setup proposal for each (public pages only, nothing changed on the sites):
 ```powershell
