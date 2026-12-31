@@ -330,6 +330,7 @@
       else if (it.kind === "leads-import") id = await invoke("import_leads", { path: it.path });
       else if (it.kind === "open-pr") id = await invoke("open_pr", { date: it.date, file: it.file });
       else if (it.kind === "merge-pr") id = await invoke("merge_pr", { date: it.date, file: it.file });
+      else if (it.kind === "repo") id = await invoke("repo_step", { project: it.project, step: it.step, branch: it.branch || null, date: it.date || null, file: it.file || null });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
       out("Could not start: " + e, "err");
@@ -471,6 +472,7 @@
     const ok = p.code === 0;
     if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
     if (runItem && (runItem.kind === "open-pr" || runItem.kind === "merge-pr") && !$("view-drafts").hidden) loadDrafts();
+    if (runItem && runItem.kind === "repo") loadCodeJobs();
     // A send changes the draft's status: the card leaves Waiting for you, and the counts on Review and Today update.
     if (runItem && runItem.kind === "send") { refreshPendingCount(); if (!$("view-drafts").hidden) loadDrafts(); if (typeof loadGlance === "function") loadGlance(); }
     if (runItem && runItem.kind === "script" && /^go-live/.test(runItem.script)) loadGoLive();
@@ -2088,12 +2090,63 @@
     load();
     return card;
   }
+  // ---------- Code on this PC (J17): git, Shopify CLI, WP-CLI through repo-run.ps1 ----------
+  // A new claude/ branch, the files of an approved pull_request draft, a pre-merge check (build, tests, readiness),
+  // then Approve & merge and Approve & deploy. Only config\repo-jobs.json's repos and its allowlisted commands run.
+  async function loadCodeJobs() {
+    const box = $("pj-code"); if (!box) return;
+    let list = [];
+    try { list = await invoke("repo_jobs"); } catch (_) { list = []; }
+    const head = el("div", { class: "head" }, el("h2", { text: "Code on this PC" }),
+      el("span", { class: "xs mut", text: "git, Shopify CLI and WP-CLI, allowlisted commands only, on a claude/ branch. Nothing merges, pushes main or deploys without your Approve." }));
+    if (!list.length) {
+      box.replaceChildren(el("section", { class: "card col" }, head,
+        el("p", { class: "sm mut", text: "No repos yet. Copy ai-team\\config\\repo-jobs.example.json to repo-jobs.json and set each repo's path, checks and deploy command." })));
+      return;
+    }
+    const approvedPrs = [];
+    try { for (const d of await invoke("list_drafts", { days: 14 })) if (d.kind === "pull_request" && d.status === "Approved") approvedPrs.push(d); } catch (_) { /* none */ }
+    const rows = list.map((p) => {
+      const ck = p.check && p.check.branch ? p.check : null;
+      const status = ck ? `${ck.ok ? "Ready" : "Not ready"}: ${ck.branch} at ${String(ck.at || "").replace("T", " ").slice(0, 16)}` : "No pre-merge check yet.";
+      const step = (stepName, extra) => (ev) => {
+        const it = addItem(Object.assign({ kind: "repo", project: p.id, step: stepName, files: [], links: [], label: `Code ${p.name || p.id}: ${stepName}` }, extra || {}));
+        openPop(ev.currentTarget, it);
+      };
+      const branchIn = el("input", { type: "text", placeholder: "branch name, e.g. fix-footer-links", spellcheck: "false", class: "grow" });
+      const prSel = el("select", { title: "An approved pull_request draft to put on the branch" }, el("option", { value: "", text: approvedPrs.length ? "Approved code draft..." : "No approved code drafts" }),
+        ...approvedPrs.filter((d) => !d.target || d.target === p.id).map((d) => el("option", { value: d.date + "|" + d.file, text: (d.subject || d.file).slice(0, 70) })));
+      const why = ck && !ck.ok ? (ck.results || []).filter((r) => !r.ok).map((r) => r.name + " (" + r.note + ")").join("; ") : "";
+      return el("div", { class: "code-job" },
+        el("div", { class: "row between" }, el("strong", { text: p.name || p.id }), el("span", { class: "xs mut", text: p.path })),
+        el("div", { class: "row" }, branchIn,
+          el("button", { class: "s", type: "button", text: "New branch", onclick: (ev) => {
+            const b = branchIn.value.trim().toLowerCase().replace(/\s+/g, "-");
+            if (!/^[a-z0-9][a-z0-9-]{1,50}$/.test(b)) { branchIn.focus(); return; }
+            step("branch", { branch: b })(ev);
+          } })),
+        el("div", { class: "row" }, prSel,
+          el("button", { class: "s", type: "button", text: "Put it on the branch", onclick: (ev) => { if (!prSel.value) return; const [date, file] = prSel.value.split("|"); step("apply", { date, file })(ev); } }),
+          el("button", { class: "tone t-blue s", type: "button", text: "Run pre-merge check", title: "Runs " + (p.checks || []).map((c) => c.join(" ")).join(", ") + ", then checks the branch is clean, ahead of " + p.main + " and merges without a conflict.", onclick: step("check") })),
+        el("div", { class: "xs " + (ck && ck.ok ? "ok-text" : "mut"), text: status + (why ? " Failed: " + why : "") }),
+        el("div", { class: "row" },
+          el("button", { class: "tone t-green", type: "button", text: "Approve & merge", disabled: !(ck && ck.ok),
+            title: ck && ck.ok ? `Merges ${ck.branch} into ${p.main} and pushes ${p.main}.` : "Needs a passing pre-merge check.",
+            onclick: (ev) => { if (!confirm(`Merge ${ck.branch} into ${p.main} in ${p.path} and push ${p.main} to GitHub?\n\nIf this repo deploys from ${p.main} on its own (Vercel, Netlify), the change goes live.`)) return; step("merge")(ev); } }),
+          p.deploy ? el("button", { class: "tone t-amber", type: "button", text: "Approve & deploy",
+            title: "Runs: " + p.deploy.join(" "),
+            onclick: (ev) => { if (!confirm(`Deploy ${p.name || p.id} from ${p.main}?\n\nIt runs: ${p.deploy.join(" ")}`)) return; step("deploy")(ev); } }) : null));
+    });
+    box.replaceChildren(el("section", { class: "card col" }, head, ...rows));
+  }
+
   async function loadProjects() {
     await loadProjectsData();
     if (pjOpen) return renderProjectPage();
     $("pj-list-view").hidden = false; $("pj-page").hidden = true;
     const ti = $("pj-team-instr");
     if (ti && !ti.dataset.ready) { ti.dataset.ready = "1"; ti.replaceChildren(instructionsCard("", "Instructions for the whole team", "Like: Write in plain English, no em dashes. Mention Webtricker's white-label service where it fits. Keep weekends light.")); }
+    loadCodeJobs();
     const all = pjList();
     const needs = (p) => p.pending.length > 0 || !!p.prop;
     if (window.wtBadges) window.wtBadges({ projects: all.filter(needs).length });

@@ -142,6 +142,13 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
   LinkedIn posts go live through Outcomora with LINKEDIN_PUBLISH_ENABLED as before. LinkedIn notes, comments and
   replies, bids, chat replies and citations have no API: **Approve, copy & open** copies the text and opens the page;
   you send it and press the "I did it" button. Shopify listings wait for a store's Admin API token.
+- **Code on this PC (J17, Projects tab):** for each repo in `config\repo-jobs.json` (copy `repo-jobs.example.json`):
+  **New branch** (claude/<name> from origin/main, only on a clean tree), **Put it on the branch** (the files of an
+  approved pull_request draft, committed), **Run pre-merge check** (the repo's checks such as `pnpm build`, then: clean
+  tree, ahead of main, merges without a conflict), **Approve & merge** (only after a passing check of the same commit;
+  merges into main and pushes main) and **Approve & deploy** (the repo's deploy command, from main). `repo-run.ps1`
+  runs only allowlisted programs and first words (git, pnpm, npm, yarn, shopify theme check/push --unpublished/publish,
+  read-only and cache WP-CLI commands, composer, php artisan, a .sh script inside the repo through Git Bash).
 - **Rejected drafts (J9):** Undo shows how many days are left; after 7 days the draft leaves Review (moved to that
   day's `cleared` folder, not deleted; approvals.csv keeps the row).
 

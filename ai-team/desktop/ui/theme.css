@@ -522,3 +522,9 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 
 /* J14: the Review tab's status filters stay at the top while you scroll the drafts */
 #view-drafts .review-bar { position:sticky; top:var(--top-h, 64px); z-index:4; background:var(--bg, var(--sf)); padding:8px 0; margin-bottom:8px; border-bottom:1px solid var(--line); }
+
+/* J17: Code on this PC */
+#pj-code { margin:0 0 24px; }
+.code-job { border-top:1px solid var(--line); padding:12px 0 4px; display:flex; flex-direction:column; gap:8px; }
+.code-job .row { gap:8px; flex-wrap:wrap; align-items:center; }
+.ok-text { color:var(--ok); }

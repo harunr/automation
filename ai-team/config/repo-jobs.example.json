@@ -1,0 +1,27 @@
+{
+  "_about": "Copy to repo-jobs.json (git-ignored) and edit. One entry per repo on this PC that the app may work in (night test J17). The app runs only these commands, only the allowlisted programs (git, pnpm, npm, yarn, shopify, wp, composer, php, and a .sh script inside the repo through Git Bash), on a claude/ branch. Merge into main and deploy run only when you press Approve in the app, after a passing pre-merge check.",
+  "projects": {
+    "webtricker": {
+      "name": "webtricker.com",
+      "path": "D:\\Webtricker\\webtricker-v2-main",
+      "main": "main",
+      "env": { "NEXT_PUBLIC_BASE_URL": "https://www.webtricker.com" },
+      "checks": [["pnpm", "install", "--frozen-lockfile"], ["pnpm", "build"]],
+      "deploy": ["bash", "deploy/deploy.sh", "origin/main"]
+    },
+    "shopify-theme-example": {
+      "name": "A Shopify theme",
+      "path": "D:\\Clients\\shop-theme",
+      "main": "main",
+      "checks": [["shopify", "theme", "check"]],
+      "deploy": ["shopify", "theme", "push", "--unpublished"]
+    },
+    "wordpress-example": {
+      "name": "A WordPress site (WP-CLI on XAMPP)",
+      "path": "C:\\xampp\\htdocs\\works\\site",
+      "main": "main",
+      "checks": [["composer", "validate"], ["wp", "core", "verify-checksums"]],
+      "deploy": ["wp", "cache", "flush"]
+    }
+  }
+}
