@@ -953,6 +953,7 @@
       d.status !== "Rejected" ? el("button", { class: "tone t-red lg", text: "Reject", "aria-expanded": "false", onclick: (e) => { reasons.hidden = !reasons.hidden; e.currentTarget.setAttribute("aria-expanded", String(!reasons.hidden)); } }) : null,
       reasons,
       d.status === "Approved" || d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,
+      ...manualButtons(d),
       draftDidButton(d),
       ...prButtons(d),
       ...whatsappButtons(d),
@@ -2442,7 +2443,7 @@
 
   // ---------- Work tab: "I did it" (you send, post and apply yourself; this only records it) ----------
   const localDay = (d = new Date()) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const SITES = ["webtricker.com", "markupmarvel.com"];
+  const SITES = ["webtricker.com", "markupmarvel.com", "abestfive.com", "abestever.com", "buybestforyou.com"];
   const WORK_FORMS = {
     whatsapp: { label: "Sent a WhatsApp", short: "WhatsApp", fields: [["name", "Lead name *"], ["company", "Company"], ["email", "Lead email (finds the lead in Leads_Final)"], ["phone", "WhatsApp number"], ["touch", "WhatsApp touch #", "1"], ["notes", "Notes"]] },
     applied: { label: "Applied to a job", short: "Applied", fields: [["company", "Company *"], ["role", "Role"], ["platform", "Platform (Upwork, LinkedIn, job site, email)"], ["link", "Job link"]] },
@@ -2888,9 +2889,29 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], facebook_personal: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], facebook_personal: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"], chat_reply: ["client_work", "I sent it"] };
+  // A website draft for a site the app cannot write to (read-only adapter): you paste it in yourself.
+  function webManual(d) {
+    if (!["blog_post", "blog_revision", "landing_page"].includes(d.kind)) return false;
+    const t = targetsCache.find((x) => x.id === d.target);
+    return !t || !(t.adapter === "agent-api" || t.adapter === "wordpress");
+  }
+  function didFor(d) { return DRAFT_DID[d.kind] || (webManual(d) ? ["seo", "I put it on the site"] : null); }
+  // Approved items the app cannot submit for you: the whole ready text to copy, and the page to open.
+  function manualButtons(d) {
+    if ((d.status !== "Approved" && d.status !== "InZoho") || !didFor(d) || d.kind === "facebook_personal") return [];
+    if (d.kind === "linkedin_post" && info.remote_ready) return [];
+    if (d.kind === "facebook_post" && info.fb_ready) return [];
+    const link = /^https:\/\//.test(d.target_url || "") ? d.target_url : /^https:\/\//.test(d.to || "") ? d.to : "";
+    return [
+      el("span", { class: "xs mut", text: "You submit this one yourself: copy it, submit it, then press the button below." }),
+      el("button", { class: "s", type: "button", text: "Copy text", onclick: () => copyText(d.body || "", "Text") }),
+      d.subject ? el("button", { class: "s", type: "button", text: "Copy title", onclick: () => copyText(d.subject, "Title") }) : null,
+      link ? el("button", { class: "s", type: "button", text: "Open the page", title: link, onclick: () => call("open_link", { url: link }).catch(() => {}) }) : null,
+    ].filter(Boolean);
+  }
   function draftDidButton(d) {
-    const m = DRAFT_DID[d.kind];
+    const m = didFor(d);
     if (!m || (d.status !== "Approved" && d.status !== "InZoho")) return null;
     const ref = d.date + "|" + d.file;
     const done = workEntries.some((e) => (e.fields || {}).draft === ref);
