@@ -1254,6 +1254,71 @@ fn clear_old_rejected(t: &Path, rows: &[BTreeMap<String, String>], now: chrono::
     }
 }
 
+// ---------- code on this PC (night test J17): git, Shopify CLI and WP-CLI through repo-run.ps1 ----------
+// config\repo-jobs.json lists the repos and their commands; repo-run.ps1 runs only allowlisted programs, on a
+// claude/ branch. Merge and deploy need your Approve here, and merge a passing pre-merge check of the same commit.
+
+fn repo_jobs_cfg(t: &Path) -> serde_json::Value { read_json_bom(&t.join("config").join("repo-jobs.json")) }
+
+fn repo_check_state(t: &Path, id: &str) -> serde_json::Value {
+    if !target_id_ok(id) { return serde_json::Value::Null; }
+    read_json_bom(&t.join("state").join("repo-checks").join(format!("{id}.json")))
+}
+
+/// The arguments for one repo-run.ps1 step, or why it can't run.
+fn repo_step_args(cfg: &serde_json::Value, check: &serde_json::Value, project: &str, step: &str, branch: &str, date: &str, file: &str) -> Result<Vec<String>, String> {
+    if !target_id_ok(project) { return Err("Bad project name.".into()); }
+    let p = cfg.get("projects").and_then(|x| x.get(project)).ok_or("That project is not in config\\repo-jobs.json.")?;
+    if jstr(p, "path").trim().is_empty() { return Err("That project has no path in config\\repo-jobs.json.".into()); }
+    let mut a = vec!["-Step".to_string(), step.to_string(), "-Project".to_string(), project.to_string()];
+    match step {
+        "branch" => {
+            let ok = branch.len() >= 2 && branch.len() <= 51 && branch.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !branch.starts_with('-');
+            if !ok { return Err("Branch name: lower-case words joined by hyphens.".into()); }
+            a.extend(["-Branch".to_string(), branch.to_string()]);
+        }
+        "apply" => {
+            if !valid_date(date) || !safe_name(file) || !file.ends_with(".json") { return Err("Bad draft reference.".into()); }
+            a.extend(["-Date".to_string(), date.to_string(), "-File".to_string(), file.to_string()]);
+        }
+        "check" => {}
+        "merge" => {
+            if check.get("ok").and_then(|x| x.as_bool()) != Some(true) { return Err("Run the pre-merge check first; merge needs a passing check.".into()); }
+            a.push("-Approved".into());
+        }
+        "deploy" => {
+            if p.get("deploy").and_then(|x| x.as_array()).map(|x| x.is_empty()).unwrap_or(true) { return Err("That project has no deploy command.".into()); }
+            a.push("-Approved".into());
+        }
+        _ => return Err("Unknown step.".into()),
+    }
+    Ok(a)
+}
+
+#[tauri::command]
+fn repo_jobs(app: AppHandle, state: State<AppState>) -> Vec<serde_json::Value> {
+    let t = team(&app, &state);
+    let cfg = repo_jobs_cfg(&t);
+    let Some(m) = cfg.get("projects").and_then(|x| x.as_object()) else { return vec![] };
+    m.iter().filter(|(id, _)| target_id_ok(id)).map(|(id, p)| { let main = jstr(p, "main"); let main = if main.is_empty() { "main".to_string() } else { main }; serde_json::json!({
+        "id": id, "name": jstr(p, "name"), "path": jstr(p, "path"), "main": main,
+        "checks": p.get("checks").cloned().unwrap_or(serde_json::json!([])),
+        "deploy": p.get("deploy").cloned().unwrap_or(serde_json::Value::Null),
+        "check": repo_check_state(&t, id),
+    }) }).collect()
+}
+
+#[tauri::command]
+fn repo_step(app: AppHandle, state: State<AppState>, project: String, step: String, branch: Option<String>, date: Option<String>, file: Option<String>) -> Result<u64, String> {
+    let t = team(&app, &state);
+    let args = repo_step_args(&repo_jobs_cfg(&t), &repo_check_state(&t, &project), &project, &step, branch.as_deref().unwrap_or(""), date.as_deref().unwrap_or(""), file.as_deref().unwrap_or(""))?;
+    if step == "merge" || step == "deploy" {
+        write_audit(&t, &[("Agent", "lead-developer"), ("Action", &format!("repo_{step}_approved")), ("Target", &project), ("Note", "you pressed Approve in the app")]);
+    }
+    let label = format!("Code {project}: {step}{}", branch.map(|b| format!(" claude/{b}")).unwrap_or_default());
+    start(app, &state, "repo-run", args, label, None)
+}
+
 /// Kinds that take Approve & draft or Approve & publish (J16): a website post (WordPress, or the site's own receive
 /// endpoint), a Facebook Page post and a YouTube video. Mail keeps its own two buttons (Zoho Drafts or send).
 const PUBLISH_MODE_KINDS: &[&str] = &["blog_post", "facebook_post", "video_script"];
@@ -5519,6 +5584,8 @@ pub fn run() {
             list_drafts,
             set_draft_status,
             set_publish_mode,
+            repo_jobs,
+            repo_step,
             list_logs,
             read_log,
             transcribe_voice,
@@ -5624,6 +5691,24 @@ mod tests {
         let mut pv2 = serde_json::json!({ "x": {} });
         assert!(!apply_proposal_project(&mut pv2, "x", &bad));
         assert!(!apply_proposal_project(&mut pv2, "x", &serde_json::json!({})));
+    }
+
+    #[test]
+    fn repo_steps_guarded() {
+        let cfg = serde_json::json!({ "projects": { "webtricker": { "path": "D:\\x", "deploy": ["bash", "deploy/deploy.sh"] }, "nodeploy": { "path": "D:\\y" } } });
+        let none = serde_json::Value::Null;
+        let pass = serde_json::json!({ "ok": true });
+        assert_eq!(repo_step_args(&cfg, &none, "webtricker", "branch", "fix-nav", "", "").unwrap(), vec!["-Step", "branch", "-Project", "webtricker", "-Branch", "fix-nav"]);
+        assert!(repo_step_args(&cfg, &none, "webtricker", "branch", "Fix Nav", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, "webtricker", "branch", "main; rm", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, "other", "check", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, "webtricker", "merge", "", "", "").is_err(), "no merge without a passing check");
+        assert!(repo_step_args(&cfg, &serde_json::json!({ "ok": false }), "webtricker", "merge", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &pass, "webtricker", "merge", "", "", "").unwrap().contains(&"-Approved".to_string()));
+        assert!(repo_step_args(&cfg, &none, "nodeploy", "deploy", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, "webtricker", "push", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, "webtricker", "apply", "", "2026-12-31", "../x.json").is_err());
+        assert!(!repo_step_args(&cfg, &none, "webtricker", "check", "", "", "").unwrap().contains(&"-Approved".to_string()));
     }
 
     #[test]
