@@ -299,6 +299,13 @@ plans: tick **Affiliate daily** on its row in Settings > Targets (and untick the
 Task Scheduler** in Settings > Schedule once so the new run is registered. It shows on Today only when an active site
 runs it, and every draft still waits for your Approve.
 
+**Affiliate numbers:** in Associates Central > Reports, pick the date range and download the Tracking ID summary (and
+the Earnings report if you want top products) as CSV into `ai-team\inbox\ecommerce\associates\`. The Saturday run (or
+**affiliate-report** in Scripts) adds them up per tracking ID, matches each ID to its site through rules.md, and writes
+`outbox\reports\<date>-affiliate-numbers.md`: clicks, items ordered and shipped, earnings and conversion per site,
+old tracking IDs apart, top products, and IDs with clicks but no orders. lead-seo uses it to pick posts to refresh.
+Nothing is read from Amazon by the app; the numbers are only what you downloaded.
+
 **WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
 (social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or
 `CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.

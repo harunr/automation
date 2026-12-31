@@ -51,6 +51,9 @@ with that part: the disclosure line before the first link, every Amazon link in 
 tracking ID (replace older IDs), and out with typed prices, discounts, stock claims, Amazon images, star ratings and
 review quotes, link shorteners, redirect links, and products the post itself says are discontinued. Say each fix in
 "why". Never fetch Amazon shopping pages to check a product; list a product you cannot confirm under "check by hand".
+Pick affiliate posts to refresh with the newest outbox\reports\<date>-affiliate-numbers.md (clicks, orders and
+earnings per site and tracking ID, from Mosharaf's Associates reports) and Search Console: posts on a site with clicks
+but no orders first.
 
 ### Research targets
 On a research target you do keyword and AI-search research. Write the report the task names (no drafts): ## Question, ## Findings with one

@@ -52,6 +52,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("read-dashboard", "Read the tracker's Dashboard tab (work vs target, day, week, month) into the Work tab (reads only)"),
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
+    ("affiliate-report", "Affiliate numbers per site from the Amazon Associates reports you saved in inbox\\ecommerce\\associates (reads only; the Saturday run does this)"),
     ("scorecard", "Count this week's results: emails, replies, calls, clients, posts, job applications against your targets"),
     ("video-pack", "Make the production folders of approved video scripts (script, shots, voiceover text, YouTube details)"),
     ("elevenlabs-tts", "Make a video's voiceover with ElevenLabs (needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID)"),

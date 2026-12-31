@@ -159,7 +159,9 @@
         "task": "Read outbox\\reports\\<today>-scorecard-numbers.md (the numbers are already counted; do not recount) and write outbox\\reports\\<today>-scorecard.md: the same table, the best and worst channel this week, and one change to try next week."
       }
     ],
-    "after": []
+    "after": [
+      "affiliate-report.ps1"
+    ]
   },
   "website_new_post": {
     "before": [

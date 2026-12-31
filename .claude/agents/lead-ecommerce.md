@@ -47,6 +47,8 @@ tracking ID, disclosure line and link format, and Amazon's rules. In short:
   automated reading. Product ideas and ASINs come from files Mosharaf saves in ai-team\inbox\ecommerce\<target>\
   (his Associates reports, trend lists he copied, Helium 10 or Jungle Scout exports) and from search data
   (ai-team\inbox\seo\<target>\). If an ASIN is missing, write "ASIN: needs setup" in the draft's "why".
+- The newest outbox\reports\<date>-affiliate-numbers.md has clicks, orders, earnings and top products per site and
+  tracking ID. Write more for niches that earn; never quote its numbers in a post.
 Use worker-ecommerce-products to read the maker pages; every product, spec and feature you name comes from a page you
 read for this post and is listed in "sources". Never invent specs, ratings, tests or hands-on claims. Use H2 and H3
 headings, a short comparison table of features (no prices) where it helps, and one H2 "Frequently Asked Questions"
