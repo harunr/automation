@@ -8,7 +8,7 @@ param([datetime]$Now = (Get-Date))
 . "$PSScriptRoot\lib.ps1"
 Import-Env
 if (Test-PausedAll) { return }
-$names = @{ morning = 'Morning'; midday = 'Midday'; evening = 'Evening'; night = 'Night'; weekly_sunday = 'SundaySEO'; weekly_saturday = 'Scorecard'; website_new_post = 'WebsiteNewPost'; website_refresh = 'WebsiteRefresh' }
+$names = @{ morning = 'Morning'; midday = 'Midday'; evening = 'Evening'; night = 'Night'; weekly_sunday = 'SundaySEO'; weekly_saturday = 'Scorecard'; website_new_post = 'WebsiteNewPost'; website_refresh = 'WebsiteRefresh'; affiliate_daily = 'AffiliateDaily' }
 $today = $Now.ToString('yyyy-MM-dd')
 $seenF = Join-Path $Team 'state\watch-alerts.json'
 $seen = @{}; if (Test-Path $seenF) { try { foreach ($p in (Get-Content $seenF -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) { $seen[$p.Name] = "$($p.Value)" } } catch {} }

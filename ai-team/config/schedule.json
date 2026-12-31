@@ -202,5 +202,36 @@
     "after": [
       "push-drafts.ps1"
     ]
+  },
+  "affiliate_daily": {
+    "_note": "Affiliate sites (Settings > Targets, schedule affiliate_daily). \"rotate\": true picks one of those sites per day in turn (day of the year), so each site gets a new post and a refresh every few days; set rotate to false to run every site every day.",
+    "before": [
+      "target-snapshot.ps1"
+    ],
+    "agents": [
+      {
+        "agent": "lead-ecommerce",
+        "target": "*",
+        "role": "new_post",
+        "rotate": true,
+        "task": "Affiliate daily: draft one new buying guide, comparison or best X for Y post for this target. Pick the topic from Search Console gaps (ai-team\\inbox\\seo\\<target>\\) and the trend lists and Associates reports in ai-team\\inbox\\ecommerce\\<target>\\, not a topic already in the content list. Follow the target's Amazon Associates rules."
+      },
+      {
+        "agent": "lead-seo",
+        "target": "*",
+        "role": "refresh",
+        "rotate": true,
+        "task": "Affiliate daily: refresh one older post on this target, the one with the most search impressions and the oldest update first. Bring it in line with the target's Amazon Associates rules (disclosure, this site's tracking ID, no typed prices, Amazon images or ratings)."
+      },
+      {
+        "agent": "lead-engineer",
+        "target": "*",
+        "rotate": true,
+        "task": "Review today's website drafts for this target."
+      }
+    ],
+    "after": [
+      "push-drafts.ps1"
+    ]
   }
 }

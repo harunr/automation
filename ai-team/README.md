@@ -290,6 +290,15 @@ count, rating schema, a shortened or redirect link, or an Amazon link without th
 `amazon_check`, with the reason under the draft. Such a draft is left out of **Approve all** and is never pushed to the
 site, even if approved: reject it with the reason and the lead writes it again.
 
+**Affiliate daily (10:30, Saturday to Thursday):** an affiliate site approved from a proposal runs the
+`affiliate_daily` plan in place of the two weekly website plans: lead-ecommerce drafts one new buying guide or
+comparison, lead-seo refreshes one older post, and lead-engineer reviews them. The sites take turns (one site a day by
+day of the year), so each of the three gets a new post and a refresh every three days. To run every site every day,
+set `"rotate": false` on the plan's jobs in `config\schedule.json`. A site approved before this change keeps its old
+plans: tick **Affiliate daily** on its row in Settings > Targets (and untick the two weekly ones). Press **Save to
+Task Scheduler** in Settings > Schedule once so the new run is registered. It shows on Today only when an active site
+runs it, and every draft still waits for your Approve.
+
 **WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
 (social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or
 `CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.

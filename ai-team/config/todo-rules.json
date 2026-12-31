@@ -53,6 +53,20 @@
       "on": true
     },
     {
+      "plan": "affiliate_daily",
+      "time": "10:30",
+      "days": [
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Sat"
+      ],
+      "session": "morning",
+      "on": true
+    },
+    {
       "plan": "weekly_sunday",
       "time": "09:30",
       "days": [

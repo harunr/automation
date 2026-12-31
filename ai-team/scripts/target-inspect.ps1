@@ -145,6 +145,8 @@ if ($Profile -eq 'affiliate') {
 if ($Owner -eq 'client') { $entry.leads.replies = 'lead-communication'; $notes.Add('Client site: private, so only Claude login and Private OK engines work on it. Add the client''s own NDA list to its rules.md.') }
 $entry.schedule = @()
 if (@('agent-api', 'wordpress') -contains $entry.adapter) { $entry.schedule = @('website_new_post', 'website_refresh') }
+# An affiliate site gets the daily affiliate plan (a new post and a refresh, sites in turn) in place of the weekly two.
+if ($Profile -eq 'affiliate') { $entry.schedule = @('affiliate_daily'); $notes.Add('Schedule: Affiliate daily (10:30, Sat to Thu): one new post by lead-ecommerce and one refresh by lead-seo a day, the affiliate sites in turn. Each draft waits for your Approve.') }
 $notes.Add('Starts in dry-run: approved drafts only show what would be sent. Switch mode to live in targets.json after checking a few.')
 if ($sitemapUrls -eq 0) { $notes.Add('No sitemap found: lead-seo should flag it in the first audit.') }
 if (-not $robots.ok) { $notes.Add('No robots.txt found.') }
