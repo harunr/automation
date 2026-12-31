@@ -328,6 +328,16 @@ tracking IDs and link types in use, Amazon rule problems, and SEO and AEO. It wr
 `CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.
 If no converter works, the image stays PNG and the run says so.
 
+## 5b2b. Standing instructions (your command center)
+Tell the team what to do the way you tell Claude in chat, and it keeps doing it on every scheduled run, with Claude,
+Gemini or Antigravity, without you opening Claude:
+- **Projects > Instructions for the whole team** (top of the Projects tab): applies to every run.
+- **Instructions for this project** (on each project page): applies to every run on that project or site.
+Saved to `state\memory\instructions.md` and `state\targets\<id>\instructions.md`; each save keeps the old text in
+`instructions-history\` (last 20; pick one under Earlier versions and press Save to use it again). The runner adds
+them to the task (the run log shows `INSTRUCTIONS:`). They work inside RULES.md: they cannot lift a hard rule, the
+NDA list, a site's allowed actions or your Approve.
+
 ## 5b3. Projects (a site with a goal, from audit to report)
 
 The Projects tab shows each target (config\targets.json) as a project: its goal, playbook, stage (Intake, Audit, Plan, Daily work, Measure, Report), gap list, the leads on it and the next draft to approve. The goal, playbook, type, category, stage and gaps are saved in `config\projects.json`.

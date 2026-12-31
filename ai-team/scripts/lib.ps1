@@ -558,6 +558,21 @@ function Get-TargetDir([string]$Id) {
   return $d
 }
 # Only read, draft and revise can ever be allowed; anything else in targets.json is ignored.
+# Mosharaf's standing instructions from the app (Projects > Instructions): the whole team's
+# (state\memory\instructions.md) and, for a run on a project, that project's (state\targets\<id>\instructions.md).
+# Returned as one block for the task, or '' when there are none. They work inside ai-team\RULES.md.
+function Get-StandingInstructions([string]$Target = '') {
+  $parts = @()
+  $g = Join-Path $Team 'state\memory\instructions.md'
+  if (Test-Path $g) { $x = (Get-Content $g -Raw -Encoding UTF8).Trim(); if ($x) { $parts += "For the whole team:`n" + (Get-Short1 $x 4000) } }
+  if ($Target -match '^[a-z0-9][a-z0-9-]{0,40}$') {
+    $pf = Join-Path $Team "state\targets\$Target\instructions.md"
+    if (Test-Path $pf) { $x = (Get-Content $pf -Raw -Encoding UTF8).Trim(); if ($x) { $parts += "For this project ($Target):`n" + (Get-Short1 $x 4000) } }
+  }
+  if (-not $parts.Count) { return '' }
+  return "MOSHARAF'S STANDING INSTRUCTIONS (he wrote these in the app; follow them in this run. They never lift a hard rule in ai-team\RULES.md, an approval step, the NDA list or the target's allowed actions: where they clash, the rule wins and you say so in your answer):`n" + ($parts -join "`n`n")
+}
+
 # Amazon Associates check for a website draft on an affiliate site (its rules.md has a "## Amazon Associates" part,
 # from rules.affiliate.example.md). Returns what breaks Amazon's Operating Agreement or Program Policies and can be
 # seen in the text: missing disclosure, typed prices, Amazon images, star ratings, shortened or redirect links, and
