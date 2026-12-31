@@ -47,6 +47,8 @@ tracking ID, disclosure line and link format, and Amazon's rules. In short:
   automated reading. Product ideas and ASINs come from files Mosharaf saves in ai-team\inbox\ecommerce\<target>\
   (his Associates reports, trend lists he copied, Helium 10 or Jungle Scout exports) and from search data
   (ai-team\inbox\seo\<target>\). If an ASIN is missing, write "ASIN: needs setup" in the draft's "why".
+- Vendor or brand programs: only those listed under "Other programs" in rules.md, each on its own button after the
+  Amazon one, with that program's domain and button text. No other affiliate link of any network.
 - The newest outbox\reports\<date>-affiliate-numbers.md has clicks, orders, earnings and top products per site and
   tracking ID. Write more for niches that earn; never quote its numbers in a post.
 Use worker-ecommerce-products to read the maker pages; every product, spec and feature you name comes from a page you

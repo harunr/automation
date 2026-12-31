@@ -287,7 +287,11 @@ Associates" part from the template into it.
 **Amazon check:** every blog post, revision or landing page an agent drafts for an affiliate site is checked before it
 reaches Review. Missing disclosure, a typed price, a stock or deal claim, an Amazon image, a star rating or review
 count, rating schema, a shortened or redirect link, or an Amazon link without this site's tracking ID marks it
-`amazon_check`, with the reason under the draft. Such a draft is left out of **Approve all** and is never pushed to the
+`amazon_check`, with the reason under the draft. So does an affiliate link of another network (Impact, CJ, Awin,
+ShareASale and others, or a link with a ref or aff parameter) to a shop that rules.md does not list under **Other
+programs**. To use a vendor or brand program, add a line there like
+`- Program: Anker (Impact) | domain: anker.sjv.io | button: Check price at Anker`; its links then pass, on their own
+button after the Amazon one. Such a draft is left out of **Approve all** and is never pushed to the
 site, even if approved: reject it with the reason and the lead writes it again.
 
 **Affiliate daily (10:30, Saturday to Thursday):** an affiliate site approved from a proposal runs the
