@@ -72,18 +72,27 @@
     b._wt = { pending: 0, failed: null, queued: false, started: false, text: null };
     return b._wt;
   }
+  // The label comes back only if the button still shows the flash text. The click handler may set its own label
+  // while the command runs (Self-test sets "Checking..." and then "Run self-test"); putting back the text saved at
+  // flash time would bring "Checking..." back after the result is already shown.
   function restore(b) {
     b.classList.remove("wt-loading", "wt-success", "wt-error");
-    if (b._wt && b._wt.text != null && b.isConnected && b.childElementCount === 0) b.textContent = b._wt.text;
-    if (b._wt) { b._wt.text = null; b._wt.timer = null; }
+    if (b._wt && b._wt.text != null && b.isConnected && b.childElementCount === 0 && b.textContent === b._wt.flashText) b.textContent = b._wt.text;
+    if (b._wt) { b._wt.text = null; b._wt.flashText = null; b._wt.timer = null; }
   }
   function flash(b, cls, text, ms) {
     if (!b.isConnected) return;
     b.classList.remove("wt-loading", "wt-success", "wt-error");
     b.classList.add(cls);
-    if (text && b.childElementCount === 0) { b._wt.text = b.textContent; b.textContent = text; }
+    if (text && b.childElementCount === 0) { b._wt.text = b.textContent; b._wt.flashText = text; b.textContent = text; }
     b._wt.timer = setTimeout(() => restore(b), ms);
   }
+  // A handler that changes its own button's label after the command ends wins over the flash: once its label is back
+  // (not the busy text it showed), "Done" waits for that and then shows, and the right label returns after it.
+  window.wtSetLabel = (b, text) => {
+    if (!b) return;
+    if (b._wt && b._wt.flashText != null) b._wt.text = text; else b.textContent = text;
+  };
   function settle(b, st) {
     if (st.pending > 0) return;
     if (st.failed != null) {
@@ -179,10 +188,19 @@
     if (b) b.textContent = total ? pct + "%" : "\u2013";
     if (f) f.style.width = (total ? pct : 0) + "%";
   };
+  // The top bar's height (it wraps on narrow windows), for things that stick under it (Review filters, J14).
+  function topHeight() {
+    const top = document.querySelector("header.top");
+    if (top) root.style.setProperty("--top-h", Math.round(top.getBoundingClientRect().height) + "px");
+  }
   document.addEventListener("DOMContentLoaded", () => {
     applyTheme();
     wireTheme();
+    topHeight();
+    const top = document.querySelector("header.top");
+    if (top && typeof ResizeObserver !== "undefined") new ResizeObserver(topHeight).observe(top);
   });
+  topHeight();
 })();
 
 // ---------- Command screen helpers (design look; the app's own controls stay the source of truth) ----------

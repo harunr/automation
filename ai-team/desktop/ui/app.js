@@ -48,6 +48,7 @@
       saveSoon(runSession);
       const pre = document.querySelector(`[data-item="${runItem.id}"] pre`);
       if (pre) { pre.append(el("span", { class: cls || "", text: line + "\n" })); scrollThread(); }
+      popLine(runItem, line, cls);
       return;
     }
     $("output").append(el("div", { class: "loose " + (cls || ""), text: line }));
@@ -152,14 +153,15 @@
     const leadsOnly = info.agents.filter((a) => !a.startsWith("worker-"));
     const workersOnly = info.agents.filter((a) => a.startsWith("worker-"));
     agentSel.replaceChildren(
+      el("option", { value: "auto", text: "Auto: picks the lead from the task" }),
       el("optgroup", { label: "Leads" }, ...leadsOnly.map((a) => el("option", { value: a, text: a }))),
       workersOnly.length ? el("optgroup", { label: "Workers (one narrow job each)" }, ...workersOnly.map((a) => el("option", { value: a, text: a }))) : null);
     const dAgent = $("draft-agent"), dPrev = dAgent.value;
     dAgent.replaceChildren(el("option", { value: "all", text: "All leads" }),
       ...info.agents.filter((a) => a.startsWith("lead-")).map((a) => el("option", { value: a, text: a + " + workers" })));
     dAgent.value = [...dAgent.options].some((o) => o.value === dPrev) ? dPrev : "all";
-    if (info.agents.includes(prev)) agentSel.value = prev;
-    else if (info.agents.includes("lead-engineer")) agentSel.value = "lead-engineer";
+    if (prev === "auto" || info.agents.includes(prev)) agentSel.value = prev;
+    else agentSel.value = "auto";
 
     $("plan").replaceChildren(...info.plans.map((p) => el("option", { value: p, text: p.replace("_", " ") })));
 
@@ -282,14 +284,18 @@
     if (changed) saveSoon(session);
     renderSession(); loadSessionList();
   }
-  function ensureSession(titleFrom) {
+  // A session is named after its first command. A script or automatic run (push-tracker, Zoho drafts) only names it
+  // until the first agent task arrives: then the task's words become the title (J4), so the card says what you asked.
+  function ensureSession(titleFrom, kind) {
     if (!session) session = freshSession();
-    if (!session.title) session.title = titleFrom.replace(/\s+/g, " ").slice(0, 60);
+    const fresh = titleFrom.replace(/\s+/g, " ").slice(0, 60);
+    if (!session.title) { session.title = fresh; session.titleKind = kind || ""; }
+    else if (kind === "agent" && session.titleKind !== "agent") { session.title = fresh; session.titleKind = "agent"; }
     return session;
   }
   function addItem(it) {
     window.dispatchEvent(new CustomEvent("wt-queued", { detail: { label: it.label } }));   // design: "Added" on the button, a toast
-    const s = ensureSession(it.label);
+    const s = ensureSession(it.label, it.kind);
     it.id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     it.status = "queued"; it.added = nowIso(); it.lines = [];
     s.items.push(it);
@@ -311,6 +317,7 @@
     runSession = s; runItem = it;
     it.status = "running"; it.started = nowIso();
     if (session === s) rerenderItem(it);
+    popStatus(it);
     let id;
     try {
       if (it.kind === "agent") id = await invoke("run_agent", { agent: it.agent, task: it.task, engine: it.engine, attachments: it.files, links: it.links, target: it.target || null, todo: it.todo || null });
@@ -328,25 +335,35 @@
       out("Could not start: " + e, "err");
       it.status = "failed"; it.ended = nowIso(); saveSoon(s);
       if (session === s) rerenderItem(it);
+      popLine(it, "Could not start: " + e, "err"); popStatus(it);
       runItem = null; runSession = null;
       banner(String(e));
       starting = false;
       return runNext();
     }
     starting = false;
+    if (it.kind === "agent" && it.auto) out(it.auto, "sys");
     if (it.kind === "agent" && it.files.length && it.engine === "auto") out("Files attached, so this run uses Claude (it can open files).", "sys");
     setRunning(id, it.label);
     startStatus();
     if (it.kind === "script") phase("Running " + it.script);
   }
   async function runAgent() {
-    const agent = $("agent").value;
+    let agent = $("agent").value;
     const task = $("task").value.trim();
     if (!task) { $("task").focus(); return; }
+    // Auto (J5): the lead whose topic the task is about; lead-engineer when nothing matches.
+    let autoNote = "";
+    if (agent === "auto") {
+      const r = window.wtRouteLead ? window.wtRouteLead(task, info.agents) : { lead: "lead-engineer", matched: false };
+      agent = r.lead;
+      autoNote = r.matched ? `Auto picked ${agent} from the task's words.` : `Auto: no lead's topic matched, so ${agent} plans it and hands it out.`;
+      $("agent-hint").textContent = autoNote;
+    }
     const engine = $("engine").value;
     const files = attachments.flatMap((a) => (a.extra.length ? a.extra : [a.path]));
     const target = $("target").value || "";
-    addItem({ kind: "agent", agent, task, engine, files, links: links.slice(), target, label: `${agent}: ${task}` });
+    addItem({ kind: "agent", agent, task, engine, files, links: links.slice(), target, label: `${agent}: ${task}`, auto: autoNote });
     // The Task box clears as soon as the command is taken, typed or spoken.
     $("task").value = "";
     attachments = []; links = []; renderAttachments();
@@ -366,8 +383,49 @@
     } else if (!confirm(`Run the "${plan}" plan now? It runs every agent in that plan, one after another. Nothing is sent.`)) return;
     addItem({ kind: "plan", plan, force, files: [], links: [], label: `Plan: ${plan}${force ? " (again today)" : ""}` });
   }
-  async function runScript(name, label) {
-    addItem({ kind: "script", script: name, files: [], links: [], label: `${name} (${label})` });
+  async function runScript(name, label, anchor) {
+    const at = anchor || clickAnchor;
+    const it = addItem({ kind: "script", script: name, files: [], links: [], label: `${name} (${label})` });
+    // Pressed outside the Command tab: the output shows right under that button, in a box with Close (J1).
+    if (at && at.isConnected && !at.closest("#view-command")) openPop(at, it);
+    return it;
+  }
+
+  // ---------- script output next to its button (J1) ----------
+  // The run still goes into the Command session and its history; this box only mirrors it where you pressed.
+  let clickAnchor = null;
+  addEventListener("click", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest("button") : null;
+    if (!b) return;
+    clickAnchor = b;
+    setTimeout(() => { if (clickAnchor === b) clickAnchor = null; }, 0);
+  }, true);
+  const pops = new Map();   // item id -> { box, pre, st }
+  function openPop(anchor, it) {
+    if (anchor._pop && anchor._pop.isConnected) anchor._pop.remove();
+    const st = el("span", { class: "status queued", text: STATUS_TEXT.queued });
+    const pre = el("pre", { class: "pop-out" });
+    const box = el("div", { class: "script-pop", role: "region", "aria-label": "Output of " + it.label },
+      el("div", { class: "row between pop-head" },
+        el("div", {}, el("strong", { text: it.label.slice(0, 90) }), " ", st),
+        el("button", { class: "s", type: "button", text: "Close", onclick: () => { box.remove(); pops.delete(it.id); } })),
+      pre);
+    const host = anchor.closest(".row") || anchor.parentElement;
+    host.after(box);
+    anchor._pop = box;
+    pops.set(it.id, { box, pre, st });
+    for (const [l, c] of it.lines) pre.append(el("span", { class: c, text: l + "\n" }));
+    popStatus(it);
+    box.scrollIntoView({ block: "nearest" });
+  }
+  function popStatus(it) {
+    const p = pops.get(it.id); if (!p) return;
+    p.st.className = "status " + it.status; p.st.textContent = STATUS_TEXT[it.status] || it.status;
+  }
+  function popLine(it, line, cls) {
+    const p = pops.get(it.id); if (!p) return;
+    p.pre.append(el("span", { class: cls || "", text: line + "\n" }));
+    p.pre.scrollTop = p.pre.scrollHeight;
   }
 
   $("run-plan").dataset.runs = "1";
@@ -378,9 +436,9 @@
   $("stop").addEventListener("click", async () => {
     // Stop ends the running command and cancels the ones waiting in the queue.
     const waiting = runQueue.splice(0);
-    for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); }
+    for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); popStatus(q.it); }
     if (currentRun != null) { await call("stop_run"); out("Stopped by you.", "err"); stopStatus("Stopped", "bad"); }
-    if (runItem) { runItem.status = "stopped"; runItem.ended = nowIso(); saveSoon(runSession); if (session === runSession) rerenderItem(runItem); }
+    if (runItem) { runItem.status = "stopped"; runItem.ended = nowIso(); saveSoon(runSession); if (session === runSession) rerenderItem(runItem); popStatus(runItem); }
     runItem = null; runSession = null;
     setRunning(null);
   });
@@ -433,6 +491,7 @@
       runItem.status = ok ? "done" : "failed"; runItem.ended = nowIso();
       saveSoon(runSession);
       if (session === runSession) rerenderItem(runItem);
+      popStatus(runItem);
     }
     runItem = null; runSession = null;
     currentRun = null;
@@ -1050,8 +1109,9 @@
   function sendNow(d) {
     const ok = confirm(`Send this email now from your Zoho account?\n\nTo: ${d.to}\nSubject: ${d.subject || "(no subject)"}\n\nIt goes out right away and can't be taken back.`);
     if (!ok) return;
-    goTab("command");
-    addItem({ kind: "send", date: d.date, file: d.file, files: [], links: [], label: `Send via Zoho to ${d.to}: ${d.subject || ""}` });
+    const at = clickAnchor;
+    const it = addItem({ kind: "send", date: d.date, file: d.file, files: [], links: [], label: `Send via Zoho to ${d.to}: ${d.subject || ""}` });
+    if (at && at.isConnected) openPop(at, it); else goTab("command");
   }
 
   const REJECT_REASONS = ["Wrong person", "Facts are wrong", "Tone is off", "Too long", "Not now"];
@@ -1211,7 +1271,7 @@
         el("input", { type: "text", value: (e.prefer_for || []).join(", "), placeholder: "prefer for: lead-seo, ...", title: "Leads that try this engine first. The rest of the list stays as their fallback.", class: "prefer", onchange: (ev) => { e.prefer_for = ev.target.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean); } }),
         el("span", { class: "small " + (e.key_set ? "" : "bad"), text: e.key_set ? "" : "key missing in .env" }),
         el("span", { class: "muted small", text: `${e.runs_today || 0} runs, ${Math.round((e.tokens_today || 0) / 1000)}k tokens today` + (e.token_cap ? ` of ${Math.round(e.token_cap / 1000)}k` : "") + (resting ? ` · resting until ${e.resting_until.slice(11, 16)}` : "") }),
-        el("button", { class: "tone t-blue", text: "Test", onclick: () => { goTab("command"); addItem({ kind: "engine-test", engine_id: e.id, files: [], links: [], label: `Test engine ${e.id}` }); } }),
+        el("button", { class: "tone t-blue", text: "Test", onclick: (ev) => { const it = addItem({ kind: "engine-test", engine_id: e.id, files: [], links: [], label: `Test engine ${e.id}` }); openPop(ev.currentTarget, it); } }),
         el("button", { class: "tone t-red", text: "Remove", onclick: () => { engines.splice(i, 1); renderEngines(); } }));
     }));
   }
@@ -1937,7 +1997,7 @@
         const d = await invoke("get_instructions", { id });
         box.value = d.text || "";
         status.textContent = d.text ? `Saved ${d.updated}. Every run${id ? " on this project" : ""} reads it.` : "Nothing yet.";
-        hist.replaceChildren(el("option", { value: "", text: (d.versions || []).length ? "Earlier versions" : "No earlier versions" }), ...(d.versions || []).map((v) => el("option", { value: v.version, text: v.at })));
+        hist.replaceChildren(el("option", { value: "", text: (d.versions || []).length ? "Earlier versions" : "No earlier versions" }), ...(d.versions || []).map((v) => el("option", { value: v.version, text: v.at + (v.preview ? " · " + v.preview : " · (empty)"), title: v.preview || "" })));
       } catch (e) { status.textContent = String(e); }
     };
     hist.addEventListener("change", async () => {
@@ -2445,7 +2505,7 @@
     } else {
       if (!confirm("Pause all? The run going now stops, the queue is cleared, and every scheduled run is skipped until you press Resume all. Drafts already made stay.")) return;
       const waiting = runQueue.splice(0);
-      for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); }
+      for (const q of waiting) { q.it.status = "stopped"; q.it.ended = nowIso(); saveSoon(q.s); if (session === q.s) rerenderItem(q.it); popStatus(q.it); }
       const r = await call("set_pause_all", { on: true });
       if (runItem) { runItem.status = "stopped"; runItem.ended = nowIso(); saveSoon(runSession); if (session === runSession) rerenderItem(runItem); stopStatus("Paused", "bad"); }
       runItem = null; runSession = null; currentRun = null;
@@ -2920,7 +2980,7 @@
   $("drop-go").addEventListener("click", () => dropLead($("drop-lead").value.trim(), $("drop-why").value));
 
   // "I did it" on an approved draft: posts, connection notes, job applications and bids you then did yourself.
-  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], facebook_personal: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"], chat_reply: ["client_work", "I sent it"] };
+  const DRAFT_DID = { job_application: ["applied", "I applied"], linkedin_post: ["posted", "I posted it"], facebook_post: ["posted", "I posted it"], facebook_personal: ["posted", "I posted it"], linkedin_connect: ["connected", "I sent the request"], linkedin_comment: ["posted", "I posted the comment"], proposal: ["hunt", "I sent the bid"], citation: ["seo", "I submitted it"], listing: ["client_work", "I put it live"], chat_reply: ["hunt", "I sent it"] };
   // A website draft for a site the app cannot write to (read-only adapter): you paste it in yourself.
   function webManual(d) {
     if (!["blog_post", "blog_revision", "landing_page"].includes(d.kind)) return false;
@@ -2950,9 +3010,21 @@
       link: d.target_url || (/^https?:/.test(d.to || "") ? d.to : ""), platform: d.kind === "facebook_post" || d.kind === "facebook_personal" ? "Facebook" : d.kind === "linkedin_post" || d.kind === "linkedin_comment" ? "LinkedIn" : (d.channel === "upwork" ? "Upwork" : ""),
       hook: ((d.body || "").split("\n").find((x) => x.trim()) || "").trim().slice(0, 100), lead: d.to_name || d.subject || "",
       site: d.target || "", task: d.kind === "citation" ? "Citation: " + (d.subject || d.target_url || "") : "" };
-    return el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
-      title: "You did it yourself. This records it in the Work tab and the tracker.",
-      onclick: () => { goTab("work"); openDidForm(m[0], prefill, ref); } });
+    // A chat reply or a bid goes to the client-hunt log (J13): the platform from the draft's channel, what you did.
+    if (m[0] === "hunt") {
+      const ch = String(d.channel || d.platform || "").toLowerCase();
+      const opt = WORK_FORMS.hunt.fields[0][3].find((o) => ch && o.toLowerCase().startsWith(ch.split(/[\s_-]/)[0]));
+      prefill.platform = opt || (ch.includes("linkedin") ? "LinkedIn" : ch.includes("facebook") ? "Facebook group" : "Other");
+      prefill.lead = d.to_name || (/^https?:/.test(d.to || "") ? "" : d.to || "") || d.subject || "";
+      prefill.action = d.kind === "chat_reply" ? "Replied in chat" : "Bid";
+      if (!opt && ch) prefill.notes = "Channel: " + (d.channel || d.platform);
+    }
+    const where = WORK_FORMS[m[0]] ? "Work > " + WORK_FORMS[m[0]].label : "Work";
+    return el("span", { class: "did-wrap" },
+      el("button", { class: "tone t-teal", text: done ? m[1] + " (logged)" : m[1], disabled: done,
+        title: "You did it yourself. This records it in the Work tab (" + where + ") and the tracker.",
+        onclick: () => { goTab("work"); openDidForm(m[0], prefill, ref); } }),
+      el("span", { class: "xs mut", text: done ? " Logged in " + where + "." : " Logs it in " + where + "." }));
   }
 
   // ---------- self-test (read only) ----------
@@ -2969,10 +3041,10 @@
       text: c.name + ": " + c.note + (c.next ? " Next: " + c.next : "") })));
     status.textContent = `Last check ${String(g.checked_at || "").replace("T", " ").slice(0, 16)}${g.samples ? " (with samples)" : ""}: ${g.ok} working, ${g.warn} with a catch, ${g.bad} broken, ${g.off} not set up.`;
   }
-  $("run-golive").addEventListener("click", () => { goTab("command"); runScript("go-live", "one read-only test of each service"); });
+  $("run-golive").addEventListener("click", () => { runScript("go-live", "one read-only test of each service"); });
   $("run-golive-samples").addEventListener("click", () => {
     if (!confirm("Run the go-live check with samples?\n\nIt also makes one test image (uses one image from your image quota), one short ElevenLabs voice sample (about 60 characters) and sends one Telegram message to you. Nothing is posted or published.")) return;
-    goTab("command"); runScript("go-live-samples", "test image, voice sample and a Telegram message to you");
+    runScript("go-live-samples", "test image, voice sample and a Telegram message to you", $("run-golive-samples"));
   });
   loadGoLive();
 
@@ -2981,7 +3053,7 @@
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = "Checking...";
     status.textContent = "Checking this PC. This can take up to 2 minutes.";
-    const done = (text) => { btn.disabled = false; btn.textContent = "Run self-test"; status.textContent = text; };
+    const done = (text) => { btn.disabled = false; if (window.wtSetLabel) window.wtSetLabel(btn, "Run self-test"); else btn.textContent = "Run self-test"; status.textContent = text; };
     let list;
     try { list = await invoke("self_test"); } catch (e) { $("selftest").replaceChildren(el("li", { class: "no", text: String(e) })); done("Self-test failed at " + hhmm() + "."); return; }
     if (!list.length) { $("selftest").replaceChildren(el("li", { class: "warn", text: "No result (PowerShell did not answer in 2 minutes)." })); done("No answer at " + hhmm() + "."); return; }
@@ -3038,13 +3110,13 @@
     try { const d = await invoke("set_backup_dir", { dir: $("backup-dir").value }); $("backup-status").textContent = "Backups go to " + d; loadBackups(); }
     catch (e) { $("backup-status").textContent = String(e); }
   });
-  $("backup-now").addEventListener("click", () => { runScript("backup", "back up the team's files"); $("backup-status").textContent = "Backing up; see the Command tab."; setTimeout(loadBackups, 8000); });
+  $("backup-now").addEventListener("click", () => { runScript("backup", "back up the team's files"); $("backup-status").textContent = "Backing up; the output shows below."; setTimeout(loadBackups, 8000); });
   $("backup-restore").addEventListener("click", () => {
     const name = $("backup-list").value;
     if (!name) return;
     if (!confirm(`Restore ${name.replace(".zip", "")}? Its files are written back over today's (state, config without .env, approvals, drafts). What is there now is saved first as a "before-restore" backup. Nothing is deleted.`)) return;
-    addItem({ kind: "restore", backup: name, files: [], links: [], label: `Restore backup ${name.replace(".zip", "")}` });
-    goTab("command");
+    const it = addItem({ kind: "restore", backup: name, files: [], links: [], label: `Restore backup ${name.replace(".zip", "")}` });
+    openPop($("backup-restore"), it);
   });
   async function loadKeys() {
     let list = [];

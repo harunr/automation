@@ -3043,6 +3043,15 @@ fn clean_instructions(text: &str) -> Result<String, String> {
     Ok(s)
 }
 
+/// The first words of an old version (J6), so the Earlier versions list tells them apart: one line, 60 characters.
+fn version_preview(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= 60 { return flat; }
+    let cut: String = flat.chars().take(60).collect();
+    let cut = match cut.rfind(' ') { Some(i) if i > 30 => cut[..i].to_string(), _ => cut };
+    format!("{cut}…")
+}
+
 /// Old versions, newest first, keeping the last INSTRUCTION_VERSIONS.
 fn instruction_versions(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string())
@@ -3059,7 +3068,8 @@ fn get_instructions(app: AppHandle, state: State<AppState>, id: String) -> Resul
     let hist = p.parent().map(|d| d.join("instructions-history")).unwrap_or_default();
     let versions: Vec<serde_json::Value> = instruction_versions(&hist).into_iter().map(|n| {
         let s = &n[..15];
-        serde_json::json!({ "version": n, "at": format!("{}-{}-{} {}:{}", &s[0..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13]) })
+        let preview = version_preview(&fs::read_to_string(hist.join(&n)).unwrap_or_default());
+        serde_json::json!({ "version": n, "at": format!("{}-{}-{} {}:{}", &s[0..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13]), "preview": preview })
     }).collect();
     let updated = fs::metadata(&p).and_then(|m| m.modified()).ok().map(|m| chrono::DateTime::<chrono::Local>::from(m).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
     Ok(serde_json::json!({ "id": id, "text": text, "updated": updated, "versions": versions }))
@@ -5411,6 +5421,9 @@ mod tests {
         let _ = fs::create_dir_all(&h);
         for n in ["20261231-090000.md", "20261231-100000.md", "notes.md", "2026-bad.md"] { let _ = fs::write(h.join(n), "x"); }
         assert_eq!(instruction_versions(&h), vec!["20261231-100000.md", "20261231-090000.md"]);
+        assert_eq!(version_preview("Post daily.\n\nNo   prices."), "Post daily. No prices.");
+        let long = version_preview(&"word ".repeat(30));
+        assert!(long.ends_with('…') && long.chars().count() <= 61 && !long.contains("  "));
         let _ = fs::remove_dir_all(&t);
     }
 

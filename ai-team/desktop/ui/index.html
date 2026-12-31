@@ -163,21 +163,13 @@
         <div class="cmd-main">
           <section class="card task-card">
             <h1>Give a lead a task</h1>
-            <div class="lead-picks" id="lead-picks" role="group" aria-label="Lead"></div>
-            <label class="sr" for="agent">Agent</label>
-            <select id="agent" class="agent-select" title="Every lead and worker"></select>
+            <div class="row agent-row">
+              <label class="sr" for="agent">Agent</label>
+              <select id="agent" class="agent-select" title="Auto picks the lead from the task's words; or pick any lead or worker"></select>
+              <span class="xs dim" id="agent-hint">Auto picks the lead from the task's words.</span>
+            </div>
             <label class="sr" for="task">Task</label>
             <textarea id="task" rows="4" placeholder="Type the task, or press Speak (Ctrl+M) and say it in Bangla or English. Paste a screenshot with Ctrl+V, or drop files here. e.g. Find 10 US white-label agency leads and draft first emails"></textarea>
-            <div class="quick" id="quick"></div>
-            <div class="pair">
-              <label class="lab">Works on<select id="target"><option value="">None</option></select></label>
-              <label class="lab">Engine<select id="engine">
-            <option value="auto">Auto (from Settings)</option>
-            <option value="claude">Claude only</option>
-            <option value="gemini">Gemini only</option>
-            <option value="omniroute">OmniRoute only (public work)</option>
-          </select></label>
-            </div>
             <div class="row link-row" id="link-row" hidden>
               <input type="text" id="link-input" class="grow" placeholder="https://..." spellcheck="false">
               <button id="link-ok" class="tone t-blue" type="button">Add</button>
@@ -206,6 +198,22 @@
               <span class="xs dim">Ctrl + Enter</span>
               <button class="primary lg" id="run-agent">Run agent</button>
             </div>
+            <details class="pick-more" id="pick-more">
+              <summary>Lead and worker buttons, quick tasks, project and engine</summary>
+              <div class="pick-more-body">
+                <div class="lead-picks" id="lead-picks" role="group" aria-label="Lead"></div>
+                <div class="quick" id="quick"></div>
+                <div class="pair">
+                  <label class="lab">Works on<select id="target"><option value="">None</option></select></label>
+                  <label class="lab">Engine<select id="engine">
+                <option value="auto">Auto (from Settings)</option>
+                <option value="claude">Claude only</option>
+                <option value="gemini">Gemini only</option>
+                <option value="omniroute">OmniRoute only (public work)</option>
+              </select></label>
+                </div>
+              </div>
+            </details>
             <p class="xs dim">Ctrl+V pastes a screenshot. You can also drop files on the task box.</p>
           </section>
           <section class="card session-card">
@@ -686,6 +694,7 @@
   </div>
 
   <script src="ui-state.js"></script>
+  <script src="route.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

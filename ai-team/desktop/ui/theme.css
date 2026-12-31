@@ -504,3 +504,21 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 .pj-step-acts { gap:8px; flex-wrap:wrap; }
 .pj-folder { gap:8px; margin-top:8px; align-items:center; }
 .pj-clicks-sum { gap:8px 20px; flex-wrap:wrap; margin-top:4px; }
+
+/* J1: a script's output right under the button that started it, with Close */
+.script-pop { margin:8px 0 12px; border:1px solid var(--line); border-radius:8px; background:var(--s2); padding:8px 10px; }
+.script-pop .pop-head { gap:8px; align-items:center; }
+.script-pop .pop-head strong { font-size:13px; }
+.script-pop .pop-out { white-space:pre-wrap; word-break:break-word; margin:6px 0 0; font-size:12.5px; line-height:18px; max-height:260px; overflow:auto; }
+.script-pop .pop-out .err { color:var(--bad, #c0392b); }
+.script-pop .pop-out .sys { color:var(--ink2); }
+
+/* J5: Command tab. Task box and Run agent on top, the result right under; buttons in between start folded */
+.agent-row { gap:12px; align-items:center; flex-wrap:wrap; }
+.pick-more { border:1px solid var(--line); border-radius:8px; padding:0; }
+.pick-more > summary { cursor:pointer; padding:8px 12px; font:600 13px/18px Inter,"Segoe UI",sans-serif; color:var(--ink2); list-style:revert; }
+.pick-more[open] > summary { border-bottom:1px solid var(--line); }
+.pick-more-body { display:flex; flex-direction:column; gap:12px; padding:12px; }
+
+/* J14: the Review tab's status filters stay at the top while you scroll the drafts */
+#view-drafts .review-bar { position:sticky; top:var(--top-h, 64px); z-index:4; background:var(--bg, var(--sf)); padding:8px 0; margin-bottom:8px; border-bottom:1px solid var(--line); }
