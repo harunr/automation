@@ -558,6 +558,34 @@ function Get-TargetDir([string]$Id) {
   return $d
 }
 # Only read, draft and revise can ever be allowed; anything else in targets.json is ignored.
+# Amazon Associates check for a website draft on an affiliate site (its rules.md has a "## Amazon Associates" part,
+# from rules.affiliate.example.md). Returns what breaks Amazon's Operating Agreement or Program Policies and can be
+# seen in the text: missing disclosure, typed prices, Amazon images, star ratings, shortened or redirect links, and
+# Amazon links without this site's tracking ID. An empty list means none of these were found.
+function Get-AmazonIssues($Draft, [string]$Rules) {
+  if ($Rules -notmatch '(?m)^##\s*Amazon Associates') { return @() }
+  $issues = New-Object System.Collections.Generic.List[string]
+  $tag = ''
+  if ($Rules -match 'tracking ID:\s*([A-Za-z0-9_.-]+-\d{2})\b') { $tag = $Matches[1] }
+  $body = "$($Draft.body)"
+  $text = "$($Draft.subject) $($Draft.seo_title) $($Draft.seo_description) $($Draft.excerpt) $body"
+  if ("$($Draft.kind)" -eq 'blog_post' -and $body -notmatch '(?i)As an Amazon Associate,? I earn from qualifying purchases') { $issues.Add('no Amazon disclosure line') }
+  if ($text -match '(?i)(?:[$\u00A3\u20AC]\s?\d|\b(?:USD|GBP|EUR)\s?\d|\d\s?(?:USD|dollars)\b)') { $issues.Add('a typed price') }
+  if ($text -match '(?i)\b(?:in stock|out of stock|only \d+ left|price drop|deal ends)\b') { $issues.Add('a stock or deal claim') }
+  if ($text -match '(?i)(?:m\.media-amazon\.com|images-amazon\.com|ssl-images-amazon\.com)') { $issues.Add('an Amazon product image') }
+  if ($text -match '(?i)(?:\u2605|\b\d(?:\.\d)?\s*(?:out of 5|/\s*5)\s*stars?\b|\b[\d,]+\s+(?:customer\s+)?(?:ratings|reviews) on amazon)') { $issues.Add('an Amazon star rating or review count') }
+  if ($text -match '(?i)(?:AggregateRating|"@type"\s*:\s*"Review")') { $issues.Add('rating or review schema') }
+  if ($text -match '(?i)(?:\bamzn\.to/|\ba\.co/|\bbit\.ly/|\btinyurl\.com/|\bt\.co/|\brebrand\.ly/)') { $issues.Add('a shortened link') }
+  if ($text -match '(?i)href="[^"]*/(?:go|recommends|out)/[^"]*"') { $issues.Add('a redirect link') }
+  $links = @([regex]::Matches($body, '(?i)https?://(?:www\.)?amazon\.[a-z.]{2,6}/[^\s"''<>]*') | ForEach-Object { $_.Value })
+  if ($links.Count -and -not $tag) { $issues.Add('rules.md has no tracking ID to check the Amazon links against') }
+  foreach ($u in $links) {
+    if ($u -notmatch '[?&](?:amp;)?tag=([^&#"]+)') { $issues.Add('an Amazon link without a tracking ID'); continue }
+    $got = $Matches[1]
+    if ($tag -and $got -ne $tag) { $issues.Add("an Amazon link with another tracking ID ($got)") }
+  }
+  return @($issues | Select-Object -Unique)
+}
 function Test-TargetAllows($T, [string]$Action) {
   if (@('read','draft','revise','publish') -notcontains $Action) { return $false }
   # publish: a site's own agent API or WordPress, and only when you turned it on in the app (Settings > Targets).

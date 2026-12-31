@@ -58,6 +58,7 @@ foreach ($r in $rows) {
   $action = if ($r.Kind -eq 'blog_revision') { 'revise' } else { 'draft' }
   if (-not (Test-TargetAllows $t $action)) { Write-Host "$($r.File): target $id does not allow '$action', skipped"; Write-Log 'targets' "refused $action on $id ($($r.File))"; continue }
   if (@($d.risk_flags) -contains 'invalid') { Write-Host "$($r.File): marked invalid by the checker, skipped"; continue }
+  if (@($d.risk_flags) -contains 'amazon_check') { Write-Host "$($r.File): breaks Amazon Associates rules ($($d.amazon_note)); skipped. Reject it with that reason in Review so the lead writes it again"; continue }
   if (@('agent-api', 'wordpress') -notcontains "$($t.adapter)") { Write-Host "$($r.File): $id has no write access (adapter $($t.adapter)); copy the approved draft from the Drafts tab and paste it into the site yourself"; continue }
   if ($r.Kind -eq 'landing_page' -and "$($t.adapter)" -eq 'agent-api' -and "$($t.pages_url)" -notmatch '^https?://') { Write-Host "$($r.File): $id takes no pages through its API yet (no pages_url); copy the approved page from the Drafts tab and build it in the site yourself"; continue }
   $payload = Get-Payload $d
