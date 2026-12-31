@@ -259,6 +259,8 @@ struct Draft {
     blockers: Vec<String>,
     /// A rejected draft: days left to press Undo before it is cleared from Review (J9).
     restore_days_left: Option<i64>,
+    /// Approve & draft or Approve & publish (J16): "draft", "publish" or empty (a plain Approve, as before).
+    publish_mode: String,
 }
 
 #[derive(Serialize)]
@@ -929,6 +931,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     placement: jstr(&v, "placement").to_lowercase(),
                     blockers: gate.iter().map(|(_, n)| n.clone()).collect(),
                     restore_days_left: if status == "Rejected" { Some(restore_days_left(&v, &path, chrono::Local::now())) } else { None },
+                    publish_mode: { let m = jstr(&v, "publish_mode"); if m == "draft" || m == "publish" { m } else { String::new() } },
                     date: date.clone(),
                     file,
                     agent: jstr(&v, "agent"),
@@ -1006,6 +1009,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     placement: String::new(),
                     blockers: vec![],
                     restore_days_left: None,
+                    publish_mode: String::new(),
                 }),
             }
         }
@@ -1248,6 +1252,28 @@ fn clear_old_rejected(t: &Path, rows: &[BTreeMap<String, String>], now: chrono::
             write_audit(t, &[("Agent", &jstr(&v, "agent")), ("Action", "draft_cleared"), ("File", file), ("Note", "rejected over 7 days ago; moved to the day's cleared folder")]);
         }
     }
+}
+
+/// Kinds that take Approve & draft or Approve & publish (J16): a website post (WordPress, or the site's own receive
+/// endpoint), a Facebook Page post and a YouTube video. Mail keeps its own two buttons (Zoho Drafts or send).
+const PUBLISH_MODE_KINDS: &[&str] = &["blog_post", "facebook_post", "video_script"];
+
+/// Saves which of the two Approve buttons was pressed, just before the Approve itself. The scripts that act on an
+/// approved draft read it: "draft" puts it on the platform unpublished (WordPress draft, unpublished Page post,
+/// private video); "publish" lets it go live where the target allows publishing (Settings > Targets).
+#[tauri::command]
+fn set_publish_mode(app: AppHandle, state: State<AppState>, date: String, file: String, mode: String) -> Result<(), String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") { return Err("Bad draft reference.".into()); }
+    if mode != "draft" && mode != "publish" { return Err("Mode is draft or publish.".into()); }
+    let t = team(&app, &state);
+    let p = t.join("outbox").join("drafts").join(&date).join(&file);
+    let text = fs::read_to_string(&p).map_err(|e| format!("Draft not found: {e}"))?;
+    let mut v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+    if !PUBLISH_MODE_KINDS.contains(&jstr(&v, "kind").as_str()) { return Err("This kind of draft has no draft or publish choice.".into()); }
+    if let Some(o) = v.as_object_mut() { o.insert("publish_mode".into(), serde_json::json!(mode)); }
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Agent", &jstr(&v, "agent")), ("Action", "publish_mode"), ("File", &file), ("Note", &format!("{mode}, by you in the app"))]);
+    Ok(())
 }
 
 /// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
@@ -5492,6 +5518,7 @@ pub fn run() {
             stop_run,
             list_drafts,
             set_draft_status,
+            set_publish_mode,
             list_logs,
             read_log,
             transcribe_voice,

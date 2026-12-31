@@ -28,7 +28,7 @@ try {
   foreach ($r in $rows) {
     if ($r.Status -ne 'Approved' -or $r.Kind -ne 'facebook_post') { continue }
     $key = "$($r.Date)|$($r.File)"
-    if ($log.ContainsKey($key)) { $r.Status = 'Published'; continue }
+    if ($log.ContainsKey($key)) { $r.Status = $(if ($log[$key].draft) { 'InSite' } else { 'Published' }); continue }
     if ($todayN -ge $max) { Say "Daily limit of $max Facebook posts reached; $($r.File) waits for tomorrow."; continue }
     $f = Join-Path $Team "outbox\drafts\$($r.Date)\$($r.File)"
     if (-not (Test-Path $f)) { Say "$($r.File): draft file missing, skipped"; continue }
@@ -36,6 +36,9 @@ try {
     if (@($d.risk_flags) | Where-Object { @('invalid', 'injected?') -contains "$_" }) { Say "$($r.File): flagged by the checker, skipped"; continue }
     $msg = "$($d.body)".Trim()
     if (-not $msg) { continue }
+    # Approve & draft (J16): an unpublished Page post you publish yourself in Meta Business Suite; it is not counted
+    # in the daily limit. Approve & publish (or a plain Approve) posts it live as before.
+    $asDraft = "$($d.publish_mode)" -eq 'draft'
     $img = $null
     $first = @($d.images)[0]
     if ($first -and "$($first.file)") { $ip = Join-Path $Team "outbox\images\$($first.file)"; if (Test-Path $ip) { $img = $ip } }
@@ -47,6 +50,7 @@ try {
         $form = New-Object System.Net.Http.MultipartFormDataContent
         $form.Add((New-Object System.Net.Http.StringContent($msg)), 'caption')
         $form.Add((New-Object System.Net.Http.StringContent($env:FB_PAGE_TOKEN)), 'access_token')
+        if ($asDraft) { $form.Add((New-Object System.Net.Http.StringContent('false')), 'published') }
         $bytes = New-Object System.Net.Http.ByteArrayContent(,[IO.File]::ReadAllBytes($img))
         $form.Add($bytes, 'source', [IO.Path]::GetFileName($img))
         $resp = $hc.PostAsync("$graph/$env:FB_PAGE_ID/photos", $form).Result
@@ -56,14 +60,22 @@ try {
         $postId = if ($res.post_id) { "$($res.post_id)" } else { "$($res.id)" }
       } else {
         $body = @{ message = $msg; access_token = $env:FB_PAGE_TOKEN }
+        if ($asDraft) { $body.published = 'false' }
         if ("$($d.target_url)" -match '^https://') { $body.link = "$($d.target_url)" }
         $res = Invoke-RestMethod -Method Post -Uri "$graph/$env:FB_PAGE_ID/feed" -Body $body -TimeoutSec 60
         $postId = "$($res.id)"
       }
-      $log[$key] = [pscustomobject]@{ date = $Today; post_id = $postId }
-      $r.Status = 'Published'; $done++; $todayN++
-      Say "PUBLISHED $($r.File) on your Facebook Page (post $postId)."
-      Write-Audit 'facebook_publish' $r.Agent 'facebook' '' $r.File "post $postId after your Approve"
+      if ($asDraft) {
+        $log[$key] = [pscustomobject]@{ date = ''; post_id = $postId; draft = $true }
+        $r.Status = 'InSite'; $done++
+        Say "SAVED $($r.File) on your Facebook Page as an unpublished post ($postId): publish it in Meta Business Suite."
+        Write-Audit 'facebook_draft' $r.Agent 'facebook' '' $r.File "unpublished post $postId after your Approve & draft"
+      } else {
+        $log[$key] = [pscustomobject]@{ date = $Today; post_id = $postId }
+        $r.Status = 'Published'; $done++; $todayN++
+        Say "PUBLISHED $($r.File) on your Facebook Page (post $postId)."
+        Write-Audit 'facebook_publish' $r.Agent 'facebook' '' $r.File "post $postId after your Approve"
+      }
     } catch {
       $failed++
       Say "NOT PUBLISHED $($r.File): $($_.Exception.Message)"
