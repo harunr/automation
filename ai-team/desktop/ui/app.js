@@ -979,6 +979,18 @@
       }
     }
     if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
+    // Affiliate and ecommerce drafts show what they are (J8); a mail draft shows its address check (J10).
+    if (d.category || d.niche || d.content_type || (d.blockers || []).some((b) => /^missing /.test(b))) main.append(el("div", { class: "row flags meta-row" },
+      el("span", { class: "flag", text: "Site: " + (d.target || "not set") }),
+      el("span", { class: "flag", text: "Category: " + (d.category || "not set") }),
+      el("span", { class: "flag", text: "Niche: " + (d.niche || "not set") }),
+      el("span", { class: "flag", text: "Type: " + (d.content_type === "money" ? "money / review post" : d.content_type === "informational" ? "informational" : "not set") })));
+    if (d.email_check) main.append(el("div", { class: "small " + (d.email_check === "Valid" ? "mut" : "warn-text") },
+      el("span", { class: "st-chip " + (d.email_check === "Valid" ? "s-done" : d.email_check === "Risky" ? "s-pending" : "s-blocked"), text: "Address: " + d.email_check }),
+      d.email_check_note ? el("span", { text: " " + d.email_check_note }) : null));
+    if (d.placement && d.placement !== "free") main.append(el("div", { class: "small warn-text", text: d.placement === "paid" ? "Paid, skipped: guest posts are free placements only." : "Placement not confirmed free: check the site before you approve." }));
+    const blocked = (d.blockers || []).length > 0;
+    if (blocked && d.status === "Pending") main.append(el("div", { class: "stat bad", text: "Approve is off: " + d.blockers.join("; ") + "." }));
     if (isWeb) {
       main.append(...blogPreview(d));
     } else if (isMail) {
@@ -1005,13 +1017,17 @@
       el("button", { class: "txt s", type: "button", text: "Reject with no reason", onclick: () => mark(d, "Rejected") }));
     const side = el("div", { class: "item-a" },
       d.status === "Pending" || d.status === "Rejected"
-        ? el("button", { class: "primary lg", text: sendMode ? "Approve and send" : isMail ? "Approve (to Zoho Drafts)" : "Approve",
+        ? el("button", { class: "primary lg", disabled: blocked, text: sendMode ? "Approve and send" : isMail ? "Approve (to Zoho Drafts)" : "Approve",
           title: sendMode ? "Sends it from your Zoho 10 seconds after you press, unless you press Undo. The daily cap and the suppression list still apply." : isMail ? "Saves it in Zoho Drafts about a minute later. Nothing is sent." : "",
           onclick: () => (sendMode ? approveAndSend(d) : mark(d, "Approved")) }) : null,
-      isMail && !sendMode && d.status !== "Rejected" && !(d.risk_flags || []).includes("already_mailed") ? el("button", { class: "tone t-amber", text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
+      isMail && !sendMode && d.status !== "Rejected" && !(d.risk_flags || []).includes("already_mailed") ? el("button", { class: "tone t-amber", disabled: blocked, text: "Approve & send via Zoho", title: "Sends this one email now from your Zoho account, after you confirm.", onclick: () => sendNow(d) }) : null,
       d.status !== "Rejected" ? el("button", { class: "tone t-red lg", text: "Reject", "aria-expanded": "false", onclick: (e) => { reasons.hidden = !reasons.hidden; e.currentTarget.setAttribute("aria-expanded", String(!reasons.hidden)); } }) : null,
       reasons,
-      d.status === "Approved" || d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,
+      d.status === "Approved" ? el("button", { class: "txt s", type: "button", text: "Undo", title: "Back to Waiting for you", onclick: () => mark(d, "Pending") }) : null,
+      // A rejected draft can come back for 7 days (J9); then it is cleared from Review (moved, not deleted).
+      d.status === "Rejected" ? el("button", { class: "txt s", type: "button", text: d.restore_days_left != null ? `Undo (${d.restore_days_left} day${d.restore_days_left === 1 ? "" : "s"} left)` : "Undo",
+        title: "Back to Waiting for you. Rejected drafts leave Review after 7 days.", onclick: () => mark(d, "Pending") }) : null,
+      d.status === "Rejected" && d.restore_days_left != null ? el("span", { class: "xs mut", text: d.restore_days_left > 0 ? `Cleared from Review in ${d.restore_days_left} day${d.restore_days_left === 1 ? "" : "s"}.` : "Cleared from Review at the next refresh." }) : null,
       ...manualButtons(d),
       draftDidButton(d),
       ...prButtons(d),

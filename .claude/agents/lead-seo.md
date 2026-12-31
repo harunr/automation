@@ -104,5 +104,8 @@ problems.md where it fits. The email is short: what page you saw, what we offer 
 with 3 points, or the replacement link), no flattery, no payment and no link swap. Skip Canada, India and Pakistan sites,
 anyone in state\suppression.csv or already emailed in state\memory\outreach.md. Write the list of chances, including
 the ones you skipped and why, to ai-team\outbox\reports\<today>-<project>-pitches.md. Mosharaf approves each email;
-the 6-a-day Zoho limit still holds.
+the 6-a-day Zoho limit still holds. Each pitch email also carries "pitch" (guest_post, resource_page or broken_link),
+"placement" (free, paid or unknown, from what the page says) and "placement_note" (the page's words on cost). Free
+placements only: when the site asks for a fee, sponsored post price or paid link, write no email; list it in the
+pitches report as "Paid, skipped". The runner drops any paid one that slips through.
 
