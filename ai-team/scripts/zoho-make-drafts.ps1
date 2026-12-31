@@ -58,6 +58,11 @@ if (Use-OutcomoraApprovals) {
   foreach ($r in $rows) {
     if ($r.Status -ne 'Approved' -or -not (Test-MailDraft "$($r.Kind)" "$($r.To)" "$($r.Flags)")) { continue }
     if (Test-Suppressed $r.To) { $r.Status = 'Rejected'; continue }
+    # Night test J7: no Zoho draft while a [placeholder] is left in the text; it stays Approved for you to fix.
+    if (@(Get-Placeholders "$($r.Subject)`n$($r.Body)").Count) {
+      Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File 'a [placeholder] is still in the text'
+      continue
+    }
     $key = "$($r.To)".Trim().ToLower()
     if ($recent.ContainsKey($key)) {
       $r.Status = 'Rejected'; $skipped++

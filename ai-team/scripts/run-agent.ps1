@@ -870,7 +870,7 @@ if ($null -ne $outreachBefore -and (Test-Path $outreachFile)) {
 $openEmail = $null; $waList = $null
 
 $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
-  Where-Object { -not $snapshot.ContainsKey($_.FullName) } | ForEach-Object { $_.FullName })
+  Where-Object { -not $snapshot.ContainsKey($_.FullName) -and $_.Directory.Name -notin @('skipped', 'cleared') } | ForEach-Object { $_.FullName })
 if ($newDrafts.Count) {
   # Injection guard: a draft that carries a link, email address or phone number that is not in the task, the
   # target rules or the company facts, or text that reads like instructions to an AI, gets the flag injected?.
@@ -882,6 +882,24 @@ if ($newDrafts.Count) {
   foreach ($p in $newDrafts) {
     try {
       $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+      # Draft gate (lib.ps1 Test-DraftGate, night test J7, J8, J10, J12): fills price and name placeholders, checks
+      # the recipient address, and does not keep an affiliate draft without its fields, an email to a Bad address or
+      # a paid guest-post pitch: those move to the day's skipped folder and never reach Review.
+      $gate = Test-DraftGate $d $p
+      if ($gate.skip) {
+        $skipDir = Join-Path (Split-Path $p) 'skipped'
+        New-Item -ItemType Directory -Force $skipDir | Out-Null
+        Move-Item -LiteralPath $p -Destination (Join-Path $skipDir (Split-Path $p -Leaf)) -Force
+        Add-Content -Path (Join-Path $skipDir 'why.txt') -Value "$(Get-Date -Format 'HH:mm') $(Split-Path $p -Leaf): $($gate.skip)" -Encoding UTF8
+        Say "SKIPPED: $(Split-Path $p -Leaf): $($gate.skip). Not kept, so it is not in Review."
+        Write-Audit 'draft_skipped' $Agent $used $Target (Split-Path $p -Leaf) (Get-Short1 $gate.skip 120)
+        continue
+      }
+      if ($gate.changed) {
+        $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ("$($d.filled_note)") { Say "FILLED: $(Split-Path $p -Leaf): $($d.filled_note)." }
+        if (@($d.risk_flags) -contains 'placeholder_check') { Say "FLAG: $(Split-Path $p -Leaf) marked placeholder_check: Approve stays off until the [brackets] are filled." }
+      }
       $txt = "$($d.subject)`n$($d.body)`n$($d.why)"
       $why = @()
       # Blog posts cite outside sources and citations name directories, so only emails, messages and proposals are

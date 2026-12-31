@@ -20,6 +20,10 @@ if (-not (Test-MailDraft "$($d.kind)" "$($d.to)" $d.risk_flags)) {
 $to = "$($d.to)".Trim()
 if ($to -notmatch '^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$') { throw "This draft has no single valid recipient: '$to'." }
 if (Test-Suppressed $to) { throw "$to is on the suppression list. Not sent." }
+# Night test J7 and J10: no send while a [placeholder] is left, or to an address the check marked Bad.
+$left = @(Get-Placeholders "$($d.subject)`n$($d.body)")
+if ($left.Count) { throw "Fill $($left -join ', ') in the draft first. Not sent." }
+if ("$($d.email_check)" -eq 'Bad') { throw "The address check marked $to Bad ($($d.email_check_note)). Not sent." }
 
 $csv = Join-Path $Team 'outbox\approvals.csv'
 $rows = @(); if (Test-Path $csv) { $rows = @(Import-Csv $csv -Encoding UTF8) }

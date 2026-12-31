@@ -126,6 +126,16 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
 - **"I sent it" on a chat reply** opens the Work tab's **Bid or DM (client hunt)** log, filled from the draft, and the
   Review card says which log it goes to.
 - **Review:** the status filters stay at the top while you scroll.
+- **Checks before Approve (J7, J8, J10, J12):** a message with an empty `[placeholder]` keeps Approve and send off;
+  the runner first fills `[price]` and `[your name]` from `config\pricing.json` and `[Name]` from the lead's name.
+  Every email address is checked when the draft is made (format, MX record, throwaway domain, role address such as
+  info@): Bad is not kept, Risky shows on the card. Affiliate and ecommerce website or listing drafts show their site,
+  category, niche and content type (money/review or informational); one missing any of them is not kept and can't
+  be approved. A guest-post or link pitch to a site that asks for a fee is not kept and is listed in
+  `outbox\reports\<date>-paid-skipped.md` as "Paid, skipped". Drafts that are not kept are in that day's
+  `skipped` folder with `why.txt`.
+- **Rejected drafts (J9):** Undo shows how many days are left; after 7 days the draft leaves Review (moved to that
+  day's `cleared` folder, not deleted; approvals.csv keeps the row).
 
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:

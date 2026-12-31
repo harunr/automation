@@ -610,6 +610,136 @@ function Get-AmazonIssues($Draft, [string]$Rules) {
   }
   return @($issues | Select-Object -Unique)
 }
+# ---------- draft gate (night test 31 Dec: J7, J8, J10, J12) ----------
+# Runs on every new draft before the other checks (run-agent.ps1). Returns @{ skip = <why or ''>; changed = $bool }.
+#  J7  [placeholders] in a message: price and sender ones are filled from config\pricing.json, a name from to_name;
+#      any left mark the draft placeholder_check, and the app keeps Approve and send off until they are gone.
+#  J8  an affiliate or ecommerce content draft must carry its site (target), category, niche and content_type
+#      (money or informational); a draft missing any is not kept (moved to the day's skipped folder).
+#  J10 the recipient of an email is checked before the draft is kept, with no mail sent: format, MX record,
+#      throwaway domain, role address. Valid or Risky are saved as email_check; a Bad address is not kept.
+#  J12 a backlink pitch to a site that asks for a fee is not kept: it is listed as "Paid, skipped".
+$script:MxCache = @{}
+$script:DisposableDomains = @('mailinator.com','guerrillamail.com','10minutemail.com','tempmail.com','temp-mail.org','yopmail.com','trashmail.com','getnada.com',
+  'sharklasers.com','dispostable.com','maildrop.cc','throwawaymail.com','fakeinbox.com','mailnesia.com','mintemail.com','emailondeck.com','moakt.com',
+  'tempail.com','mohmal.com','burnermail.io','spamgourmet.com','mytemp.email')
+$script:RoleParts = @('info','admin','sales','support','contact','hello','office','team','noreply','no-reply','enquiries','inquiries','enquiry','marketing',
+  'help','billing','accounts','webmaster','postmaster','hr','jobs','careers','press','media','mail')
+
+function Test-RecipientAddress([string]$Address) {
+  $a = "$Address".Trim().ToLower()
+  if ($a -notmatch "^[a-z0-9+_'-]+(\.[a-z0-9+_'-]+)*@([a-z0-9-]+\.)+[a-z]{2,}$") { return @{ level = 'Bad'; note = "$Address is not a valid email address" } }
+  $dom = $a.Split('@')[1]
+  if ($script:DisposableDomains -contains $dom) { return @{ level = 'Bad'; note = "$dom is a throwaway mail domain" } }
+  if (-not $script:MxCache.ContainsKey($dom)) {
+    $res = @{ level = 'Valid'; note = '' }
+    try {
+      $mx = @(Resolve-DnsName -Name $dom -Type MX -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object { "$($_.Type)" -eq 'MX' -and "$($_.NameExchange)" -and "$($_.NameExchange)" -ne '.' })
+      if (-not $mx.Count) { $res = @{ level = 'Bad'; note = "$dom has no MX record, so it can't take mail" } }
+    } catch {
+      if ("$($_.Exception.Message)" -match '(?i)does not exist|name error|9003') { $res = @{ level = 'Bad'; note = "$dom does not exist" } }
+      else { $res = @{ level = 'Risky'; note = "could not look up the MX record of $dom ($((Get-Short1 "$($_.Exception.Message)" 80)))" } }
+    }
+    $script:MxCache[$dom] = $res
+  }
+  $r = $script:MxCache[$dom]
+  if ($r.level -eq 'Valid' -and $script:RoleParts -contains $a.Split('@')[0]) { return @{ level = 'Risky'; note = "$a is a shared role address; a named person replies more often" } }
+  return $r
+}
+
+function Get-Placeholders([string]$Text) {
+  return @([regex]::Matches("$Text", '\[([^\[\]\r\n]{2,40})\](?!\()') | Where-Object { $_.Groups[1].Value -match '\p{L}' } | ForEach-Object { $_.Value } | Select-Object -Unique)
+}
+
+function Set-DraftField($D, [string]$Name, $Value) { $D | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
+function Add-DraftCheck($D, [string]$Flag, [string]$Note) {
+  $flags = @(); if ($D.risk_flags) { $flags = @($D.risk_flags) }
+  Set-DraftField $D 'risk_flags' @(@($flags) + $Flag | Select-Object -Unique)
+  $old = "$($D.check_note)".Trim()
+  Set-DraftField $D 'check_note' $(if ($old) { "$old; $Note" } else { $Note })
+}
+
+function Test-DraftGate($D, [string]$Path) {
+  $kind = "$($D.kind)"
+  $changed = $false
+  # J8: affiliate or ecommerce content
+  if (@('blog_post', 'blog_revision', 'landing_page', 'listing') -contains $kind) {
+    $tg = "$($D.target)"
+    $aff = ("$($D.agent)" -eq 'lead-ecommerce') -or ("$($D.agent)" -like 'worker-ecommerce*') -or (@('abestfive', 'abestever', 'buybestforyou') -contains $tg)
+    if (-not $aff -and $tg -match '^[a-z0-9][a-z0-9-]{0,40}$') {
+      $rf = Join-Path $Team "state\targets\$tg\rules.md"
+      if ((Test-Path $rf) -and ((Get-Content $rf -Raw -Encoding UTF8) -match '(?m)^##\s*Amazon Associates')) { $aff = $true }
+    }
+    if ($aff) {
+      $ct = ("$($D.content_type)".Trim().ToLower() -replace '[-_]', ' ')
+      $norm = ''
+      if (@('money', 'review', 'money/review', 'money review', 'commercial') -contains $ct) { $norm = 'money' }
+      elseif (@('informational', 'info', 'information') -contains $ct) { $norm = 'informational' }
+      if ($norm -and "$($D.content_type)" -ne $norm) { Set-DraftField $D 'content_type' $norm; $changed = $true }
+      $miss = @()
+      if (-not $tg) { $miss += 'site' }
+      if (-not "$($D.category)".Trim()) { $miss += 'category' }
+      if (-not "$($D.niche)".Trim()) { $miss += 'niche' }
+      if (-not $norm) { $miss += 'content type (money or informational)' }
+      if ($miss.Count) { return @{ skip = "affiliate draft without its $($miss -join ', ')"; changed = $changed } }
+    }
+  }
+  # J12: backlink pitches, free placements only
+  $isPitch = [bool]"$($D.pitch)" -or ($kind -eq 'email' -and "$($D.target_url)" -and "$($D.target)" -and ("$($D.agent)" -eq 'lead-seo' -or "$($D.agent)" -like 'worker-seo*'))
+  if ($isPitch) {
+    $pl = "$($D.placement)".Trim().ToLower()
+    $paidText = ("$($D.why) $($D.placement_note) $($D.body)" -match '(?i)\b(sponsored (post|article)|paid (guest )?post|guest post (fee|price)|price per (post|article)|(fee|charge)s? (for|per) (a )?(guest )?post)')
+    if ($pl -eq 'paid' -or $paidText) {
+      $rep = Join-Path $Team "outbox\reports\$Today-paid-skipped.md"
+      New-Item -ItemType Directory -Force (Split-Path $rep) | Out-Null
+      if (-not (Test-Path $rep)) { Set-Content -Path $rep -Value "# Paid, skipped ($Today)`nGuest posts and links are free placements only (team rule 11). These sites asked for a fee, so no pitch was kept.`n" -Encoding UTF8 }
+      $why = Get-Short1 ("$($D.placement_note) $($D.why)").Trim() 160
+      Add-Content -Path $rep -Value "- Paid, skipped: $($D.target_url) ($($D.target)): $why" -Encoding UTF8
+      return @{ skip = 'Paid, skipped: the site asks for a fee'; changed = $changed }
+    }
+    if (@('free', 'unknown') -notcontains $pl) { Set-DraftField $D 'placement' 'unknown'; $changed = $true; $pl = 'unknown' }
+    if ($pl -eq 'unknown') { Add-DraftCheck $D 'placement_check' 'not sure the placement is free: check the site before you approve'; $changed = $true }
+  }
+  # J10: the recipient address, before the email draft is kept
+  if (@('email', 'follow_up', 'invoice_reminder', 'job_application') -contains $kind -and "$($D.to)" -match '@') {
+    $chk = Test-RecipientAddress "$($D.to)"
+    if ($chk.level -eq 'Bad') { return @{ skip = "Bad address: $($chk.note)"; changed = $changed } }
+    Set-DraftField $D 'email_check' $chk.level
+    Set-DraftField $D 'email_check_note' $chk.note
+    $changed = $true
+  }
+  # J7: placeholders in a message
+  if (@('email', 'follow_up', 'invoice_reminder', 'whatsapp', 'chat_reply', 'proposal', 'job_application', 'linkedin_connect', 'linkedin_comment') -contains $kind) {
+    $ph = @(Get-Placeholders "$($D.subject)`n$($D.body)")
+    if ($ph.Count) {
+      $pf = Join-Path $Team 'config\pricing.json'
+      $pr = $null; if (Test-Path $pf) { try { $pr = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $pr = $null } }
+      $first = ''
+      $nm = "$($D.to_name)".Trim()
+      if ($nm -and $nm -notmatch '@|\d' -and $nm -notmatch '(?i)\b(llc|inc|ltd|limited|agency|studio|digital|media|group|co|company|solutions|labs|team)\b') { $first = ($nm -split '\s+')[0] }
+      $fill = @{}
+      foreach ($p in $ph) {
+        $k = ($p.Substring(1, $p.Length - 2).Trim().ToLower() -replace '[_-]', ' ')
+        if ($pr -and "$($pr.rate_text)" -and $k -match '^(price|rate|hourly rate|your rate|our rate|my rate|pricing)$') { $fill[$p] = "$($pr.rate_text)" }
+        elseif ($pr -and "$($pr.sender_name)" -and $k -match '^(your name|my name|sender name|sender|name of sender)$') { $fill[$p] = "$($pr.sender_name)" }
+        elseif ($first -and $k -match '^(name|first name|firstname|contact name|recipient|recipient name)$') { $fill[$p] = $first }
+      }
+      if ($fill.Count) {
+        $s = "$($D.subject)"; $b = "$($D.body)"
+        foreach ($p in @($fill.Keys)) { $s = $s.Replace($p, $fill[$p]); $b = $b.Replace($p, $fill[$p]) }
+        Set-DraftField $D 'subject' $s
+        Set-DraftField $D 'body' $b
+        Set-DraftField $D 'filled_note' ('filled ' + (@($fill.Keys) -join ', ') + ' from your pricing rule and the lead''s name')
+        $changed = $true
+      }
+      $left = @(Get-Placeholders "$($D.subject)`n$($D.body)")
+      if ($left.Count) { Add-DraftCheck $D 'placeholder_check' "fill $($left -join ', ') before you approve"; $changed = $true }
+    }
+  }
+  if ($changed) { [IO.File]::WriteAllText($Path, ($D | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false)) }
+  return @{ skip = ''; changed = $changed }
+}
+
 function Test-TargetAllows($T, [string]$Action) {
   if (@('read','draft','revise','publish') -notcontains $Action) { return $false }
   # publish: a site's own agent API or WordPress, and only when you turned it on in the app (Settings > Targets).

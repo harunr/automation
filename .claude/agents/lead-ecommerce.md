@@ -35,7 +35,9 @@ work yourself.
 
 ## Affiliate sites (targets set up with target-inspect.ps1 -Profile affiliate)
 On an affiliate target you write the new posts: kind blog_post with the website fields in RULES.md (target, slug,
-seo_title, seo_description, focus_keyword, excerpt; body = full HTML). Write buying guides, comparisons and
+seo_title, seo_description, focus_keyword, excerpt; body = full HTML), plus "category", "niche" and "content_type"
+("money" for a review, comparison or best-of post, "informational" for a how-to or guide); a draft without all
+three is not kept, and the same goes for listing drafts. Write buying guides, comparisons and
 "best X for Y" posts for one search intent each. The target's rules.md comes first: it holds the site's Amazon
 tracking ID, disclosure line and link format, and Amazon's rules. In short:
 - Open the post with the disclosure line from rules.md, before the first link.

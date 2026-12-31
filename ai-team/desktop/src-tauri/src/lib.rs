@@ -246,6 +246,19 @@ struct Draft {
     image_note: String,
     /// video_script: series, episode, scenes, length, format, folder and links once uploaded.
     video: serde_json::Value,
+    /// Affiliate and ecommerce drafts (J8): the category, niche and content type (money or informational).
+    category: String,
+    niche: String,
+    content_type: String,
+    /// The recipient address check (J10): Valid, Risky or Bad, and why.
+    email_check: String,
+    email_check_note: String,
+    /// Backlink pitches (J12): free, paid or unknown placement.
+    placement: String,
+    /// Why Approve is off for this draft (J7, J8, J10, J12); empty when it can be approved.
+    blockers: Vec<String>,
+    /// A rejected draft: days left to press Undo before it is cleared from Review (J9).
+    restore_days_left: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -872,6 +885,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
     };
     let base = t.join("outbox").join("drafts");
     move_stray_drafts(&base);
+    clear_old_rejected(&t, &rows, chrono::Local::now());
     let mut out = vec![];
     let now = chrono::Local::now().date_naive();
     for i in 0..days {
@@ -891,8 +905,9 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
             let text = fs::read_to_string(&path).unwrap_or_default();
             let text = text.trim_start_matches('\u{feff}');
             match serde_json::from_str::<serde_json::Value>(text) {
-                Ok(v) => out.push(Draft {
+                Ok(v) => { let gate = draft_blockers(&t, &v); let (ec, ec_note) = email_check_of(&v); out.push(Draft {
                     // Old drafts are flagged (not saved in the file), so "Approve all without risk flags" skips them.
+                    // A draft that can't be approved yet (J7, J8, J10, J12) carries that check's flag too.
                     risk_flags: {
                         let mut f: Vec<String> = v
                             .get("risk_flags")
@@ -902,8 +917,18 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                         if status == "Pending" {
                             f.extend(stale_flags(&date, &jstr(&v, "send_after"), now));
                         }
+                        for (flag, _) in &gate { if !f.contains(flag) { f.push(flag.clone()); } }
+                        if ec == "Risky" && !f.iter().any(|x| x == "email_risky") { f.push("email_risky".into()); }
                         f
                     },
+                    category: jstr(&v, "category").chars().take(80).collect(),
+                    niche: jstr(&v, "niche").chars().take(80).collect(),
+                    content_type: content_type_norm(&jstr(&v, "content_type")).unwrap_or("").to_string(),
+                    email_check: ec,
+                    email_check_note: ec_note,
+                    placement: jstr(&v, "placement").to_lowercase(),
+                    blockers: gate.iter().map(|(_, n)| n.clone()).collect(),
+                    restore_days_left: if status == "Rejected" { Some(restore_days_left(&v, &path, chrono::Local::now())) } else { None },
                     date: date.clone(),
                     file,
                     agent: jstr(&v, "agent"),
@@ -922,7 +947,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
-                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note", "problem_note", "amazon_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note", "problem_note", "amazon_note", "filled_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                     reject_reason: jstr(&v, "reject_reason"),
                     branch: jstr(&v, "branch"),
@@ -939,7 +964,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     images: draft_images(&v),
                     image_note: jstr(&v, "image_note").chars().take(500).collect(),
                     video: draft_video(&v),
-                }),
+                }) },
                 Err(e) => out.push(Draft {
                     date: date.clone(),
                     file,
@@ -973,6 +998,14 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     images: vec![],
                     image_note: String::new(),
                     video: serde_json::Value::Null,
+                    category: String::new(),
+                    niche: String::new(),
+                    content_type: String::new(),
+                    email_check: String::new(),
+                    email_check_note: String::new(),
+                    placement: String::new(),
+                    blockers: vec![],
+                    restore_days_left: None,
                 }),
             }
         }
@@ -1073,6 +1106,150 @@ fn mark_repeat_mail(t: &Path, rows: &[BTreeMap<String, String>], out: &mut [Draf
     }
 }
 
+// ---------- checks that keep Approve off (night test J7, J8, J9, J10, J12) ----------
+
+/// Drafts that go to a person as a message: they must not carry an empty [placeholder] (J7).
+const MESSAGE_KINDS: &[&str] = &["email", "follow_up", "invoice_reminder", "whatsapp", "chat_reply", "proposal", "job_application", "linkedin_connect", "linkedin_comment"];
+/// The affiliate sites (J8); any other site whose rules.md has the Amazon Associates part counts too.
+const AFFILIATE_SITES: &[&str] = &["abestfive", "abestever", "buybestforyou"];
+const AFFILIATE_KINDS: &[&str] = &["blog_post", "blog_revision", "landing_page", "listing"];
+/// Days a rejected draft can still be brought back with Undo (J9).
+const REJECTED_KEEP_DAYS: i64 = 7;
+
+/// [Name], [price], [company]... left in the text. A markdown link "[text](url)", "[1]" and a checkbox "[ ]" are not
+/// placeholders.
+fn placeholders(text: &str) -> Vec<String> {
+    let c: Vec<char> = text.chars().collect();
+    let mut out: Vec<String> = vec![];
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '[' {
+            let mut j = i + 1;
+            while j < c.len() && j - i <= 41 && c[j] != ']' && c[j] != '[' && c[j] != '\n' { j += 1; }
+            if j < c.len() && c[j] == ']' {
+                let inner: String = c[i + 1..j].iter().collect();
+                let link = c.get(j + 1) == Some(&'(');
+                if !link && inner.trim().chars().count() >= 2 && inner.chars().any(|x| x.is_alphabetic()) {
+                    let p = format!("[{}]", inner.trim());
+                    if !out.contains(&p) { out.push(p); }
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// "money" for a money or review post, "informational" for an informational one; None for anything else.
+fn content_type_norm(s: &str) -> Option<&'static str> {
+    match s.trim().to_lowercase().replace(['-', '_'], " ").as_str() {
+        "money" | "review" | "money/review" | "money review" | "commercial" => Some("money"),
+        "informational" | "info" | "information" => Some("informational"),
+        _ => None,
+    }
+}
+
+/// An affiliate or ecommerce content draft (J8): a website or listing draft by the ecommerce lead, or for an
+/// affiliate site.
+fn is_affiliate_draft(t: &Path, v: &serde_json::Value) -> bool {
+    if !AFFILIATE_KINDS.contains(&jstr(v, "kind").as_str()) { return false; }
+    let agent = jstr(v, "agent");
+    if agent == "lead-ecommerce" || agent.starts_with("worker-ecommerce") { return true; }
+    let target = jstr(v, "target");
+    if AFFILIATE_SITES.contains(&target.as_str()) { return true; }
+    target_id_ok(&target) && fs::read_to_string(t.join("state").join("targets").join(&target).join("rules.md"))
+        .map(|r| r.lines().any(|l| l.trim_start().starts_with("##") && l.contains("Amazon Associates"))).unwrap_or(false)
+}
+
+const DISPOSABLE_DOMAINS: &[&str] = &["mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "temp-mail.org", "yopmail.com",
+    "trashmail.com", "getnada.com", "sharklasers.com", "dispostable.com", "maildrop.cc", "throwawaymail.com", "fakeinbox.com", "mailnesia.com",
+    "mintemail.com", "emailondeck.com", "moakt.com", "tempail.com", "mohmal.com", "burnermail.io", "spamgourmet.com", "mytemp.email"];
+const ROLE_PARTS: &[&str] = &["info", "admin", "sales", "support", "contact", "hello", "office", "team", "noreply", "no-reply", "enquiries",
+    "inquiries", "enquiry", "marketing", "help", "billing", "accounts", "webmaster", "postmaster", "hr", "jobs", "careers", "press", "media", "mail"];
+
+/// The part of the address check that needs no network (J10): format, disposable domain, role address. The runner
+/// (run-agent.ps1) adds the MX lookup when the draft is made and saves its answer in the draft as email_check.
+fn address_check_local(addr: &str) -> (String, String) {
+    let a = addr.trim().to_lowercase();
+    let parts: Vec<&str> = a.split('@').collect();
+    let ok_chars = |s: &str, extra: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c));
+    let good = parts.len() == 2 && ok_chars(parts[0], ".+_-'") && ok_chars(parts[1], ".-")
+        && parts[1].contains('.') && !parts[1].starts_with('.') && !parts[1].ends_with('.') && !parts[1].contains("..")
+        && !parts[0].starts_with('.') && !parts[0].ends_with('.') && parts[1].rsplit('.').next().map(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic())).unwrap_or(false);
+    if !good { return ("Bad".into(), format!("{addr} is not a valid email address")); }
+    if DISPOSABLE_DOMAINS.contains(&parts[1]) { return ("Bad".into(), format!("{} is a throwaway mail domain", parts[1])); }
+    if ROLE_PARTS.contains(&parts[0]) { return ("Risky".into(), format!("{a} is a shared role address; a named person replies more often")); }
+    ("Valid".into(), String::new())
+}
+
+/// The address check of a mail draft: the runner's answer when the draft has one, otherwise the local part.
+fn email_check_of(v: &serde_json::Value) -> (String, String) {
+    let kind = jstr(v, "kind");
+    let to = jstr(v, "to");
+    if !(EMAIL_KINDS.contains(&kind.as_str()) || (kind == "job_application" && to.contains('@'))) || to.trim().is_empty() { return (String::new(), String::new()); }
+    let (local, local_note) = address_check_local(&to);
+    let saved = jstr(v, "email_check");
+    let saved = match saved.as_str() { "Valid" | "Risky" | "Bad" => saved, _ => String::new() };
+    // The worse of the two counts: a saved Valid never hides a bad format.
+    let rank = |l: &str| match l { "Bad" => 2, "Risky" => 1, _ => 0 };
+    if !saved.is_empty() && rank(&saved) >= rank(&local) { return (saved, jstr(v, "email_check_note").chars().take(200).collect()); }
+    (local, local_note)
+}
+
+/// Why this draft can't be approved yet, as (flag, note) pairs. Empty = it can be approved.
+fn draft_blockers(t: &Path, v: &serde_json::Value) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let kind = jstr(v, "kind");
+    if MESSAGE_KINDS.contains(&kind.as_str()) {
+        let p = placeholders(&format!("{}\n{}", jstr(v, "subject"), jstr(v, "body")));
+        if !p.is_empty() { out.push(("placeholder_check".to_string(), format!("fill {} in the text first", p.join(", ")))); }
+    }
+    if is_affiliate_draft(t, v) {
+        let mut miss = vec![];
+        if jstr(v, "target").trim().is_empty() { miss.push("site"); }
+        if jstr(v, "category").trim().is_empty() { miss.push("category"); }
+        if jstr(v, "niche").trim().is_empty() { miss.push("niche"); }
+        if content_type_norm(&jstr(v, "content_type")).is_none() { miss.push("content type (money or informational)"); }
+        if !miss.is_empty() { out.push(("meta_check".to_string(), format!("missing {}", miss.join(", ")))); }
+    }
+    let (ec, note) = email_check_of(v);
+    if ec == "Bad" { out.push(("email_bad".to_string(), if note.is_empty() { "the address can't take mail".to_string() } else { note })); }
+    if jstr(v, "placement").trim().eq_ignore_ascii_case("paid") {
+        out.push(("paid_skipped".to_string(), "Paid, skipped: the site asks for a fee, and guest posts are free placements only".to_string()));
+    }
+    out
+}
+
+/// Days left to press Undo on a rejected draft: from rejected_at, or the file's last change for older rejections.
+fn restore_days_left(v: &serde_json::Value, path: &Path, now: chrono::DateTime<chrono::Local>) -> i64 {
+    let at = chrono::DateTime::parse_from_rfc3339(&jstr(v, "rejected_at")).ok().map(|d| d.with_timezone(&chrono::Local))
+        .or_else(|| fs::metadata(path).and_then(|m| m.modified()).ok().map(chrono::DateTime::<chrono::Local>::from));
+    match at { Some(a) => (REJECTED_KEEP_DAYS - (now - a).num_days()).max(0), None => REJECTED_KEEP_DAYS }
+}
+
+/// Rejected drafts older than REJECTED_KEEP_DAYS leave Review (J9): moved, not deleted, to that day's
+/// outbox\drafts\<date>\cleared\ folder. approvals.csv keeps their Rejected row.
+fn clear_old_rejected(t: &Path, rows: &[BTreeMap<String, String>], now: chrono::DateTime<chrono::Local>) {
+    for r in rows {
+        if r.get("Status").map(|s| s != "Rejected").unwrap_or(true) { continue; }
+        let (Some(date), Some(file)) = (r.get("Date"), r.get("File")) else { continue };
+        if !valid_date(date) || !safe_name(file) || !file.ends_with(".json") { continue; }
+        let dir = t.join("outbox").join("drafts").join(date);
+        let p = dir.join(file);
+        let Ok(text) = fs::read_to_string(&p) else { continue };
+        let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or(serde_json::Value::Null);
+        if restore_days_left(&v, &p, now) > 0 { continue; }
+        let cleared = dir.join("cleared");
+        if fs::create_dir_all(&cleared).is_err() { continue; }
+        if fs::rename(&p, cleared.join(file)).is_ok() {
+            let _ = fs::rename(dir.join(format!("{file}.pushed")), cleared.join(format!("{file}.pushed")));
+            write_audit(t, &[("Agent", &jstr(&v, "agent")), ("Action", "draft_cleared"), ("File", file), ("Note", "rejected over 7 days ago; moved to the day's cleared folder")]);
+        }
+    }
+}
+
 /// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
 /// for zoho-make-drafts.ps1, which saves a Zoho DRAFT. Mosharaf still opens Zoho and presses Send.
 const EMAIL_KINDS: &[&str] = &["email", "follow_up", "invoice_reminder"];
@@ -1166,6 +1343,13 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
             return Err(why);
         }
     }
+    // Approve stays off while a check below fails (J7 placeholders, J8 affiliate fields, J10 bad address, J12 paid).
+    if status == "Approved" {
+        let gate = draft_blockers(&t, &v);
+        if !gate.is_empty() {
+            return Err(format!("Not approved: {}.", gate.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join("; ")));
+        }
+    }
     let mut found = false;
     for r in rows.iter_mut() {
         let same_file = r.get("File").map(|f| f == &file).unwrap_or(false);
@@ -1213,6 +1397,8 @@ fn set_draft_status(app: AppHandle, state: State<AppState>, date: String, file: 
         let mut d = v.clone();
         if let Some(o) = d.as_object_mut() {
             if reason.is_empty() { o.remove("reject_reason"); } else { o.insert("reject_reason".into(), serde_json::json!(reason)); }
+            // When it was rejected (J9): Undo stays possible for REJECTED_KEEP_DAYS, then it is cleared from Review.
+            if status == "Rejected" { o.insert("rejected_at".into(), serde_json::json!(chrono::Local::now().to_rfc3339())); } else { o.remove("rejected_at"); }
             let _ = write_json_atomic(&draft_path, &d);
         }
     }
@@ -1820,6 +2006,10 @@ fn send_draft_now(app: AppHandle, state: State<AppState>, date: String, file: St
     let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
     if !is_mail_draft(&jstr(&v, "kind"), &jstr(&v, "to"), &str_list(&v, "risk_flags")) {
         return Err("Only email drafts (and job applications the job takes by email) can be sent from here.".into());
+    }
+    let gate = draft_blockers(&t, &v);
+    if !gate.is_empty() {
+        return Err(format!("Not sent: {}.", gate.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join("; ")));
     }
     let to = jstr(&v, "to");
     let label = format!("Send via Zoho to {to}: {}", jstr(&v, "subject"));
@@ -5407,6 +5597,64 @@ mod tests {
         let mut pv2 = serde_json::json!({ "x": {} });
         assert!(!apply_proposal_project(&mut pv2, "x", &bad));
         assert!(!apply_proposal_project(&mut pv2, "x", &serde_json::json!({})));
+    }
+
+    #[test]
+    fn placeholders_found() {
+        assert_eq!(placeholders("Hi [Name], our rate is [price]. See [our work](https://x.y) and note [1]. [ ] done"), vec!["[Name]", "[price]"]);
+        assert!(placeholders("Hi Sam, thanks.").is_empty());
+        assert_eq!(placeholders("[ company name ] and [company name]"), vec!["[company name]"]);
+    }
+
+    #[test]
+    fn address_checks() {
+        assert_eq!(address_check_local("sam@acme.com").0, "Valid");
+        assert_eq!(address_check_local("info@acme.com").0, "Risky");
+        assert_eq!(address_check_local("sam@mailinator.com").0, "Bad");
+        for bad in ["sam@acme", "sam acme@x.com", "@acme.com", "sam@@acme.com", "sam@acme..com", "sam@acme.c0m"] { assert_eq!(address_check_local(bad).0, "Bad", "{bad}"); }
+        // a saved MX answer counts, but never hides a bad format
+        let v = serde_json::json!({ "kind": "email", "to": "sam@acme.com", "email_check": "Bad", "email_check_note": "no MX record for acme.com" });
+        assert_eq!(email_check_of(&v).0, "Bad");
+        let v = serde_json::json!({ "kind": "email", "to": "sam@acme", "email_check": "Valid" });
+        assert_eq!(email_check_of(&v).0, "Bad");
+        assert_eq!(email_check_of(&serde_json::json!({ "kind": "linkedin_post", "to": "" })).0, "");
+    }
+
+    #[test]
+    fn blockers_keep_approve_off() {
+        let t = std::env::temp_dir().join(format!("wt-gate-{}", std::process::id()));
+        let flags = |v: serde_json::Value| draft_blockers(&t, &v).into_iter().map(|(f, _)| f).collect::<Vec<_>>();
+        assert_eq!(flags(serde_json::json!({ "kind": "email", "to": "sam@acme.com", "subject": "Hi", "body": "Our rate is [price]." })), vec!["placeholder_check"]);
+        assert!(flags(serde_json::json!({ "kind": "email", "to": "sam@acme.com", "subject": "Hi", "body": "Our rate is $25 an hour." })).is_empty());
+        assert_eq!(flags(serde_json::json!({ "kind": "blog_post", "target": "abestfive", "body": "<p>x</p>" })), vec!["meta_check"]);
+        assert!(flags(serde_json::json!({ "kind": "blog_post", "target": "abestfive", "category": "Kitchen", "niche": "Coffee grinders", "content_type": "Review" })).is_empty());
+        assert!(flags(serde_json::json!({ "kind": "blog_post", "target": "webtricker", "body": "<p>x</p>" })).is_empty());
+        assert_eq!(flags(serde_json::json!({ "kind": "listing", "agent": "lead-ecommerce", "target": "shop", "category": "a", "niche": "b", "content_type": "other" })), vec!["meta_check"]);
+        assert_eq!(flags(serde_json::json!({ "kind": "email", "to": "x@mailinator.com", "body": "ok" })), vec!["email_bad"]);
+        assert_eq!(flags(serde_json::json!({ "kind": "email", "to": "ed@site.com", "body": "ok", "placement": "Paid" })), vec!["paid_skipped"]);
+        assert_eq!(content_type_norm("money/review"), Some("money"));
+        assert_eq!(content_type_norm("Info"), Some("informational"));
+    }
+
+    #[test]
+    fn rejected_kept_seven_days() {
+        let now = chrono::Local::now();
+        let p = std::env::temp_dir().join("wt-none.json");
+        let v = |d: i64| serde_json::json!({ "rejected_at": (now - chrono::Duration::days(d)).to_rfc3339() });
+        assert_eq!(restore_days_left(&v(0), &p, now), 7);
+        assert_eq!(restore_days_left(&v(3), &p, now), 4);
+        assert_eq!(restore_days_left(&v(9), &p, now), 0);
+        // the sweep moves a draft rejected 8 days ago into the day's cleared folder and leaves a fresh one
+        let t = std::env::temp_dir().join(format!("wt-rej-{}", std::process::id()));
+        let day = t.join("outbox").join("drafts").join("2026-12-20");
+        let _ = fs::create_dir_all(&day);
+        let _ = fs::write(day.join("a.json"), v(8).to_string());
+        let _ = fs::write(day.join("b.json"), v(1).to_string());
+        let row = |f: &str| BTreeMap::from([("Status".to_string(), "Rejected".to_string()), ("Date".to_string(), "2026-12-20".to_string()), ("File".to_string(), f.to_string())]);
+        clear_old_rejected(&t, &[row("a.json"), row("b.json")], now);
+        assert!(day.join("cleared").join("a.json").exists() && !day.join("a.json").exists());
+        assert!(day.join("b.json").exists());
+        let _ = fs::remove_dir_all(&t);
     }
 
     #[test]
