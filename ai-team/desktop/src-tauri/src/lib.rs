@@ -918,7 +918,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     slug: jstr(&v, "slug"),
                     seo_title: jstr(&v, "seo_title"),
                     seo_description: jstr(&v, "seo_description"),
-                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note", "problem_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
+                    note: ["duplicate_note", "whatsapp_note", "check_note", "risk_notes", "cv_note", "problem_note", "amazon_note"].iter().map(|k| jstr(&v, k)).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("; "),
                     target_url: jstr(&v, "target_url"),
                     reject_reason: jstr(&v, "reject_reason"),
                     branch: jstr(&v, "branch"),

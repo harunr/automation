@@ -949,6 +949,23 @@ if ($newDrafts.Count) {
           Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'problem_check'
         }
       }
+      # Affiliate sites: a website draft on a site whose rules.md has the Amazon Associates part is checked against
+      # Amazon's rules (lib.ps1 Get-AmazonIssues). A problem marks it amazon_check, which keeps it out of
+      # "Approve all" and off the site until the agent or Mosharaf fixes it.
+      if (@('blog_post', 'blog_revision', 'landing_page') -contains "$($d.kind)" -and "$($d.target)" -match '^[a-z0-9][a-z0-9-]{0,40}$') {
+        $arf = Join-Path $Team "state\targets\$($d.target)\rules.md"
+        if (Test-Path $arf) {
+          $amz = @(Get-AmazonIssues $d (Get-Content $arf -Raw -Encoding UTF8))
+          if ($amz.Count) {
+            $flags = @(); if ($d.risk_flags) { $flags = @($d.risk_flags) }
+            $d | Add-Member -NotePropertyName risk_flags -NotePropertyValue @(@($flags) + 'amazon_check' | Select-Object -Unique) -Force
+            $d | Add-Member -NotePropertyName amazon_note -NotePropertyValue ("breaks Amazon Associates rules: " + ($amz -join ', ')) -Force
+            [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+            Say "FLAG: $(Split-Path $p -Leaf) marked amazon_check ($(($amz | Select-Object -First 3) -join ', '))."
+            Write-Audit 'draft_flagged' $Agent $used $Target (Split-Path $p -Leaf) 'amazon_check'
+          }
+        }
+      }
       # WhatsApp: never a first touch, only the people on today's list, max its "left" count.
       if ("$($d.kind)" -eq 'whatsapp') {
         if ($null -eq $waList) { $waList = Get-WhatsAppList }

@@ -284,6 +284,12 @@ Helium 10 or Jungle Scout exports). lead-seo refreshes bring old posts in line (
 shortened links). A site that was approved before this change keeps its own rules.md: copy the new "Amazon
 Associates" part from the template into it.
 
+**Amazon check:** every blog post, revision or landing page an agent drafts for an affiliate site is checked before it
+reaches Review. Missing disclosure, a typed price, a stock or deal claim, an Amazon image, a star rating or review
+count, rating schema, a shortened or redirect link, or an Amazon link without this site's tracking ID marks it
+`amazon_check`, with the reason under the draft. Such a draft is left out of **Approve all** and is never pushed to the
+site, even if approved: reject it with the reason and the lead writes it again.
+
 **WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
 (social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or
 `CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.
