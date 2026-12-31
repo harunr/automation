@@ -273,7 +273,8 @@ its rules file starts from `state\targets\rules.affiliate.example.md`, with the 
 filled in (abestfive `yourchoiced_abestfive-20`, abestever `yourchoiced_abestever-20`, buybestforyou
 `yourchoiced_buybest-20`; another site: `target-inspect.ps1 -Profile affiliate -AmazonTag <id>`). Fill in each site's
 niches and topics to avoid there. Then add each site's WordPress Application Password in Settings > Keys (names in the
-proposal).
+proposal). Sites approved before this change: run **affiliate-rules-update** in Scripts once; it adds the new Amazon
+part with each site's tracking ID to their rules.md and keeps a backup.
 
 The affiliate rules follow Amazon's Associates Operating Agreement and Program Policies: the Amazon disclosure line on
 every post, plain tagged links (`https://www.amazon.com/dp/<ASIN>?tag=<id>`, no shorteners or redirects), no typed
@@ -308,7 +309,8 @@ the Earnings report if you want top products) as CSV into `ai-team\inbox\ecommer
 **affiliate-report** in Scripts) adds them up per tracking ID, matches each ID to its site through rules.md, and writes
 `outbox\reports\<date>-affiliate-numbers.md`: clicks, items ordered and shipped, earnings and conversion per site,
 old tracking IDs apart, top products, and IDs with clicks but no orders. lead-seo uses it to pick posts to refresh.
-Nothing is read from Amazon by the app; the numbers are only what you downloaded.
+Nothing is read from Amazon by the app; the numbers are only what you downloaded. With `OUTCOMORA_URL` and
+`AGENT_TOKEN` set, the same numbers go to Outcomora's Automation 90D page as the **Affiliate sites** card.
 
 **After the hosting move:** run **affiliate-audit** in Scripts once the three sites are live on the new server. lead-seo
 audits each affiliate site (reads only): site health, a keep / merge / rewrite / remove decision for every post, the

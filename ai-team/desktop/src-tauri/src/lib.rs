@@ -53,6 +53,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("cv-sync", "Copy your base CVs from JOB_CV_DIR so the jobs lead can read them (the evening run does this first)"),
     ("gsc-pull", "Read Search Console clicks, queries and pages for your SEO projects into their folders (reads only; needs gsc-auth.ps1 once)"),
     ("affiliate-report", "Affiliate numbers per site from the Amazon Associates reports you saved in inbox\\ecommerce\\associates (reads only; the Saturday run does this)"),
+    ("affiliate-rules-update", "Add the Amazon Associates rules, with each site's tracking ID, to affiliate sites approved before them (keeps a backup of rules.md; only files on this PC)"),
     ("affiliate-audit", "Full audit of each affiliate site after a hosting move: content keep or remove, Amazon links and rules, SEO (reads only; lead-seo writes the report and gaps)"),
     ("scorecard", "Count this week's results: emails, replies, calls, clients, posts, job applications against your targets"),
     ("video-pack", "Make the production folders of approved video scripts (script, shots, voiceover text, YouTube details)"),

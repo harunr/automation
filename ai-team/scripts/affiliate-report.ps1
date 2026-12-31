@@ -119,4 +119,9 @@ New-Item -ItemType Directory -Force (Split-Path $rep -Parent) | Out-Null
 [IO.File]::WriteAllText($rep, ($out -join "`r`n") + "`r`n", (New-Object System.Text.UTF8Encoding $false))
 [IO.File]::WriteAllText((Join-Path $Team 'state\affiliate-numbers.json'), ($json | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding $false))
 Write-Log 'affiliate' "affiliate numbers written ($(@($json.sites).Count) site(s))"
+# Outcomora's Automation 90D page shows them as Affiliate sites (numbers only; needs OUTCOMORA_URL and AGENT_TOKEN).
+if ($files.Count -and (Use-Outcomora)) {
+  try { Invoke-Outcomora 'Post' '/api/agent/affiliate' $json | Out-Null; Write-Host 'Sent to Outcomora (Automation 90D > Affiliate sites).' }
+  catch { $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }; Write-Log 'affiliate' "affiliate numbers to Outcomora failed ($code): $($_.Exception.Message)"; Write-Host "Outcomora did not take the numbers ($code); they are still in the report." }
+}
 Write-Host ($out -join "`n")
