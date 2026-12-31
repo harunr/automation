@@ -306,6 +306,11 @@ the Earnings report if you want top products) as CSV into `ai-team\inbox\ecommer
 old tracking IDs apart, top products, and IDs with clicks but no orders. lead-seo uses it to pick posts to refresh.
 Nothing is read from Amazon by the app; the numbers are only what you downloaded.
 
+**After the hosting move:** run **affiliate-audit** in Scripts once the three sites are live on the new server. lead-seo
+audits each affiliate site (reads only): site health, a keep / merge / rewrite / remove decision for every post, the
+tracking IDs and link types in use, Amazon rule problems, and SEO and AEO. It writes
+`outbox\reports\<date>-<site>-affiliate-audit.md` and the site's gaps, which the project page turns into daily work.
+
 **WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
 (social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or
 `CWEBP_PATH`; `winget install Google.Libwebp`), else Edge or Chrome on this PC; `IMAGE_WEBP_QUALITY` 1-100, default 85.
