@@ -584,6 +584,15 @@ function Get-AmazonIssues($Draft, [string]$Rules) {
     $got = $Matches[1]
     if ($tag -and $got -ne $tag) { $issues.Add("an Amazon link with another tracking ID ($got)") }
   }
+  # Affiliate network links (Impact, CJ, Awin, ShareASale, AvantLink, Rakuten, or links with ref or aff parameters) only to the
+  # program domains listed under "Other programs" in rules.md.
+  $progDomains = @([regex]::Matches($Rules, '(?im)^-\s*Program:.*?\|\s*domain:\s*([a-z0-9.-]+\.[a-z]{2,})') | ForEach-Object { $_.Groups[1].Value.ToLower() })
+  foreach ($m in [regex]::Matches($body, '(?i)href="(https?://([a-z0-9.-]+)[^"]*)"')) {
+    $hostL = $m.Groups[2].Value.ToLower() -replace '^www\.', ''
+    if ($hostL -match '(^|\.)amazon\.') { continue }
+    $isAff = $hostL -match '(^|\.)(sjv\.io|pxf\.io|impact\.com|anrdoezrs\.net|jdoqocy\.com|dpbolvw\.net|tkqlhce\.com|kqzyfj\.com|awin1\.com|shareasale\.com|avantlink\.com|linksynergy\.com|go2cloud\.org)$' -or $m.Groups[1].Value -match '(?i)[?&](ref|aff|affiliate|affid|aff_id)='
+    if ($isAff -and ($progDomains -notcontains $hostL)) { $issues.Add("an affiliate link to $hostL, which rules.md does not list under Other programs") }
+  }
   return @($issues | Select-Object -Unique)
 }
 function Test-TargetAllows($T, [string]$Action) {

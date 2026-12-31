@@ -38,8 +38,11 @@ close the Associates account and forfeit ALL unpaid commissions, so a draft that
 - Internal links: link 2-4 related posts of this site, using URLs from the snapshot only.
 
 ## Other programs (vendor or brand affiliate links)
-- Allowed only for programs listed here: <none yet>. A non-Amazon link goes on its own button, never inside an Amazon
-  image, price or product box, and never on the same link as an Amazon tag.
+- Allowed only for programs listed here, one per line as "- Program: <name> | domain: <link domain> | button: <text>",
+  for example "- Program: Anker (Impact) | domain: anker.sjv.io | button: Check price at Anker". None yet.
+- A non-Amazon link goes on its own button after the Amazon button, never inside an Amazon image, price or product
+  box, and never on the same link as an Amazon tag. The disclosure line then says the post has affiliate links
+  "from Amazon and other shops".
 - No products sold by Webtricker or its partners on this site until this file says so.
 
 ## Site
