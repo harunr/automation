@@ -2925,6 +2925,8 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
         if jstr(&entry, "owner") == "client" {
             text.push_str("- Client site: never name this client in Webtricker posts; keep its data private. Client's own NDA list: <fill in>.\n");
         }
+        let tag = prop.get("affiliate").map(|a| jstr(a, "amazon_tag")).unwrap_or_default();
+        text = fill_amazon_tag(&text, &tag);
         let _ = fs::write(&rules, text);
     }
     prop["status"] = serde_json::Value::String("approved".into());
@@ -2950,6 +2952,19 @@ fn approve_proposal(app: AppHandle, state: State<AppState>, id: String, schedule
         }
     }
     Ok(format!("{id} added in dry-run. Rules file: state\\targets\\{id}\\rules.md"))
+}
+
+/// Writes an affiliate site's Amazon tracking ID into its rules text, in place of the template's placeholder.
+/// Only a tag shaped like an Amazon tracking ID (letters, digits, _ . -, ending in -NN) is used; anything else
+/// leaves the placeholder for Mosharaf to fill in.
+fn fill_amazon_tag(text: &str, tag: &str) -> String {
+    let t = tag.trim();
+    let ok = t.len() <= 64 && t.len() > 3 && {
+        let (head, tail) = t.split_at(t.len() - 3);
+        tail.starts_with('-') && tail[1..].chars().all(|c| c.is_ascii_digit())
+            && !head.is_empty() && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+    };
+    if ok { text.replace("<your tracking id>", t) } else { text.to_string() }
 }
 
 /// Fills a project entry (config\\projects.json) from a proposal's "project" part: playbook and type, only where the
@@ -5298,6 +5313,16 @@ mod tests {
         let mut pv2 = serde_json::json!({ "x": {} });
         assert!(!apply_proposal_project(&mut pv2, "x", &bad));
         assert!(!apply_proposal_project(&mut pv2, "x", &serde_json::json!({})));
+    }
+
+    #[test]
+    fn amazon_tag_fills_rules() {
+        let tpl = "- tracking ID: <your tracking id>. Link ?tag=<your tracking id>";
+        assert_eq!(fill_amazon_tag(tpl, "yourchoiced_abestfive-20"), "- tracking ID: yourchoiced_abestfive-20. Link ?tag=yourchoiced_abestfive-20");
+        assert_eq!(fill_amazon_tag(tpl, ""), tpl);
+        assert_eq!(fill_amazon_tag(tpl, "bad tag-20"), tpl);
+        assert_eq!(fill_amazon_tag(tpl, "nodigits-ab"), tpl);
+        assert_eq!(fill_amazon_tag(tpl, "-20"), tpl);
     }
 
     #[test]

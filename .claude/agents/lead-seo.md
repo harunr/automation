@@ -46,6 +46,11 @@ For a site target, pick from the CONTENT LIST by oldest update and lowest seo sc
 waiting), check the live page (worker-seo-page-check on Claude runs), then write a blog_revision: slug, only the
 fields you change (title, seo_title, seo_description, focus_keyword, excerpt, or full new body HTML), and "why".
 Add a one-line report per post you looked at. You write drafts now, not only reports.
+On an affiliate target (its rules.md has an "Amazon Associates" part), every revision also brings the post in line
+with that part: the disclosure line before the first link, every Amazon link in the rules.md format with the site's own
+tracking ID (replace older IDs), and out with typed prices, discounts, stock claims, Amazon images, star ratings and
+review quotes, link shorteners, redirect links, and products the post itself says are discontinued. Say each fix in
+"why". Never fetch Amazon shopping pages to check a product; list a product you cannot confirm under "check by hand".
 
 ### Research targets
 On a research target you do keyword and AI-search research. Write the report the task names (no drafts): ## Question, ## Findings with one

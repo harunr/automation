@@ -269,8 +269,20 @@ It runs `target-inspect.ps1 -Profile affiliate`: new posts go to **lead-ecommerc
 products and specs only from pages it read, an affiliate disclosure line, no invented prices or ratings), refresh and
 audits to **lead-seo**, fixes to lead-developer. Press **Approve setup** for each site in Settings > Targets: the site
 starts in dry-run, its project gets the **SEO growth** playbook and type own (a playbook you already chose stays), and
-its rules file starts from `state\targets\rules.affiliate.example.md` (fill in the disclosure line and the affiliate
-link format there). Then add each site's WordPress Application Password in Settings > Keys (names in the proposal).
+its rules file starts from `state\targets\rules.affiliate.example.md`, with the site's Amazon tracking ID already
+filled in (abestfive `yourchoiced_abestfive-20`, abestever `yourchoiced_abestever-20`, buybestforyou
+`yourchoiced_buybest-20`; another site: `target-inspect.ps1 -Profile affiliate -AmazonTag <id>`). Fill in each site's
+niches and topics to avoid there. Then add each site's WordPress Application Password in Settings > Keys (names in the
+proposal).
+
+The affiliate rules follow Amazon's Associates Operating Agreement and Program Policies: the Amazon disclosure line on
+every post, plain tagged links (`https://www.amazon.com/dp/<ASIN>?tag=<id>`, no shorteners or redirects), no typed
+prices, no Amazon images, star ratings or review quotes, no price tracking, no links in emails nobody opted into, PDFs
+or print. lead-ecommerce never fetches Amazon shopping pages (Amazon does not allow automated reading): product ideas and
+ASINs come from files you save in `ai-team\inbox\ecommerce\<site>\` (Associates reports, trend lists you copied,
+Helium 10 or Jungle Scout exports). lead-seo refreshes bring old posts in line (old tracking IDs, typed prices,
+shortened links). A site that was approved before this change keeps its own rules.md: copy the new "Amazon
+Associates" part from the template into it.
 
 **WebP for website images:** `IMAGE_FORMAT=webp` in `config\.env` saves blog, revision and landing page images as WebP
 (social posts and video thumbnails stay PNG/JPG, which LinkedIn, Facebook and YouTube take). It uses `cwebp` (on PATH or

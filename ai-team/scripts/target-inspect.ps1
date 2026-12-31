@@ -5,12 +5,14 @@
 #   powershell -ExecutionPolicy Bypass -File ai-team\scripts\target-inspect.ps1 -Url https://markupmarvel.com -Owner own
 # -Profile affiliate: an own affiliate or review site. New posts go to lead-ecommerce (buying guides and comparisons),
 # refresh and audit to lead-seo, and the proposal also sets the project's playbook to SEO growth when you approve it.
+# -AmazonTag yoursite-20: the site's Amazon Associates tracking ID; Approve setup writes it into the site's rules.md.
 param(
   [Parameter(Mandatory)][string]$Url,
   [ValidateSet('own', 'client')][string]$Owner = 'own',
   [string]$Id = '',
   [string]$Name = '',
-  [ValidateSet('', 'affiliate')][string]$Profile = ''
+  [ValidateSet('', 'affiliate')][string]$Profile = '',
+  [string]$AmazonTag = ''
 )
 . "$PSScriptRoot\lib.ps1"
 try { Import-Env } catch {}
@@ -154,7 +156,12 @@ $proposal = [ordered]@{
     cms_host = $cmsHost; shopify_products_public = [bool]$shopProducts; sitemap_entries = $sitemapUrls; robots_txt = $robots.ok; rss = $rss; signals = @($signals) }
   entry = $entry; setup_steps = @($steps); notes = @($notes)
 }
-if ($Profile -eq 'affiliate') { $proposal.profile = 'affiliate'; $proposal.project = [ordered]@{ playbook = 'SEO growth'; kind = 'own' } }
+if ($Profile -eq 'affiliate') {
+  $proposal.profile = 'affiliate'; $proposal.project = [ordered]@{ playbook = 'SEO growth'; kind = 'own' }
+  $AmazonTag = $AmazonTag.Trim()
+  if ($AmazonTag -match '^[A-Za-z0-9_.-]{1,60}-\d{2}$') { $proposal.affiliate = [ordered]@{ amazon_tag = $AmazonTag } }
+  elseif ($AmazonTag) { Write-Host "Skipped -AmazonTag ${AmazonTag}: an Amazon tracking ID ends in -20 or similar; fill it in rules.md." }
+}
 $dir = Join-Path $Team 'state\targets\_proposals'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $file = Join-Path $dir "$Id.json"
