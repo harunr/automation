@@ -112,6 +112,21 @@ draft PR. Everything else stays a draft for you.
 
 It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It never shows or copies secrets.
 
+## Night test fixes (31 Dec 2026)
+- **Output next to the button:** a script you start outside the Command tab (Run go-live check, Back up now, Test an
+  engine, Restore, Approve & send via Zoho) shows its output in a box right under that button, with **Close**. The run
+  still goes into the Command session and History.
+- **Self-test** no longer stays on "Checking..." after the result shows.
+- **Session title:** a session that a script or automatic run started takes the words of the first agent task you give it.
+- **Command tab:** the Agent list starts on **Auto**, which picks the lead from the task's words (lead-engineer when
+  nothing matches; the run says which lead it picked). The task box and Run agent are on top with the result right
+  under them; lead and worker buttons, quick tasks, project and engine are folded under one line you click to open.
+  `node ai-team/desktop/ui/route.test.js` tests the Auto pick.
+- **Earlier versions** of the instructions show the first words of each version, not only the date.
+- **"I sent it" on a chat reply** opens the Work tab's **Bid or DM (client hunt)** log, filled from the draft, and the
+  Review card says which log it goes to.
+- **Review:** the status filters stay at the top while you scroll.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".
