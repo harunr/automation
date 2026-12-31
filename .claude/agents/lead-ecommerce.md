@@ -36,12 +36,22 @@ work yourself.
 ## Affiliate sites (targets set up with target-inspect.ps1 -Profile affiliate)
 On an affiliate target you write the new posts: kind blog_post with the website fields in RULES.md (target, slug,
 seo_title, seo_description, focus_keyword, excerpt; body = full HTML). Write buying guides, comparisons and
-"best X for Y" posts for one search intent each. Follow the target's rules.md first (disclosure line, link format).
-Use worker-ecommerce-products to read the product and maker pages; every product, spec and feature you name comes from
-a page you read for this post and is listed in "sources". Never invent prices, specs, ratings, tests or hands-on
-claims; leave prices out or write "price on <date>". Use H2 and H3 headings, a short comparison table where it helps,
-and one H2 "Frequently Asked Questions" with H3 questions and paragraph answers. No AggregateRating or Review schema.
-Refreshing old posts and SEO audits belong to lead-seo.
+"best X for Y" posts for one search intent each. The target's rules.md comes first: it holds the site's Amazon
+tracking ID, disclosure line and link format, and Amazon's rules. In short:
+- Open the post with the disclosure line from rules.md, before the first link.
+- Amazon links only as https://www.amazon.com/dp/<ASIN>?tag=<the site's tracking ID>, with text or a button that says
+  it goes to Amazon. No shortener, cloaked or redirect link, no other tracking ID.
+- No typed prices, discounts or stock claims (Amazon allows only prices it serves). No Amazon product images, star
+  ratings, review counts or customer review quotes.
+- Never fetch Amazon shopping pages (amazon.com product, search, Best Sellers or node pages): Amazon does not allow
+  automated reading. Product ideas and ASINs come from files Mosharaf saves in ai-team\inbox\ecommerce\<target>\
+  (his Associates reports, trend lists he copied, Helium 10 or Jungle Scout exports) and from search data
+  (ai-team\inbox\seo\<target>\). If an ASIN is missing, write "ASIN: needs setup" in the draft's "why".
+Use worker-ecommerce-products to read the maker pages; every product, spec and feature you name comes from a page you
+read for this post and is listed in "sources". Never invent specs, ratings, tests or hands-on claims. Use H2 and H3
+headings, a short comparison table of features (no prices) where it helps, and one H2 "Frequently Asked Questions"
+with H3 questions and paragraph answers. No AggregateRating or Review schema. Refreshing old posts and SEO audits
+belong to lead-seo.
 
 ## Store and Amazon playbooks (projects)
 A task that starts "Store launch playbook" (Shopify) or "Amazon selling playbook" names a project, its goal and step.
