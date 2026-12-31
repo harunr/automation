@@ -1926,10 +1926,40 @@
       return { id, t, m, prop, pending, gaps, kind, st, leads, name: t?.name || id, stage: Math.min(Math.max(Number(m.stage) || 0, 0), 5) };
     });
   }
+  // Standing instructions: a box for the whole team (Projects list) and one per project (project page). Every run
+  // reads them (run-agent.ps1), on every engine; they work inside RULES.md and never skip an approval.
+  function instructionsCard(id, title, hint) {
+    const box = el("textarea", { rows: "6", maxlength: "4000", placeholder: hint, spellcheck: "true" });
+    const status = el("span", { class: "xs mut" });
+    const hist = el("select", { title: "Earlier versions, newest first" }, el("option", { value: "", text: "Earlier versions" }));
+    const load = async () => {
+      try {
+        const d = await invoke("get_instructions", { id });
+        box.value = d.text || "";
+        status.textContent = d.text ? `Saved ${d.updated}. Every run${id ? " on this project" : ""} reads it.` : "Nothing yet.";
+        hist.replaceChildren(el("option", { value: "", text: (d.versions || []).length ? "Earlier versions" : "No earlier versions" }), ...(d.versions || []).map((v) => el("option", { value: v.version, text: v.at })));
+      } catch (e) { status.textContent = String(e); }
+    };
+    hist.addEventListener("change", async () => {
+      if (!hist.value) return;
+      try { box.value = await invoke("read_instructions_version", { id, version: hist.value }); status.textContent = "An earlier version is in the box. Press Save to use it again."; } catch (e) { status.textContent = String(e); }
+    });
+    const card = el("section", { class: "card col" },
+      el("div", { class: "head" }, el("h2", { text: title }), status),
+      el("p", { class: "sm mut", text: "Write what the agents should do or keep in mind, the way you would tell a person. Scheduled runs read it on Claude, Gemini and Antigravity alike. Hard rules and your approvals always stay: nothing is sent or published without your Approve." }),
+      box,
+      el("div", { class: "row" },
+        el("button", { class: "primary", type: "button", text: "Save instructions", onclick: async () => { try { await call("save_instructions", { id, text: box.value }); await load(); if (window.wtToast) window.wtToast("ok", "Instructions saved", id ? "For " + id : "For the whole team"); } catch (_) {} } }),
+        hist));
+    load();
+    return card;
+  }
   async function loadProjects() {
     await loadProjectsData();
     if (pjOpen) return renderProjectPage();
     $("pj-list-view").hidden = false; $("pj-page").hidden = true;
+    const ti = $("pj-team-instr");
+    if (ti && !ti.dataset.ready) { ti.dataset.ready = "1"; ti.replaceChildren(instructionsCard("", "Instructions for the whole team", "Like: Write in plain English, no em dashes. Mention Webtricker's white-label service where it fits. Keep weekends light.")); }
     const all = pjList();
     const needs = (p) => p.pending.length > 0 || !!p.prop;
     if (window.wtBadges) window.wtBadges({ projects: all.filter(needs).length });
@@ -2209,6 +2239,7 @@
               docBtn("seo-daily", "Read the last SEO check"))))),
     ];
     if (seo || p.m.url || (p.t && p.t.site_url)) page.push(el("section", { class: "card col", id: "pj-cit" }, el("div", { class: "head" }, el("h2", { text: "Citations" }), el("span", { class: "sm mut", id: "pj-cit-sub" }))));
+    page.splice(Math.min(3, page.length), 0, instructionsCard(p.id, "Instructions for this project", "Like: Focus on kitchen gadgets this month. One buying guide every two days. Never mention competitor X."));
     $("pj-page").replaceChildren(...page);
     if ($("pj-cit")) fillCitations(p).catch(() => {});
     invoke("project_sources", { id: p.id }).then((d) => fillProjectData(p, d)).catch(() => { const c = $("pj-clicks-sub"); if (c) c.textContent = "Could not read the exports."; });

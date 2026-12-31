@@ -3022,6 +3022,81 @@ fn write_json_atomic(p: &Path, v: &serde_json::Value) -> Result<(), String> {
     fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 
+// ---------- Standing instructions (Projects): what Mosharaf wants done, read by every run ----------
+// One file for the whole team (state\memory\instructions.md) and one per project (state\targets\<id>\instructions.md).
+// run-agent.ps1 adds them to every run's task on every engine, under RULES.md: they never lift a hard rule or an
+// approval. Each save keeps the old text in instructions-history\ (the last 20), so a change can be undone.
+const MAX_INSTRUCTIONS: usize = 4000;
+const INSTRUCTION_VERSIONS: usize = 20;
+
+/// The file for "" (the whole team) or a project id; None for a bad id.
+fn instructions_path(t: &Path, id: &str) -> Option<PathBuf> {
+    if id.is_empty() { return Some(t.join("state").join("memory").join("instructions.md")); }
+    if !target_id_ok(id) { return None; }
+    Some(t.join("state").join("targets").join(id).join("instructions.md"))
+}
+
+fn clean_instructions(text: &str) -> Result<String, String> {
+    let s: String = text.replace("\r\n", "\n").chars().map(|c| if c.is_control() && c != '\n' && c != '\t' { ' ' } else { c }).collect();
+    let s = s.lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n").trim().to_string();
+    if s.chars().count() > MAX_INSTRUCTIONS { return Err(format!("Instructions are {} characters at most.", MAX_INSTRUCTIONS)); }
+    Ok(s)
+}
+
+/// Old versions, newest first, keeping the last INSTRUCTION_VERSIONS.
+fn instruction_versions(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.len() == 18 && n.ends_with(".md") && n[..15].chars().all(|c| c.is_ascii_digit() || c == '-')).collect()).unwrap_or_default();
+    v.sort_by(|a, b| b.cmp(a));
+    v
+}
+
+#[tauri::command]
+fn get_instructions(app: AppHandle, state: State<AppState>, id: String) -> Result<serde_json::Value, String> {
+    let t = team(&app, &state);
+    let p = instructions_path(&t, &id).ok_or("Bad project name.")?;
+    let text = fs::read_to_string(&p).unwrap_or_default();
+    let hist = p.parent().map(|d| d.join("instructions-history")).unwrap_or_default();
+    let versions: Vec<serde_json::Value> = instruction_versions(&hist).into_iter().map(|n| {
+        let s = &n[..15];
+        serde_json::json!({ "version": n, "at": format!("{}-{}-{} {}:{}", &s[0..4], &s[4..6], &s[6..8], &s[9..11], &s[11..13]) })
+    }).collect();
+    let updated = fs::metadata(&p).and_then(|m| m.modified()).ok().map(|m| chrono::DateTime::<chrono::Local>::from(m).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+    Ok(serde_json::json!({ "id": id, "text": text, "updated": updated, "versions": versions }))
+}
+
+#[tauri::command]
+fn save_instructions(app: AppHandle, state: State<AppState>, id: String, text: String) -> Result<(), String> {
+    let t = team(&app, &state);
+    let p = instructions_path(&t, &id).ok_or("Bad project name.")?;
+    let new = clean_instructions(&text)?;
+    let old = fs::read_to_string(&p).unwrap_or_default();
+    if old.trim() == new { return Ok(()); }
+    let dir = p.parent().ok_or("Bad path.")?.to_path_buf();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if !old.trim().is_empty() {
+        let hist = dir.join("instructions-history");
+        let _ = fs::create_dir_all(&hist);
+        let _ = fs::write(hist.join(format!("{}.md", chrono::Local::now().format("%Y%m%d-%H%M%S"))), &old);
+        for n in instruction_versions(&hist).into_iter().skip(INSTRUCTION_VERSIONS) { let _ = fs::remove_file(hist.join(n)); }
+    }
+    let tmp = p.with_extension("md.tmp");
+    fs::write(&tmp, &new).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    let who = if id.is_empty() { "whole team".to_string() } else { id.clone() };
+    write_audit(&t, &[("Action", "instructions_saved"), ("Target", id.as_str()), ("Note", &format!("{who}, {} characters", new.chars().count()))]);
+    Ok(())
+}
+
+/// The text of one old version, to put back in the box (Save then makes it current again).
+#[tauri::command]
+fn read_instructions_version(app: AppHandle, state: State<AppState>, id: String, version: String) -> Result<String, String> {
+    let t = team(&app, &state);
+    let p = instructions_path(&t, &id).ok_or("Bad project name.")?;
+    if !(version.len() == 18 && version.ends_with(".md") && version[..15].chars().all(|c| c.is_ascii_digit() || c == '-')) { return Err("Bad version.".into()); }
+    fs::read_to_string(p.parent().ok_or("Bad path.")?.join("instructions-history").join(version)).map_err(|_| "That version is gone.".to_string())
+}
+
 /// Tabs that config\tracker-rules.json writes to.
 fn tracker_rule_tabs(t: &Path) -> Vec<String> {
     let rules = read_json_bom(&t.join("config").join("tracker-rules.json"));
@@ -5166,6 +5241,9 @@ pub fn run() {
             connections_status,
             get_projects,
             set_project,
+            get_instructions,
+            save_instructions,
+            read_instructions_version,
             set_gaps,
             import_gaps,
             project_sources,
@@ -5319,6 +5397,21 @@ mod tests {
         let mut pv2 = serde_json::json!({ "x": {} });
         assert!(!apply_proposal_project(&mut pv2, "x", &bad));
         assert!(!apply_proposal_project(&mut pv2, "x", &serde_json::json!({})));
+    }
+
+    #[test]
+    fn instructions_files() {
+        let t = std::env::temp_dir().join(format!("wt-instr-{}", std::process::id()));
+        assert!(instructions_path(&t, "").unwrap().ends_with("state/memory/instructions.md") || instructions_path(&t, "").unwrap().ends_with("state\\memory\\instructions.md"));
+        assert!(instructions_path(&t, "abestfive").unwrap().to_string_lossy().contains("abestfive"));
+        assert!(instructions_path(&t, "../x").is_none() && instructions_path(&t, "A b").is_none());
+        assert_eq!(clean_instructions("  Post daily.\r\nNo prices.  \n\n").unwrap(), "Post daily.\nNo prices.");
+        assert!(clean_instructions(&"x".repeat(MAX_INSTRUCTIONS + 1)).is_err());
+        let h = t.join("h");
+        let _ = fs::create_dir_all(&h);
+        for n in ["20261231-090000.md", "20261231-100000.md", "notes.md", "2026-bad.md"] { let _ = fs::write(h.join(n), "x"); }
+        assert_eq!(instruction_versions(&h), vec!["20261231-100000.md", "20261231-090000.md"]);
+        let _ = fs::remove_dir_all(&t);
     }
 
     #[test]

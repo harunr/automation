@@ -108,6 +108,8 @@ if ($Hop -gt 0 -and $ChainFrom -and -not $NoHandoff) {
   if (-not $Target) { $bd = Get-BoardDigest ''; if ($bd) { $Task = "$Task`n`n$bd" } }
 }
 if ($NoHandoff) { $Task = "$Task`n`nDo not write HANDOFF lines in this run." }
+# Standing instructions from the app (Projects > Instructions), on every engine.
+try { $si = Get-StandingInstructions "$Target"; if ($si) { $Task = "$Task`n`n$si"; Say "INSTRUCTIONS: yours from the app$(if ($Target) { " (team and $Target)" } else { ' (team)' })" } } catch { Write-Log 'runner' "standing instructions not read: $_" }
 $runStart = Get-Date
 $prompt = "Today is $Today (Asia/Dhaka). $Task Follow ai-team\RULES.md."
 
