@@ -218,6 +218,11 @@ instead of being dropped.
   and company from `config\fill-sources.json` (copy `fill-sources.example.json`). The card lists each fill with its
   source and highlights it in the text; check it before you approve. Anything it can't fill keeps Approve off.
 
+## Script check (after the 2f23a37 build break)
+`ai-team\scripts\test-scripts.ps1` checks every .ps1 the way Windows PowerShell 5.1 reads a file with no byte-order
+mark: every byte must be plain ASCII, and every file must parse. Exit code 1 on any problem. Write a euro sign, pound
+sign, taka sign or en dash as `\u20AC`, `\u00A3`, `\u09F3`, `\u2013` inside a regex, or `[char]0x20AC` elsewhere.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".
