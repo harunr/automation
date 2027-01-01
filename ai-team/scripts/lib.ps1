@@ -737,7 +737,7 @@ function Get-SampleText([string]$Text) {
 function Test-PriceMissing([string]$Text) {
   $t = "$Text"
   if ($t -notmatch '(?i)\b(our|my|the|your|a|an)\s+(hourly\s+)?(rate|price|pricing|quote|estimate|cost|fee|budget)s?\s+(is|are|would be|will be|comes to|of|starts at|starting at)\b') { return $false }
-  return ($t -notmatch '(?i)([$€£৳]\s?\d|\b\d[\d,.]*\s?(usd|aud|cad|eur|gbp|bdt|tk|taka|dollars?|euros?|pounds?)\b)')
+  return ($t -notmatch '(?i)([$\u20AC\u00A3\u09F3]\s?\d|\b\d[\d,.]*\s?(usd|aud|cad|eur|gbp|bdt|tk|taka|dollars?|euros?|pounds?)\b)')
 }
 $script:NoBracketKinds = @('pull_request', 'video_script')
 $script:PriceKinds = @('email', 'follow_up', 'proposal', 'chat_reply', 'whatsapp', 'invoice_reminder', 'linkedin_comment', 'job_application')
@@ -785,7 +785,7 @@ function Get-FillSources {
       $txt = [System.Net.WebUtility]::HtmlDecode((("$($pg.Content)" -replace '(?is)<(script|style)[^>]*>.*?</\1>', ' ') -replace '<[^>]+>', "`n"))
       foreach ($line in ($txt -split "`n")) {
         $l = ($line -replace '\s+', ' ').Trim()
-        if ($l.Length -ge 4 -and $l.Length -le 160 -and $l -match '[$€£৳]\s?\d') { $snips += [ordered]@{ text = $l; url = $u } }
+        if ($l.Length -ge 4 -and $l.Length -le 160 -and $l -match '[$\u20AC\u00A3\u09F3]\s?\d') { $snips += [ordered]@{ text = $l; url = $u } }
       }
     } catch {}
   }
@@ -813,7 +813,7 @@ function Get-FillSources {
 # Lowest hourly figure a text gives ($20 is the floor in your rule); $null when it names no hourly rate.
 function Get-LowestHourly([string]$T) {
   $low = $null
-  foreach ($m in [regex]::Matches($T, '(?i)\$\s?(\d+(?:\.\d+)?)\s*(?:to|-|–)?\s*\$?\s?(\d+(?:\.\d+)?)?\s*(?:/\s?h(?:ou)?r|an hour|per hour|hourly)')) { $v = [double]$m.Groups[1].Value; if ($null -eq $low -or $v -lt $low) { $low = $v } }
+  foreach ($m in [regex]::Matches($T, '(?i)\$\s?(\d+(?:\.\d+)?)\s*(?:to|-|\u2013)?\s*\$?\s?(\d+(?:\.\d+)?)?\s*(?:/\s?h(?:ou)?r|an hour|per hour|hourly)')) { $v = [double]$m.Groups[1].Value; if ($null -eq $low -or $v -lt $low) { $low = $v } }
   return $low
 }
 # Value and source for one placeholder, or $null.
@@ -827,7 +827,7 @@ function Get-AutoFill([string]$Ph, $D, $Pr, $Src) {
         if (@($words | Where-Object { $st.Contains($_) }).Count) {
           $lo = Get-LowestHourly "$($s.text)"
           if ($null -ne $lo -and $lo -lt 20) { continue }
-          $amt = [regex]::Match("$($s.text)", '[$€£৳]\s?[\d,.]+(?:\s*(?:to|-|–)\s*[$€£৳]?\s?[\d,.]+)?(?:\s*(?:/\s?h(?:ou)?r|an hour|per hour|/month|a month|/mo))?').Value
+          $amt = [regex]::Match("$($s.text)", '[$\u20AC\u00A3\u09F3]\s?[\d,.]+(?:\s*(?:to|-|\u2013)\s*[$\u20AC\u00A3\u09F3]?\s?[\d,.]+)?(?:\s*(?:/\s?h(?:ou)?r|an hour|per hour|/month|a month|/mo))?').Value
           if ($amt) { return @{ value = $amt.Trim(); source = "$($s.url) (""$(Get-Short1 "$($s.text)" 80)"")" } }
         }
       }
