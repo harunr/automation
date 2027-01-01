@@ -182,6 +182,20 @@ If none works, the go-live check shows a "Second mailbox (hello@)" warning. Each
   with the same kind, site and slug or title as one from the last 30 days is not kept (it goes to that day's `skipped`
   folder with why). Drafts you rejected don't count, so a new try after a Reject is kept.
 
+## Work tab: 12 buttons, and comment threads (1 Jan 2027)
+- **I did it** has 12 buttons in 3 rows of 4. New: **Sent a proposal or quote** (client-hunt row, the pipeline's
+  proposal step, a follow-up date 3 days on, the quote in Notes), **Got a link placed** (a free guest post or
+  backlink: SEO_Client_Work row of type Link placed) and **Got a reply** (WhatsApp, LinkedIn and other replies the app
+  can't see: with their email, the next mail check holds their email follow-ups and the tracker marks them replied).
+  Cold emails need no button: the app counts them from Zoho. The scorecard counts proposals, links placed and
+  comment replies (per account) too; `targets.md` lines such as "- Proposals sent: 5" set their weekly targets.
+- **Comment threads:** on an approved LinkedIn comment or chat reply, **They replied**: paste their reply, keep or
+  change the link, and pick the account (Mosharaf's profile or the Webtricker company page). The lead drafts your next
+  reply into Review ("I" for your profile, "we" for the page); its card shows the whole thread. Approve, copy & open
+  copies it and opens the comment; you paste it and press **I replied**, which counts it as a comment reply for that
+  account. For a comment you made outside the app, use Got a reply (LinkedIn or Facebook, with what they said), then
+  **Draft my next reply**. The app never posts to LinkedIn itself. Threads are kept in `state\comment-threads\`.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".

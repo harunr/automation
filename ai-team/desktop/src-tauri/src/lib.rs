@@ -261,6 +261,11 @@ struct Draft {
     restore_days_left: Option<i64>,
     /// Approve & draft or Approve & publish (J16): "draft", "publish" or empty (a plain Approve, as before).
     publish_mode: String,
+    /// A reply in a comment thread (1 Jan): the thread record's id, the LinkedIn account it speaks for
+    /// ("personal" = Mosharaf, "company" = the Webtricker page) and the earlier messages, oldest first.
+    thread_id: String,
+    li_account: String,
+    thread: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -932,6 +937,9 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     blockers: gate.iter().map(|(_, n)| n.clone()).collect(),
                     restore_days_left: if status == "Rejected" { Some(restore_days_left(&v, &path, chrono::Local::now())) } else { None },
                     publish_mode: { let m = jstr(&v, "publish_mode"); if m == "draft" || m == "publish" { m } else { String::new() } },
+                    thread_id: { let x = jstr(&v, "thread_id"); if thread_id_ok(&x) { x } else { String::new() } },
+                    li_account: li_account_norm(&jstr(&v, "li_account")).to_string(),
+                    thread: comment_thread(&t, &v, 0),
                     date: date.clone(),
                     file,
                     agent: jstr(&v, "agent"),
@@ -1010,6 +1018,9 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     blockers: vec![],
                     restore_days_left: None,
                     publish_mode: String::new(),
+                    thread_id: String::new(),
+                    li_account: String::new(),
+                    thread: vec![],
                 }),
             }
         }
@@ -4602,6 +4613,73 @@ fn list_progress(app: AppHandle, state: State<AppState>, days: Option<u32>) -> V
     out
 }
 
+// ---------- Comment threads (1 Jan): they replied to your comment, the team drafts your next reply ----------
+// LinkedIn doesn't let the app read replies on other people's posts, so you paste their reply (and the comment's
+// link). It is kept in state\comment-threads\<id>.json with the draft it answers; the lead's next draft carries
+// thread_id (the runner sets it from the task's THREAD: line), so its card shows the whole thread. The app never
+// posts: Approve, copy & open copies your reply and opens the page, you paste it and press I replied.
+fn thread_id_ok(id: &str) -> bool {
+    id.starts_with('t') && (8..=40).contains(&id.len()) && id[1..].chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+fn li_account_norm(a: &str) -> &'static str {
+    match a.trim().to_lowercase().as_str() { "company" | "webtricker" | "page" => "company", "personal" | "mosharaf" => "personal", _ => "" }
+}
+fn thread_record(t: &Path, id: &str) -> serde_json::Value {
+    if !thread_id_ok(id) { return serde_json::Value::Null; }
+    read_json_bom(&t.join("state").join("comment-threads").join(format!("{id}.json")))
+}
+/// The draft a "date|file" reference names (only inside outbox\drafts\<date>\).
+fn draft_by_ref(t: &Path, r: &str) -> Option<serde_json::Value> {
+    let (d, f) = r.split_once('|')?;
+    if !valid_date(d) || !safe_name(f) || !f.ends_with(".json") { return None; }
+    let s = fs::read_to_string(t.join("outbox").join("drafts").join(d).join(f)).ok()?;
+    serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()
+}
+fn clip(s: &str, n: usize) -> String { s.chars().take(n).collect() }
+/// The messages before this draft, oldest first: {who: "me"|"them", text, at}.
+fn comment_thread(t: &Path, v: &serde_json::Value, depth: u32) -> Vec<serde_json::Value> {
+    if depth > 8 { return vec![]; }
+    let rec = thread_record(t, &jstr(v, "thread_id"));
+    if rec.is_null() { return vec![]; }
+    let mut out = vec![];
+    let parent = jstr(&rec, "parent");
+    if let Some(p) = draft_by_ref(t, &parent) {
+        out.extend(comment_thread(t, &p, depth + 1));
+        out.push(serde_json::json!({ "who": "me", "text": clip(&jstr(&p, "body"), 1500), "at": parent.split('|').next().unwrap_or("") }));
+    }
+    out.push(serde_json::json!({ "who": "them", "text": clip(&jstr(&rec, "their_reply"), 3000), "at": jstr(&rec, "at") }));
+    out
+}
+
+/// "They replied": saves their reply (pasted) with the draft it answers, if any, and returns the thread so far,
+/// for the next reply's task. Reads and writes only this PC's files; nothing is posted.
+#[tauri::command]
+fn comment_thread_start(app: AppHandle, state: State<AppState>, date: Option<String>, file: Option<String>, reply: String, url: String, account: String) -> Result<serde_json::Value, String> {
+    let t = team(&app, &state);
+    let reply: String = reply.replace("\r\n", "\n").chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>().trim().to_string();
+    if reply.is_empty() { return Err("Paste their reply first.".into()); }
+    if reply.chars().count() > 3000 { return Err("Their reply is 3000 characters at most.".into()); }
+    let url = url.trim().to_string();
+    if !url.is_empty() && (!url.starts_with("https://") || url.chars().any(|c| c.is_whitespace())) { return Err("The link must start with https://".into()); }
+    let acct = li_account_norm(&account);
+    if acct.is_empty() { return Err("Pick which account: Mosharaf or the Webtricker page.".into()); }
+    let parent = match (date.unwrap_or_default(), file.unwrap_or_default()) {
+        (d, f) if !d.is_empty() && !f.is_empty() => { let r = format!("{d}|{f}"); if draft_by_ref(&t, &r).is_none() { return Err("That draft is gone.".into()); } r }
+        _ => String::new(),
+    };
+    let now = chrono::Local::now();
+    let id = format!("t{}-{:04x}", now.format("%Y%m%d%H%M%S"), (now.timestamp_subsec_nanos() ^ std::process::id()) & 0xffff);
+    let rec = serde_json::json!({ "id": id, "parent": parent, "account": acct, "their_reply": reply, "url": url, "at": now.format("%Y-%m-%d %H:%M").to_string() });
+    let dir = t.join("state").join("comment-threads");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join(format!("{id}.json")), serde_json::to_vec_pretty(&rec).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let p = draft_by_ref(&t, &parent).unwrap_or(serde_json::Value::Null);
+    let thread = comment_thread(&t, &serde_json::json!({ "thread_id": id }), 0);
+    write_audit(&t, &[("Action", "comment_thread"), ("File", parent.as_str()), ("Note", &format!("{acct}, {} characters", reply.chars().count()))]);
+    Ok(serde_json::json!({ "id": id, "account": acct, "url": if url.is_empty() { jstr(&p, "target_url") } else { url },
+        "agent": jstr(&p, "agent"), "to_name": jstr(&p, "to_name"), "kind": jstr(&p, "kind"), "thread": thread }))
+}
+
 // ---------- "I did it": work you did yourself (sent, posted, applied, connected, bids, SEO and client work) ----------
 //
 // Each press adds one line to state\work-log.jsonl (for the Work tab's counts) and queues one tracker event in
@@ -4620,11 +4698,17 @@ const WORK_KINDS: &[(&str, &str)] = &[
     ("call", "work_hunt"),
     ("won", "work_hunt"),
     ("lead", "work_lead"),
+    // 1 Jan retest: the 10th to 12th buttons.
+    ("proposal", "work_hunt"),
+    ("link", "work_seo"),
+    ("reply", "work_hunt"),
+    ("comment_reply", "work_hunt"),
 ];
 /// Fields a work entry may carry (anything else is dropped).
 const WORK_FIELDS: &[&str] = &[
     "name", "email", "phone", "company", "role", "platform", "link", "hook", "url", "site", "task", "type", "status",
     "hours", "notes", "touch", "action", "next_date", "next_action", "lead", "draft", "country", "website", "source",
+    "amount", "subject", "account",
 ];
 
 fn work_kind_event(kind: &str) -> Option<&'static str> {
@@ -4673,7 +4757,9 @@ fn build_work_entry(kind: &str, fields: &serde_json::Value, now: chrono::DateTim
         "hunt" => &["platform", "lead"],
         "seo" | "client_work" => &["site", "task"],
         "lead" => &["company"],
-        "call" | "won" => &["lead"],
+        "call" | "won" | "proposal" | "reply" => &["lead"],
+        "link" => &["site", "url"],
+        "comment_reply" => &["platform"],
         _ => &[],
     };
     for n in need {
@@ -4683,6 +4769,9 @@ fn build_work_entry(kind: &str, fields: &serde_json::Value, now: chrono::DateTim
     }
     if kind == "connected" && !jstr(&serde_json::Value::Object(f.clone()), "url").starts_with("https://") {
         return Err("The LinkedIn profile link must start with https://".into());
+    }
+    if kind == "link" && !jstr(&serde_json::Value::Object(f.clone()), "url").starts_with("http") {
+        return Err("The link's page must start with https://".into());
     }
     let d0 = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|e| e.to_string())?;
     let put = |f: &mut serde_json::Map<String, serde_json::Value>, k: &str, v: String| {
@@ -4706,10 +4795,54 @@ fn build_work_entry(kind: &str, fields: &serde_json::Value, now: chrono::DateTim
         "client_work" => {
             f.insert("type".into(), serde_json::Value::String("Client work".into()));
         }
+        // Sent a proposal or quote: a client-hunt row, the pipeline's proposal step, a follow-up in 3 days.
+        "proposal" => {
+            f.insert("action".into(), serde_json::Value::String("Sent a proposal or quote".into()));
+            let amt = jstr(&serde_json::Value::Object(f.clone()), "amount");
+            if !amt.is_empty() {
+                let n = jstr(&serde_json::Value::Object(f.clone()), "notes");
+                f.insert("notes".into(), serde_json::Value::String(if n.is_empty() { format!("Quote: {amt}") } else { format!("Quote: {amt}. {n}") }));
+            }
+            put(&mut f, "platform", "Email".into());
+            put(&mut f, "status", "Sent (you)".into());
+            put(&mut f, "next_action", "Follow up on the proposal".into());
+            put(&mut f, "next_date", (d0 + chrono::Duration::days(3)).format("%Y-%m-%d").to_string());
+        }
+        // Replied to a comment (from a comment-thread card's I replied): a client-hunt row, counted per account.
+        "comment_reply" => {
+            let a = li_account_norm(&jstr(&serde_json::Value::Object(f.clone()), "account"));
+            let a = if a.is_empty() { "personal" } else { a };
+            f.insert("account".into(), serde_json::Value::String(a.into()));
+            f.insert("action".into(), serde_json::Value::String(format!("Replied to a comment ({})", if a == "company" { "Webtricker page" } else { "Mosharaf" })));
+            put(&mut f, "lead", "(comment thread)".into());
+            put(&mut f, "status", "Sent (you)".into());
+        }
+        // Got a link placed (free guest post or backlink): an SEO_Client_Work row of type Link placed.
+        "link" => {
+            f.insert("type".into(), serde_json::Value::String("Link placed".into()));
+            let task = format!("Link placed on {}", jstr(&serde_json::Value::Object(f.clone()), "site"));
+            put(&mut f, "task", task);
+            let u = jstr(&serde_json::Value::Object(f.clone()), "url");
+            put(&mut f, "link", u);
+        }
+        // Got a reply on WhatsApp or LinkedIn: the lead counts as replied. With their email, the next mail check
+        // holds their follow-ups and the tracker marks them replied (reply_received); without one, a client-hunt row.
+        "reply" => {
+            f.insert("action".into(), serde_json::Value::String("Got a reply".into()));
+            put(&mut f, "platform", "WhatsApp".into());
+            put(&mut f, "status", "Replied".into());
+            put(&mut f, "next_action", "Answer them".into());
+            put(&mut f, "next_date", date.clone());
+            let who = jstr(&serde_json::Value::Object(f.clone()), "lead");
+            put(&mut f, "name", who);
+            let via = jstr(&serde_json::Value::Object(f.clone()), "platform");
+            put(&mut f, "subject", format!("{via} reply (you logged it)"));
+        }
         _ => {}
     }
     put(&mut f, "status", "Done".into());
     f.insert("date".into(), serde_json::Value::String(date.clone()));
+    let event = if kind == "reply" && jstr(&serde_json::Value::Object(f.clone()), "email").contains('@') { "reply_received" } else { event };
     Ok(serde_json::json!({ "id": id, "date": date, "at": now.format("%H:%M").to_string(), "kind": kind, "event": event, "fields": f }))
 }
 
@@ -5552,6 +5685,7 @@ pub fn run() {
             save_instructions,
             read_instructions_version,
             delete_instructions_version,
+            comment_thread_start,
             set_gaps,
             import_gaps,
             project_sources,
@@ -5787,6 +5921,27 @@ mod tests {
     }
 
     #[test]
+    fn comment_threads() {
+        let t = std::env::temp_dir().join(format!("wt-thread-{}", std::process::id()));
+        let d = t.join("outbox").join("drafts").join("2027-01-01");
+        let _ = fs::create_dir_all(&d);
+        let _ = fs::create_dir_all(t.join("state").join("comment-threads"));
+        let _ = fs::write(d.join("a.json"), r#"{"kind":"linkedin_comment","body":"My first comment"}"#);
+        let _ = fs::write(t.join("state").join("comment-threads").join("t20270101-0001.json"), r#"{"parent":"2027-01-01|a.json","their_reply":"Thanks! How?","at":"2027-01-01 10:00"}"#);
+        let _ = fs::write(d.join("b.json"), r#"{"kind":"linkedin_comment","body":"Second","thread_id":"t20270101-0001"}"#);
+        let _ = fs::write(t.join("state").join("comment-threads").join("t20270101-0002.json"), r#"{"parent":"2027-01-01|b.json","their_reply":"Great","at":"2027-01-01 11:00"}"#);
+        let th = comment_thread(&t, &serde_json::json!({ "thread_id": "t20270101-0002" }), 0);
+        let who: Vec<String> = th.iter().map(|x| jstr(x, "who")).collect();
+        assert_eq!(who, vec!["me", "them", "me", "them"]);
+        assert_eq!(jstr(&th[0], "text"), "My first comment");
+        assert_eq!(jstr(&th[3], "text"), "Great");
+        assert!(comment_thread(&t, &serde_json::json!({ "thread_id": "../x" }), 0).is_empty());
+        assert!(draft_by_ref(&t, "2027-01-01|../a.json").is_none() && draft_by_ref(&t, "bad|a.json").is_none());
+        assert_eq!((li_account_norm("Webtricker"), li_account_norm("personal"), li_account_norm("x")), ("company", "personal", ""));
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
     fn instructions_files() {
         let t = std::env::temp_dir().join(format!("wt-instr-{}", std::process::id()));
         assert!(instructions_path(&t, "").unwrap().ends_with("state/memory/instructions.md") || instructions_path(&t, "").unwrap().ends_with("state\\memory\\instructions.md"));
@@ -5894,7 +6049,24 @@ mod tests {
         assert_eq!(w["fields"]["touch"], "1");
         assert!(!jstr(&w["fields"], "next_date").is_empty());
         assert!(build_work_entry("connected", &serde_json::json!({ "url": "javascript:x" }), now, id.clone()).is_err());
-        let c = build_work_entry("client_work", &serde_json::json!({ "site": "s", "task": "t", "type": "SEO" }), now, id).unwrap();
+        let c = build_work_entry("client_work", &serde_json::json!({ "site": "s", "task": "t", "type": "SEO" }), now, id.clone()).unwrap();
+        // 1 Jan: proposal, link placed, reply
+        let p = build_work_entry("proposal", &serde_json::json!({ "lead": "Ann" }), now, id.clone()).unwrap();
+        assert_eq!(jstr(&p, "event"), "work_hunt");
+        assert_eq!(jstr(&p["fields"], "action"), "Sent a proposal or quote");
+        assert!(!jstr(&p["fields"], "next_date").is_empty());
+        assert!(build_work_entry("link", &serde_json::json!({ "site": "x.com" }), now, id.clone()).is_err());
+        assert!(build_work_entry("link", &serde_json::json!({ "site": "x.com", "url": "ftp://x" }), now, id.clone()).is_err());
+        let l = build_work_entry("link", &serde_json::json!({ "site": "x.com", "url": "https://x.com/post" }), now, id.clone()).unwrap();
+        assert_eq!((jstr(&l, "event").as_str(), jstr(&l["fields"], "type").as_str(), jstr(&l["fields"], "task").as_str()), ("work_seo", "Link placed", "Link placed on x.com"));
+        let r1 = build_work_entry("reply", &serde_json::json!({ "lead": "Bo", "email": "bo@y.com", "platform": "LinkedIn" }), now, id.clone()).unwrap();
+        assert_eq!((jstr(&r1, "event").as_str(), jstr(&r1["fields"], "status").as_str(), jstr(&r1["fields"], "subject").as_str()), ("reply_received", "Replied", "LinkedIn reply (you logged it)"));
+        let r2 = build_work_entry("reply", &serde_json::json!({ "lead": "Bo" }), now, id.clone()).unwrap();
+        assert_eq!(jstr(&r2, "event"), "work_hunt");
+        let cr = build_work_entry("comment_reply", &serde_json::json!({ "platform": "LinkedIn", "account": "company" }), now, id.clone()).unwrap();
+        assert_eq!(jstr(&cr["fields"], "action"), "Replied to a comment (Webtricker page)");
+        let pq = build_work_entry("proposal", &serde_json::json!({ "lead": "Ann", "amount": "$400" }), now, id.clone()).unwrap();
+        assert_eq!(jstr(&pq["fields"], "notes"), "Quote: $400");
         assert_eq!(c["fields"]["type"], "Client work");
         assert!(work_id_ok("w20261223120000-abcd"));
         assert!(!work_id_ok("../x"));

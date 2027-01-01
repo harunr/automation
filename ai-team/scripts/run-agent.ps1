@@ -881,6 +881,11 @@ if ($null -ne $outreachBefore -and (Test-Path $outreachFile)) {
 }
 $openEmail = $null; $waList = $null
 
+# A comment-thread reply (1 Jan): the app's task carries THREAD: <id> and ACCOUNT: personal|company; the new reply
+# draft gets them, so its card shows the thread and the account it speaks for.
+$ThreadId = ''; $ThreadAcct = ''
+if ($TaskAsGiven -match '(?m)^THREAD:\s*(t[0-9a-f-]{7,39})\s*$') { $ThreadId = $Matches[1] }
+if ($TaskAsGiven -match '(?m)^ACCOUNT:\s*(personal|company)\s*$') { $ThreadAcct = $Matches[1] }
 $newDrafts = @(Get-ChildItem (Join-Path $Team 'outbox\drafts') -Recurse -Filter *.json -File -ErrorAction SilentlyContinue |
   Where-Object { -not $snapshot.ContainsKey($_.FullName) -and $_.Directory.Name -notin @('skipped', 'cleared') } | ForEach-Object { $_.FullName })
 if ($newDrafts.Count) {
@@ -906,6 +911,13 @@ if ($newDrafts.Count) {
         Say "SKIPPED: $(Split-Path $p -Leaf): $($gate.skip). Not kept, so it is not in Review."
         Write-Audit 'draft_skipped' $Agent $used $Target (Split-Path $p -Leaf) (Get-Short1 $gate.skip 120)
         continue
+      }
+      if ($ThreadId -and @('linkedin_comment', 'chat_reply', 'facebook_comment') -contains "$($d.kind)" -and "$($d.thread_id)" -ne $ThreadId) {
+        $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
+        Set-DraftField $d 'thread_id' $ThreadId
+        if ($ThreadAcct) { Set-DraftField $d 'li_account' $ThreadAcct }
+        [IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false))
+        Say "THREAD: $(Split-Path $p -Leaf) is the next reply in comment thread $ThreadId ($ThreadAcct)"
       }
       if ($gate.changed) {
         $d = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
