@@ -694,8 +694,156 @@ function Test-RecipientAddress([string]$Address) {
   return $r
 }
 
+# ---------- J29: nothing goes out with a placeholder, sample text or a price that isn't there ----------
+# The same rules as lib.rs (placeholders, sample_text, price_missing), checked when a draft is made, on the card, and
+# again right before every send or publish (Zoho, WordPress and agent-api sites, Facebook, LinkedIn via Outcomora,
+# phone approvals). [square] holds a placeholder unless it is a link's text, a number or a WordPress shortcode
+# (has = or starts with /). {curly} and {{curly}} count unless they look like code (: ; = quotes). (round) counts only
+# when it reads like a placeholder: "(insert ...)", "(your price)", "(link)", "(TBD)" or ALL CAPS words like (YOUR NAME).
+$script:RoundPh = '^(?:(?:insert|add|enter|put|fill in|replace with)\b.*|(?:(?:your|our|my|the|client''?s?|their|his|her)\s+)?(?:first name|last name|full name|name|company|company name|business name|price|pricing|rate|hourly rate|amount|budget|quote|estimate|cost|fee|link|url|website|portfolio|portfolio link|github link|calendar link|booking link|date|deadline|email|email address|phone|phone number|number|title|job title|role|city|country)|tbd|tba|todo|x{2,})$'
+function Test-RoundPlaceholder([string]$Inner) {
+  $i = $Inner.Trim()
+  if ($i.Length -lt 2 -or $i -notmatch '\p{L}') { return $false }
+  if ($i -match "(?i)$script:RoundPh") { return $true }
+  # ALL CAPS with a space or underscore: (YOUR NAME), (CLIENT_NAME); a lone acronym like (USA) is not one.
+  return ($i.Length -ge 5 -and $i -cmatch '^[A-Z][A-Z _]+[A-Z]$' -and $i -match '[ _]')
+}
 function Get-Placeholders([string]$Text) {
-  return @([regex]::Matches("$Text", '\[([^\[\]\r\n]{2,40})\](?!\()') | Where-Object { $_.Groups[1].Value -match '\p{L}' } | ForEach-Object { $_.Value } | Select-Object -Unique)
+  $t = "$Text"
+  $out = New-Object System.Collections.Generic.List[string]
+  foreach ($m in [regex]::Matches($t, '\[([^\[\]\r\n]{2,40})\](?!\()')) {
+    $in = $m.Groups[1].Value
+    if ($in -match '\p{L}' -and $in -notmatch '=' -and $in.Trim() -notmatch '^/') { $v = $m.Value; if (-not $out.Contains($v)) { $out.Add($v) } }
+  }
+  foreach ($m in [regex]::Matches($t, '\{\{?([^{}\r\n]{2,40})\}\}?')) {
+    $in = $m.Groups[1].Value
+    if ($in -match '\p{L}' -and $in -notmatch '[:;="''(]') { $v = $m.Value; if (-not $out.Contains($v)) { $out.Add($v) } }
+  }
+  foreach ($m in [regex]::Matches($t, '\(([^()\r\n]{2,40})\)')) {
+    if (Test-RoundPlaceholder $m.Groups[1].Value) { $v = $m.Value; if (-not $out.Contains($v)) { $out.Add($v) } }
+  }
+  return @($out.ToArray())
+}
+# Sample or example text left in: lorem ipsum, example.com, "Your Name", "XYZ Company", TBD, $XX.
+function Get-SampleText([string]$Text) {
+  $t = "$Text"; $hits = @()
+  foreach ($p in @('(?i)\blorem ipsum\b', '(?i)\bdolor sit amet\b', '(?i)\b[\w.-]*@?example\.(com|org|net)\b', '\bYour (Name|Company|Company Name|Business)\b', '\bCompany Name\b', '\b(John|Jane) Doe\b',
+      '\b(XYZ|ABC) (Company|Corp|Corporation|Inc|Ltd|Agency|LLC)\b', '\b(TBD|TBA|TODO)\b', '\$\s?X{1,4}(,X{3})?\b')) {
+    $m = [regex]::Match($t, $p); if ($m.Success) { $hits += $m.Value }
+  }
+  return @($hits | Select-Object -Unique)
+}
+# A message that states a price ("our rate is", "the quote would be") but gives no amount.
+function Test-PriceMissing([string]$Text) {
+  $t = "$Text"
+  if ($t -notmatch '(?i)\b(our|my|the|your|a|an)\s+(hourly\s+)?(rate|price|pricing|quote|estimate|cost|fee|budget)s?\s+(is|are|would be|will be|comes to|of|starts at|starting at)\b') { return $false }
+  return ($t -notmatch '(?i)([$€£৳]\s?\d|\b\d[\d,.]*\s?(usd|aud|cad|eur|gbp|bdt|tk|taka|dollars?|euros?|pounds?)\b)')
+}
+$script:NoBracketKinds = @('pull_request', 'video_script')
+$script:PriceKinds = @('email', 'follow_up', 'proposal', 'chat_reply', 'whatsapp', 'invoice_reminder', 'linkedin_comment', 'job_application')
+# Why this draft may not go out now ('' = it may). Every send and publish path calls it right before it sends.
+function Test-OutputGate($D) {
+  $kind = "$($D.kind)"
+  if ($script:NoBracketKinds -contains $kind) { return '' }
+  $txt = "$($D.subject)`n$($D.body)`n$($D.seo_title)`n$($D.seo_description)`n$($D.excerpt)"
+  $why = @()
+  $ph = @(Get-Placeholders $txt); if ($ph.Count) { $why += "fill $($ph -join ', ')" }
+  $sm = @(Get-SampleText $txt); if ($sm.Count) { $why += "sample text left in: $($sm -join ', ')" }
+  if (-not $ph.Count -and $script:PriceKinds -contains $kind -and (Test-PriceMissing "$($D.subject)`n$($D.body)")) { $why += 'it talks about a price but gives none' }
+  return ($why -join '; ')
+}
+
+# ---------- J29: fill a forgotten placeholder from your own sources ----------
+# Prices and estimates: config\pricing.json (your rule: $25 to $55-65 an hour, simple data work $15-25, never below
+# $20) and the pricing or service pages of webtricker.com (read from its sitemap, once a day); links: your public
+# GitHub (github.com/harunr, no forks, nothing on the private NDA list); website and company name from
+# config\fill-sources.json. Every value filled this way is listed on the card with its source for you to check.
+function Get-FillConfig {
+  $c = [ordered]@{ website = 'https://www.webtricker.com'; company = 'Webtricker'; github_user = 'harunr'; pricing_urls = @(); exclude = @() }
+  $f = Join-Path $Team 'config\fill-sources.json'
+  if (Test-Path $f) { try { $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($k in @($c.Keys)) { if ($null -ne $j.$k -and "$($j.$k)" -ne '') { $c[$k] = $j.$k } } } catch {} }
+  return $c
+}
+function Get-FillSources {
+  $cache = Join-Path $Team 'state\memory\fill-sources.json'
+  if (Test-Path $cache) {
+    try { $o = Get-Content $cache -Raw -Encoding UTF8 | ConvertFrom-Json; if ($o.read_at -and ([datetime]$o.read_at) -gt (Get-Date).AddHours(-24)) { return $o } } catch {}
+  }
+  $cfg = Get-FillConfig
+  $site = "$($cfg.website)".TrimEnd('/')
+  $urls = @($cfg.pricing_urls | Where-Object { "$_" -match '^https://' })
+  if (-not $urls.Count -and $site -match '^https://') {
+    try {
+      $sm = Invoke-WebRequest -Uri "$site/sitemap.xml" -UseBasicParsing -TimeoutSec 25
+      $urls = @([regex]::Matches("$($sm.Content)", '<loc>([^<]+)</loc>') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match '(?i)pric|package|plan|service|rate' } | Select-Object -First 8)
+    } catch {}
+  }
+  $snips = @()
+  foreach ($u in $urls) {
+    try {
+      $pg = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 25
+      $txt = [System.Net.WebUtility]::HtmlDecode((("$($pg.Content)" -replace '(?is)<(script|style)[^>]*>.*?</\1>', ' ') -replace '<[^>]+>', "`n"))
+      foreach ($line in ($txt -split "`n")) {
+        $l = ($line -replace '\s+', ' ').Trim()
+        if ($l.Length -ge 4 -and $l.Length -le 160 -and $l -match '[$€£৳]\s?\d') { $snips += [ordered]@{ text = $l; url = $u } }
+      }
+    } catch {}
+  }
+  $repos = @()
+  if ("$($cfg.github_user)" -match '^[A-Za-z0-9-]{1,39}$') {
+    try {
+      $r = Invoke-RestMethod -Uri "https://api.github.com/users/$($cfg.github_user)/repos?per_page=100&type=owner&sort=updated" -Headers @{ 'User-Agent' = 'WebtrickerAI' } -TimeoutSec 25
+      # Skipped: any repo whose name or description has a word from the private NDA list
+      # (state\memory\nda-deny-list.md, never in the repo) or from fill-sources.json's exclude.
+      $ex = @($cfg.exclude | ForEach-Object { "$_".ToLower() } | Where-Object { $_ })
+      $nf = Join-Path $Team 'state\memory\nda-deny-list.md'
+      if (Test-Path $nf) { $ex += @(Get-Content $nf -Encoding UTF8 | ForEach-Object { ($_ -replace '^\s*[-*]\s*', '').Trim().ToLower() } | Where-Object { $_ -and $_ -notmatch '^#' -and $_.Length -ge 3 }) }
+      foreach ($x in @($r)) {
+        if ($x.fork -or $x.private) { continue }
+        $hay = "$($x.name) $($x.description)".ToLower()
+        if (@($ex | Where-Object { $hay.Contains($_) }).Count) { continue }
+        $repos += [ordered]@{ name = "$($x.name)"; description = "$($x.description)"; url = "$($x.html_url)" }
+      }
+    } catch {}
+  }
+  $o = [ordered]@{ read_at = (Get-Date).ToString('s'); website = $site; company = "$($cfg.company)"; github = $(if ("$($cfg.github_user)") { "https://github.com/$($cfg.github_user)" } else { '' }); prices = @($snips | Select-Object -First 80); repos = $repos }
+  try { New-Item -ItemType Directory -Force (Split-Path $cache) | Out-Null; [IO.File]::WriteAllText($cache, ($o | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false)) } catch {}
+  return ($o | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
+}
+# Lowest hourly figure a text gives ($20 is the floor in your rule); $null when it names no hourly rate.
+function Get-LowestHourly([string]$T) {
+  $low = $null
+  foreach ($m in [regex]::Matches($T, '(?i)\$\s?(\d+(?:\.\d+)?)\s*(?:to|-|–)?\s*\$?\s?(\d+(?:\.\d+)?)?\s*(?:/\s?h(?:ou)?r|an hour|per hour|hourly)')) { $v = [double]$m.Groups[1].Value; if ($null -eq $low -or $v -lt $low) { $low = $v } }
+  return $low
+}
+# Value and source for one placeholder, or $null.
+function Get-AutoFill([string]$Ph, $D, $Pr, $Src) {
+  $k = (($Ph -replace '^[\[{(]+|[\]})]+$', '').Trim().ToLower() -replace '[_-]', ' ')
+  $words = @(($k -split '[^\p{L}\p{N}]+') | Where-Object { $_.Length -ge 4 -and @('your', 'price', 'rate', 'quote', 'estimate', 'cost', 'link', 'this', 'that', 'with', 'insert', 'enter', 'budget', 'amount', 'project', 'total', 'fixed', 'package', 'hourly') -notcontains $_ })
+  if ($k -match '\b(price|pricing|rate|quote|estimate|cost|budget|fee|amount)\b') {
+    if ($words.Count -and $Src) {
+      foreach ($s in @($Src.prices)) {
+        $st = "$($s.text)".ToLower()
+        if (@($words | Where-Object { $st.Contains($_) }).Count) {
+          $lo = Get-LowestHourly "$($s.text)"
+          if ($null -ne $lo -and $lo -lt 20) { continue }
+          $amt = [regex]::Match("$($s.text)", '[$€£৳]\s?[\d,.]+(?:\s*(?:to|-|–)\s*[$€£৳]?\s?[\d,.]+)?(?:\s*(?:/\s?h(?:ou)?r|an hour|per hour|/month|a month|/mo))?').Value
+          if ($amt) { return @{ value = $amt.Trim(); source = "$($s.url) (""$(Get-Short1 "$($s.text)" 80)"")" } }
+        }
+      }
+    }
+    $simple = "$($D.subject) $($D.body)" -match '(?i)\b(data entry|spreadsheet|excel|table|copy.?paste)\b'
+    $txt = if ($simple -and "$($Pr.simple_rate_text)") { "$($Pr.simple_rate_text)" } else { "$($Pr.rate_text)" }
+    if ($txt -and ($null -eq (Get-LowestHourly $txt) -or (Get-LowestHourly $txt) -ge 15)) { return @{ value = $txt; source = 'your pricing rule (config\pricing.json)' } }
+    return $null
+  }
+  if ($k -match '\b(github|portfolio|code|repo|repository|work samples?|projects?)\b' -and $Src -and "$($Src.github)") {
+    foreach ($r in @($Src.repos)) { $h = "$($r.name) $($r.description)".ToLower(); if ($words.Count -and @($words | Where-Object { $h.Contains($_) }).Count) { return @{ value = "$($r.url)"; source = "your public GitHub repo $($r.name)" } } }
+    return @{ value = "$($Src.github)"; source = 'your GitHub profile' }
+  }
+  if ($k -match '^(our |my |your |company |agency )?(website|site|web site|website link|site link|url)$' -and $Src -and "$($Src.website)") { return @{ value = "$($Src.website)"; source = 'config\fill-sources.json (website)' } }
+  if ($k -match '^(our|my|your) (company|company name|agency|agency name|business|business name)$|^agency name$' -and $Src -and "$($Src.company)") { return @{ value = "$($Src.company)"; source = 'config\fill-sources.json (company)' } }
+  return $null
 }
 
 function Set-DraftField($D, [string]$Name, $Value) { $D | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
@@ -775,6 +923,7 @@ function Find-DuplicateDraft($D, [string]$Path) {
 function Test-DraftGate($D, [string]$Path) {
   $kind = "$($D.kind)"
   $changed = $false
+  $src = $null
   $dup = Find-DuplicateDraft $D $Path
   if ($dup) { return @{ skip = "Duplicate: $dup"; changed = $false } }
   # J8: affiliate or ecommerce content
@@ -836,8 +985,8 @@ function Test-DraftGate($D, [string]$Path) {
     Set-DraftField $D 'email_check_note' $chk.note
     $changed = $true
   }
-  # J7: placeholders in a message
-  if (@('email', 'follow_up', 'invoice_reminder', 'whatsapp', 'chat_reply', 'proposal', 'job_application', 'linkedin_connect', 'linkedin_comment') -contains $kind) {
+  # J7, J29: placeholders in any draft but code and video scripts
+  if ($script:NoBracketKinds -notcontains $kind) {
     $ph = @(Get-Placeholders "$($D.subject)`n$($D.body)")
     if ($ph.Count) {
       $pf = Join-Path $Team 'config\pricing.json'
@@ -847,22 +996,38 @@ function Test-DraftGate($D, [string]$Path) {
       if ($nm -and $nm -notmatch '@|\d' -and $nm -notmatch '(?i)\b(llc|inc|ltd|limited|agency|studio|digital|media|group|co|company|solutions|labs|team)\b') { $first = ($nm -split '\s+')[0] }
       $fill = @{}
       foreach ($p in $ph) {
-        $k = ($p.Substring(1, $p.Length - 2).Trim().ToLower() -replace '[_-]', ' ')
+        $k = (($p -replace '^[\[{(]+|[\]})]+$', '').Trim().ToLower() -replace '[_-]', ' ')
         if ($pr -and "$($pr.rate_text)" -and $k -match '^(price|rate|hourly rate|your rate|our rate|my rate|pricing)$') { $fill[$p] = "$($pr.rate_text)" }
         elseif ($pr -and "$($pr.sender_name)" -and $k -match '^(your name|my name|sender name|sender|name of sender)$') { $fill[$p] = "$($pr.sender_name)" }
         elseif ($first -and $k -match '^(name|first name|firstname|contact name|recipient|recipient name)$') { $fill[$p] = $first }
+      }
+      # J29: the rest from your own sources (pricing pages, GitHub, website), each listed on the card with its source.
+      $auto = @()
+      foreach ($p in $ph) {
+        if ($fill.ContainsKey($p)) { continue }
+        if ($null -eq $src) { try { $src = Get-FillSources } catch { $src = $false } }
+        $af = Get-AutoFill $p $D $pr $(if ($src) { $src } else { $null })
+        if ($af -and "$($af.value)") { $fill[$p] = "$($af.value)"; $auto += [ordered]@{ placeholder = $p; value = "$($af.value)"; source = "$($af.source)" } }
+      }
+      if ($auto.Count) {
+        Set-DraftField $D 'auto_filled' @(@($D.auto_filled | Where-Object { $_ }) + $auto)
+        Add-DraftCheck $D 'autofill_check' "the app filled $(@($auto | ForEach-Object { $_.placeholder }) -join ', '): check each value and its source before you approve"
       }
       if ($fill.Count) {
         $s = "$($D.subject)"; $b = "$($D.body)"
         foreach ($p in @($fill.Keys)) { $s = $s.Replace($p, $fill[$p]); $b = $b.Replace($p, $fill[$p]) }
         Set-DraftField $D 'subject' $s
         Set-DraftField $D 'body' $b
-        Set-DraftField $D 'filled_note' ('filled ' + (@($fill.Keys) -join ', ') + ' from your pricing rule and the lead''s name')
+        Set-DraftField $D 'filled_note' ('filled ' + (@($fill.Keys) -join ', ') + $(if ($auto.Count) { ' (the app''s fills and their sources are listed on the card)' } else { ' from your pricing rule and the lead''s name' }))
         $changed = $true
       }
       $left = @(Get-Placeholders "$($D.subject)`n$($D.body)")
       if ($left.Count) { Add-DraftCheck $D 'placeholder_check' "fill $($left -join ', ') before you approve"; $changed = $true }
     }
+    # J29: sample text and a price that isn't given keep Approve off too.
+    $sm = @(Get-SampleText "$($D.subject)`n$($D.body)")
+    if ($sm.Count) { Add-DraftCheck $D 'sample_text' "replace the sample text ($($sm -join ', ')) before you approve"; $changed = $true }
+    if (-not @(Get-Placeholders "$($D.subject)`n$($D.body)").Count -and $script:PriceKinds -contains $kind -and (Test-PriceMissing "$($D.subject)`n$($D.body)")) { Add-DraftCheck $D 'price_missing' 'it talks about a price but gives none: add the amount'; $changed = $true }
   }
   if ($changed) { [IO.File]::WriteAllText($Path, ($D | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding $false)) }
   return @{ skip = ''; changed = $changed }

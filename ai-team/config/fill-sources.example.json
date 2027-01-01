@@ -1,0 +1,8 @@
+{
+  "_about": "Where the app fills a forgotten placeholder from (J29). Copy to fill-sources.json to change it. pricing_urls empty = the pricing, package, plan and service pages in the website's sitemap. Links come from github_user's public repos (no forks). A repo whose name or description has a word from state\\memory\\nda-deny-list.md or from exclude is never used. Read once a day into state\\memory\\fill-sources.json.",
+  "website": "https://www.webtricker.com",
+  "company": "Webtricker",
+  "github_user": "harunr",
+  "pricing_urls": [],
+  "exclude": []
+}

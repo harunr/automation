@@ -91,6 +91,9 @@ foreach ($r in $rows) {
   if ($r.Status -ne 'Approved' -or $kinds -notcontains $r.Kind) { continue }
   $d = Read-Draft $r
   if (-not $d) { Write-Host "$($r.File): draft file missing, skipped"; continue }
+  # J29: checked again right before it goes to the site, so an older approved draft can't slip through.
+  $held = Test-OutputGate $d
+  if ($held) { Write-Host "$($r.File): held, not sent to the site: $held"; Write-Audit 'site_push_held' $r.Agent '' "$($d.target)" $r.File (Get-Short1 $held 160); continue }
   $id = "$($d.target)"; $t = Get-Target $id
   if (-not $t) { Write-Host "$($r.File): target '$id' is not in targets.json, skipped"; continue }
   if ($t.paused) { Write-Host "$($r.File): target $id is paused, skipped"; continue }

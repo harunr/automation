@@ -993,6 +993,11 @@
     if (d.placement && d.placement !== "free") main.append(el("div", { class: "small warn-text", text: d.placement === "paid" ? "Paid, skipped: guest posts are free placements only." : "Placement not confirmed free: check the site before you approve." }));
     const blocked = (d.blockers || []).length > 0;
     if (blocked && d.status === "Pending") main.append(el("div", { class: "stat bad", text: "Approve is off: " + d.blockers.join("; ") + "." }));
+    // J29: an approved draft that fails the check is held on every path (Zoho, the site, Facebook, LinkedIn, copy).
+    if (blocked && ["Approved", "InZoho"].includes(d.status)) main.append(el("div", { class: "stat bad", text: "Held, nothing goes out: " + d.blockers.join("; ") + ". Undo, fix it and approve again." }));
+    if ((d.auto_filled || []).length) main.append(el("div", { class: "autofill" },
+      el("div", { class: "sm b", text: "Filled by the app: check each value before you approve" }),
+      el("ul", {}, ...d.auto_filled.map((a) => el("li", {}, el("code", { text: a.placeholder }), el("span", { text: " → " }), el("mark", { text: a.value }), el("span", { class: "xs mut", text: "  from " + a.source }))))));
     if (isWeb) {
       main.append(...blogPreview(d));
     } else if (isMail) {
@@ -1001,7 +1006,7 @@
           el("span", { class: "dim", text: "Subject" }), el("span", { class: "b", text: d.subject || "(no subject)" })),
         el("div", { class: "body", text: d.body })));
     } else {
-      main.append(el("div", { class: "prev body", text: d.body }));
+      main.append(markFilled(el("div", { class: "prev body" }), d.body, d.auto_filled));
     }
     main.append(...threadBlock(d));
     if (d.kind === "pull_request") main.append(el("div", { class: "sm mut pr-files" },
@@ -1085,6 +1090,21 @@
       state, el("div", { class: "row" }, pack, voice, folder, upload));
   }
 
+  // J29: the body with every value the app filled highlighted (text only, no HTML from the draft).
+  function markFilled(box, text, filled) {
+    const vals = [...new Set((filled || []).map((a) => a.value).filter((v) => v && v.length >= 2))].sort((a, b) => b.length - a.length);
+    if (!vals.length) { box.textContent = text || ""; return box; }
+    let rest = text || "";
+    while (rest) {
+      let at = -1, hit = "";
+      for (const v of vals) { const i = rest.indexOf(v); if (i >= 0 && (at < 0 || i < at)) { at = i; hit = v; } }
+      if (at < 0) { box.append(document.createTextNode(rest)); break; }
+      if (at > 0) box.append(document.createTextNode(rest.slice(0, at)));
+      box.append(el("mark", { class: "filled", text: hit, title: "Filled by the app: check it" }));
+      rest = rest.slice(at + hit.length);
+    }
+    return box;
+  }
   // J27: a draft's images, voiceover, video pack or upload runs in the queue with its output under the button you
   // pressed (like other scripts), so you stay on Review.
   const DRAFT_CMD_ALLOWED = ["make_draft_images", "make_voiceover", "make_video_pack", "upload_video"];
@@ -3290,6 +3310,7 @@
     if (d.kind === "linkedin_post" && info.remote_ready) return [];
     if (d.kind === "facebook_post" && info.fb_ready) return [];
     const link = /^https:\/\//.test(d.target_url || "") ? d.target_url : /^https:\/\//.test(d.to || "") ? d.to : "";
+    if ((d.blockers || []).length) return [el("span", { class: "xs warn-text", text: "Copy is off until it's fixed: " + d.blockers.join("; ") + "." })];
     return [
       el("span", { class: "xs mut", text: "You submit this one yourself: copy it, submit it, then press the button below." }),
       el("button", { class: "s", type: "button", text: "Copy text", onclick: () => copyText(d.body || "", "Text") }),

@@ -34,6 +34,8 @@ try {
     if (-not (Test-Path $f)) { Say "$($r.File): draft file missing, skipped"; continue }
     $d = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
     if (@($d.risk_flags) | Where-Object { @('invalid', 'injected?') -contains "$_" }) { Say "$($r.File): flagged by the checker, skipped"; continue }
+    $held = Test-OutputGate $d
+    if ($held) { Say "$($r.File): held, not posted: $held"; Write-Audit 'fb_post_held' "$($d.agent)" 'facebook' '' $r.File (Get-Short1 $held 160); continue }
     $msg = "$($d.body)".Trim()
     if (-not $msg) { continue }
     # Approve & draft (J16): an unpublished Page post you publish yourself in Meta Business Suite; it is not counted

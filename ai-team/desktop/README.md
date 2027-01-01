@@ -205,6 +205,19 @@ my Approve for that target. Drafting: the task names the site's categories, the 
 that plainly says review, vs or best (or how to, what is), and a draft still missing one is kept with Approve off
 instead of being dropped.
 
+## Nothing goes out half-written (J29, J30, 1 Jan 2027)
+- **Held on every path:** a draft with a placeholder in [square], {curly} or (round) brackets (round only when it
+  reads like one, such as "(your price)", "(link)", "(TBD)" or "(YOUR NAME)"), sample text (lorem ipsum, Your Name,
+  XYZ Company, TBD, $XX) or a message that states a price with no amount can't be approved, copied, made a Zoho draft,
+  sent, pushed to a site, posted on Facebook, sent to Outcomora or approved from the phone. Each send and publish
+  script checks again right before it goes, so an older approved draft is held too (its card says "Held").
+  Code (pull_request) and video scripts keep their brackets.
+- **Filled for you:** a forgotten price, estimate or quote comes from `config\pricing.json` (your rule, $20 an hour
+  at least) or a matching line on webtricker.com's pricing and service pages; a portfolio, code or GitHub link from
+  your public GitHub repos (no forks, and never a repo with a word from `state\memory\nda-deny-list.md`); website
+  and company from `config\fill-sources.json` (copy `fill-sources.example.json`). The card lists each fill with its
+  source and highlights it in the text; check it before you approve. Anything it can't fill keeps Approve off.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".
