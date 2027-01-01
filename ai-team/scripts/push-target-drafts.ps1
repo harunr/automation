@@ -47,6 +47,25 @@ function Get-WpCategoryId($T, [hashtable]$H, [string]$Name, [string]$Id) {
   }
   return 0
 }
+# J28: Rank Math's focus keyword (and SEO title and description) on the new WordPress post: the draft's focus_keyword,
+# else its niche. Tries Rank Math's own REST route first, then the post's meta (only works where the site exposes
+# those fields). Returns a short note for the run's output.
+function Set-RankMathMeta($T, [hashtable]$H, [int]$PostId, $D) {
+  $kw = ("$($D.focus_keyword)".Trim(), "$($D.niche)".Trim() | Where-Object { $_ } | Select-Object -First 1)
+  if (-not $PostId -or -not $kw) { return '' }
+  $meta = [ordered]@{ rank_math_focus_keyword = "$kw" }
+  if ("$($D.seo_title)".Trim()) { $meta.rank_math_title = "$($D.seo_title)".Trim() }
+  if ("$($D.seo_description)".Trim()) { $meta.rank_math_description = "$($D.seo_description)".Trim() }
+  try {
+    Send-Json 'Post' "$($T.site_url)/wp-json/rankmath/v1/updateMeta" $H ([ordered]@{ objectType = 'post'; objectID = $PostId; meta = $meta }) | Out-Null
+    return "Rank Math focus keyword set: $kw"
+  } catch {}
+  try {
+    $back = Send-Json 'Post' "$($T.site_url)/wp-json/wp/v2/posts/$PostId" $H ([ordered]@{ meta = $meta })
+    if ("$($back.meta.rank_math_focus_keyword)" -eq "$kw") { return "Rank Math focus keyword set: $kw" }
+  } catch {}
+  return "Rank Math focus keyword NOT set (the site's Rank Math doesn't take it over the REST API): set '$kw' on the draft in WordPress"
+}
 function Send-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body) {
   $json = $Body | ConvertTo-Json -Depth 6
   return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $Headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
@@ -138,6 +157,7 @@ foreach ($r in $rows) {
         }
         $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h $wpBody
         $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
+        if ($action -eq 'draft' -and $res.id) { $rm = Set-RankMathMeta $t $h ([int]$res.id) $d; if ($rm) { Write-Host "  $rm" } }
         if ($wpPublish -and "$($res.status)" -eq 'publish') {
           $wpDone = $true; $published++; Add-WpPublished $id
           Write-Audit 'site_publish' $r.Agent 'wordpress' $id $r.File "published $($res.link) after your Approve"
