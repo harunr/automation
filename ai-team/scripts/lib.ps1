@@ -790,13 +790,26 @@ function Test-DraftGate($D, [string]$Path) {
       $norm = ''
       if (@('money', 'review', 'money/review', 'money review', 'commercial') -contains $ct) { $norm = 'money' }
       elseif (@('informational', 'info', 'information') -contains $ct) { $norm = 'informational' }
+      # J24: a title that plainly says review, comparison or best-of is a money post; how-to and what-is are informational.
+      if (-not $norm) {
+        $ttl = "$($D.subject) $($D.seo_title)"
+        if ($ttl -match '(?i)\b(vs\.?|versus|review|reviews|best|top \d+|compared|comparison|alternatives?)\b') { $norm = 'money' }
+        elseif ($ttl -match '(?i)^\s*(how to|how do|what is|what are|why|guide to|a guide)\b') { $norm = 'informational' }
+        if ($norm) { Add-DraftCheck $D 'meta_filled' "content type set to $norm from the title: change it on the card if that's wrong" }
+      }
       if ($norm -and "$($D.content_type)" -ne $norm) { Set-DraftField $D 'content_type' $norm; $changed = $true }
+      # Only one category on the site: that one.
+      if (-not "$($D.category)".Trim() -and $tg -match '^[a-z0-9][a-z0-9-]{0,40}$') {
+        $cf = Join-Path $Team "state\targets\$tg\snapshot\categories.json"
+        if (Test-Path $cf) { try { $cn = @((Get-Content $cf -Raw -Encoding UTF8 | ConvertFrom-Json).categories | Where-Object { "$($_.name)" -and "$($_.name)" -ne 'Uncategorized' }); if ($cn.Count -eq 1) { Set-DraftField $D 'category' "$($cn[0].name)"; $changed = $true } } catch {} }
+      }
       $miss = @()
-      if (-not $tg) { $miss += 'site' }
       if (-not "$($D.category)".Trim()) { $miss += 'category' }
       if (-not "$($D.niche)".Trim()) { $miss += 'niche' }
       if (-not $norm) { $miss += 'content type (money or informational)' }
-      if ($miss.Count) { return @{ skip = "affiliate draft without its $($miss -join ', ')"; changed = $changed } }
+      # No site: not kept. A missing category, niche or type: kept, with Approve off until you set them on the card.
+      if (-not $tg) { return @{ skip = "affiliate draft without its site"; changed = $changed } }
+      if ($miss.Count) { Add-DraftCheck $D 'meta_check' "set $($miss -join ', ') on the card before you approve"; $changed = $true }
     }
   }
   # J12: backlink pitches, free placements only

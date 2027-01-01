@@ -537,3 +537,8 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 .thread-form { gap:6px; margin-top:6px; }
 .thread-form textarea { width:100%; }
 .thread-form input[type=text] { flex:1; min-width:200px; }
+/* J24: category, niche and type on the card */
+.meta-wrap { gap:6px; }
+.meta-edit { gap:6px; flex-wrap:wrap; }
+.meta-edit input[type=text] { min-width:160px; flex:1; }
+.flag.miss { border-color:var(--bad-t); color:var(--bad-t); }

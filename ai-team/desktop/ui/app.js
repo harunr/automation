@@ -868,6 +868,7 @@
     const days = Number($("draft-days").value);
     const filter = $("draft-filter").value;
     const all = await call("list_drafts", { days });
+    draftsCache = all || [];
     try { workEntries = await invoke("work_log", { days: 31 }); } catch (_) { /* keep the last list */ }
     try { waToday = await invoke("whatsapp_list"); } catch (_) { /* no list */ }
     try { prsOpened = await invoke("list_prs"); } catch (_) { /* none */ }
@@ -983,11 +984,7 @@
     }
     if (flags.length) main.append(el("div", { class: "row flags" }, ...flags));
     // Affiliate and ecommerce drafts show what they are (J8); a mail draft shows its address check (J10).
-    if (d.category || d.niche || d.content_type || (d.blockers || []).some((b) => /^missing /.test(b))) main.append(el("div", { class: "row flags meta-row" },
-      el("span", { class: "flag", text: "Site: " + (d.target || "not set") }),
-      el("span", { class: "flag", text: "Category: " + (d.category || "not set") }),
-      el("span", { class: "flag", text: "Niche: " + (d.niche || "not set") }),
-      el("span", { class: "flag", text: "Type: " + (d.content_type === "money" ? "money / review post" : d.content_type === "informational" ? "informational" : "not set") })));
+    if (d.category || d.niche || d.content_type || (d.blockers || []).some((b) => /^missing /.test(b))) main.append(metaRow(d));
     if (d.email_check) main.append(el("div", { class: "small " + (d.email_check === "Valid" ? "mut" : "warn-text") },
       el("span", { class: "st-chip " + (d.email_check === "Valid" ? "s-done" : d.email_check === "Risky" ? "s-pending" : "s-blocked"), text: "Address: " + d.email_check }),
       d.email_check_note ? el("span", { text: " " + d.email_check_note }) : null));
@@ -1181,6 +1178,57 @@
     if (link) call("open_link", { url: link }).catch(() => {});
     refreshGlanceSoon();
     loadDrafts();
+  }
+
+  // ---------- J24: category, niche and type, set on the card (website and listing drafts for affiliate sites) ----------
+  // Category offers the site's WordPress categories (read with the content list) and the ones used on earlier drafts;
+  // niche offers earlier niches; both take free text. Saving re-checks Approve at once.
+  const catCache = {};
+  var draftsCache = [];
+  async function siteCategories(id) {
+    if (!id) return [];
+    if (!catCache[id]) { try { catCache[id] = (await invoke("target_categories", { id })) || []; } catch (_) { catCache[id] = []; } }
+    return catCache[id];
+  }
+  let metaSeq = 0;
+  function metaRow(d) {
+    const typeText = (t) => (t === "money" ? "money / review post" : t === "informational" ? "informational" : "not set");
+    const canEdit = ["Pending", "Rejected", "Approved"].includes(d.status);
+    const flags = el("div", { class: "row flags meta-row" },
+      el("span", { class: "flag", text: "Site: " + (d.target || "not set") }),
+      el("span", { class: "flag" + (d.category ? "" : " miss"), text: "Category: " + (d.category || "not set") }),
+      el("span", { class: "flag" + (d.niche ? "" : " miss"), text: "Niche: " + (d.niche || "not set") }),
+      el("span", { class: "flag" + (d.content_type ? "" : " miss"), text: "Type: " + typeText(d.content_type) }));
+    if (!canEdit) return flags;
+    const n = ++metaSeq;
+    const catList = el("datalist", { id: "meta-cats-" + n }), nicheList = el("datalist", { id: "meta-niches-" + n });
+    const cat = el("input", { type: "text", list: "meta-cats-" + n, placeholder: "Category", "aria-label": "Category", maxlength: "80", value: d.category || "" });
+    const niche = el("input", { type: "text", list: "meta-niches-" + n, placeholder: "Niche, e.g. coffee grinders", "aria-label": "Niche", maxlength: "80", value: d.niche || "" });
+    const type = el("select", { "aria-label": "Type" }, el("option", { value: "", text: "Type..." }),
+      el("option", { value: "money", text: "Money / review post" }), el("option", { value: "informational", text: "Informational" }));
+    type.value = d.content_type || "";
+    const st = el("span", { class: "xs mut" });
+    const fill = async () => {
+      const same = (draftsCache || []).filter((x) => x.target === d.target);
+      const cats = [...new Set([...(await siteCategories(d.target)), ...same.map((x) => x.category).filter(Boolean)])];
+      const niches = [...new Set(same.map((x) => x.niche).filter(Boolean))];
+      catList.replaceChildren(...cats.map((c) => el("option", { value: c })));
+      nicheList.replaceChildren(...niches.map((c) => el("option", { value: c })));
+      if (!cats.length) cat.placeholder = "Category (type it; Settings > Targets > Read post lists fills the site's list)";
+    };
+    fill();
+    const save = el("button", { class: "s primary", type: "button", text: "Save", onclick: async () => {
+      if (!cat.value.trim() || !niche.value.trim() || !type.value) { st.textContent = "Set all three to turn Approve on."; }
+      try { await invoke("set_draft_meta", { date: d.date, file: d.file, category: cat.value, niche: niche.value, kind: type.value }); }
+      catch (e) { st.textContent = String(e); return; }
+      if (window.wtToast) window.wtToast("ok", "Saved", "Category, niche and type");
+      loadDrafts();
+    } });
+    const missing = !d.category || !d.niche || !d.content_type;
+    const edit = el("div", { class: "row meta-edit", hidden: !missing }, cat, catList, niche, nicheList, type, save, st);
+    const wrap = el("div", { class: "col meta-wrap" }, flags, edit);
+    if (!missing) flags.append(el("button", { class: "txt s", type: "button", text: "Change", onclick: () => { edit.hidden = !edit.hidden; } }));
+    return wrap;
   }
 
   // ---------- Comment threads (1 Jan): they replied to your comment, the team drafts your next reply ----------

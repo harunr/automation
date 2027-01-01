@@ -72,6 +72,14 @@ foreach ($id in $ids) {
         if (-not $auth) { Write-Host "${id}: $($t.user_env) / $($t.key_env) are not set in config\.env"; continue }
         $r = Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/posts?per_page=100&status=publish,draft,pending&context=edit&_fields=id,slug,status,title,modified,link" -Headers @{ Authorization = $auth } -TimeoutSec 60
         $posts = @($r | ForEach-Object { [ordered]@{ id = $_.id; title = "$($_.title.raw)"; slug = $_.slug; published = ($_.status -eq 'publish'); updated = $_.modified; url = $_.link } })
+        # The site's categories (J24): the Review card offers them for "category", and the task names them.
+        try {
+          $cats = @(Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/categories?per_page=100&_fields=id,name,slug,count" -Headers @{ Authorization = $auth } -TimeoutSec 60 |
+            ForEach-Object { [ordered]@{ id = $_.id; name = [System.Net.WebUtility]::HtmlDecode("$($_.name)"); slug = $_.slug; count = $_.count } })
+          $co = [ordered]@{ target = $id; read_at = (Get-Date).ToString('s'); categories = $cats }
+          [IO.File]::WriteAllText((Join-Path $dir 'categories.json'), ($co | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+          Write-Host "${id}: $($cats.Count) categories"
+        } catch { Write-Host "${id}: categories not read: $($_.Exception.Message)" }
       }
       'read-only' {
         # No API: the public sitemap gives the page list (blog pages when the site has them). Titles come from the

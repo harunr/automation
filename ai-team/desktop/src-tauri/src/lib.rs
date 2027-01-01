@@ -1352,6 +1352,47 @@ fn set_publish_mode(app: AppHandle, state: State<AppState>, date: String, file: 
     Ok(())
 }
 
+// ---------- J24: category, niche and content type, set on the Review card ----------
+/// One short label: no control characters, at most 80 characters.
+fn meta_text(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+}
+/// Sets a website or listing draft's category, niche and content type (money or informational) from the card. The
+/// Approve gate reads them again at once; Approve & publish still needs Publish after my Approve for that target.
+#[tauri::command]
+fn set_draft_meta(app: AppHandle, state: State<AppState>, date: String, file: String, category: String, niche: String, kind: String) -> Result<(), String> {
+    if !valid_date(&date) || !safe_name(&file) || !file.ends_with(".json") { return Err("Bad draft reference.".into()); }
+    let t = team(&app, &state);
+    let rows = read_approvals(&approvals_path(&t))?;
+    let st = rows.iter().rev().find(|r| r.get("File").map(|f| f == &file).unwrap_or(false) && r.get("Date").map(|d| d == &date).unwrap_or(true)).and_then(|r| r.get("Status").cloned()).unwrap_or_else(|| "Pending".into());
+    if !["Pending", "Rejected", "Approved"].contains(&st.as_str()) { return Err(format!("This draft is already {st}: change it on the site.")); }
+    let p = t.join("outbox").join("drafts").join(&date).join(&file);
+    let text = fs::read_to_string(&p).map_err(|e| format!("Draft not found: {e}"))?;
+    let mut v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Draft is not valid JSON: {e}"))?;
+    let (c, n) = (meta_text(&category), meta_text(&niche));
+    let ct = if kind.trim().is_empty() { "" } else { content_type_norm(&kind).ok_or("Type is money or informational.")? };
+    if let Some(o) = v.as_object_mut() {
+        o.insert("category".into(), serde_json::json!(c));
+        o.insert("niche".into(), serde_json::json!(n));
+        o.insert("content_type".into(), serde_json::json!(ct));
+        if !c.is_empty() && !n.is_empty() && !ct.is_empty() {
+            if let Some(f) = o.get_mut("risk_flags").and_then(|f| f.as_array_mut()) { f.retain(|x| !matches!(x.as_str(), Some("meta_check") | Some("meta_filled"))); }
+        }
+        o.insert("meta_set_by".into(), serde_json::json!(format!("you in the app, {}", chrono::Local::now().format("%Y-%m-%d %H:%M"))));
+    }
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Agent", &jstr(&v, "agent")), ("Action", "draft_meta"), ("File", &file), ("Note", &format!("category {c}, niche {n}, type {ct}"))]);
+    Ok(())
+}
+/// The target's WordPress categories (from the last content-list read) for the card's category picker.
+#[tauri::command]
+fn target_categories(app: AppHandle, state: State<AppState>, id: String) -> Vec<String> {
+    if !target_id_ok(&id) { return vec![]; }
+    let t = team(&app, &state);
+    let v = read_json_bom(&t.join("state").join("targets").join(&id).join("snapshot").join("categories.json"));
+    v.get("categories").and_then(|a| a.as_array()).map(|a| a.iter().map(|c| meta_text(&jstr(c, "name"))).filter(|n| !n.is_empty() && n != "Uncategorized").take(100).collect()).unwrap_or_default()
+}
+
 /// Marks a draft Approved / Rejected / Pending in approvals.csv. Approving only makes the draft eligible
 /// for zoho-make-drafts.ps1, which saves a Zoho DRAFT. Mosharaf still opens Zoho and presses Send.
 const EMAIL_KINDS: &[&str] = &["email", "follow_up", "invoice_reminder"];
@@ -5686,6 +5727,8 @@ pub fn run() {
             read_instructions_version,
             delete_instructions_version,
             comment_thread_start,
+            set_draft_meta,
+            target_categories,
             set_gaps,
             import_gaps,
             project_sources,
@@ -5918,6 +5961,14 @@ mod tests {
         assert!(day.join("cleared").join("a.json").exists() && !day.join("a.json").exists());
         assert!(day.join("b.json").exists());
         let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn draft_meta_text() {
+        assert_eq!(meta_text("  Coffee \n grinders  "), "Coffee grinders");
+        assert_eq!(meta_text(&"x".repeat(200)).len(), 80);
+        assert_eq!(content_type_norm("Money"), Some("money"));
+        assert!(content_type_norm("other").is_none());
     }
 
     #[test]
