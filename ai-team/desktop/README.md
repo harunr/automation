@@ -196,6 +196,15 @@ If none works, the go-live check shows a "Second mailbox (hello@)" warning. Each
   account. For a comment you made outside the app, use Got a reply (LinkedIn or Facebook, with what they said), then
   **Draft my next reply**. The app never posts to LinkedIn itself. Threads are kept in `state\comment-threads\`.
 
+## Category, niche and type on the card (J24, 1 Jan 2027)
+An affiliate site's website draft (abestfive, abestever, buybestforyou) needs a category, a niche and a type (money
+or informational) before Approve turns on. The Review card now has the three fields: category offers the site's
+WordPress categories (read with Settings > Targets > Read post lists) and the ones used on earlier drafts, niche offers
+earlier niches, both take free text. Save, and Approve & draft turns on; Approve & publish still needs Publish after
+my Approve for that target. Drafting: the task names the site's categories, the runner sets the type from a title
+that plainly says review, vs or best (or how to, what is), and a draft still missing one is kept with Approve off
+instead of being dropped.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".

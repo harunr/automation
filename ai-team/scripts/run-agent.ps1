@@ -67,6 +67,13 @@ if ($Target) {
   if ("$($targetCfg.type)" -eq 'research') {
     $tb.Add("Research target. Topics: $(@($targetCfg.topics) -join '; '). Write a report only, no drafts, to ai-team\outbox\reports\$Today-$Target-research.md (on engines that cannot write files, put the report in your answer; the runner saves it). Format: ## Question, ## Findings with one bullet per claim, each ending with (source: <URL>, read $Today), ## Not clear yet. A claim without a source does not go in. Never invent numbers or names.")
   }
+  $cf = Join-Path $tDir 'snapshot\categories.json'
+  if (Test-Path $cf) {
+    try {
+      $cn = @((Get-Content $cf -Raw -Encoding UTF8 | ConvertFrom-Json).categories | ForEach-Object { "$($_.name)" } | Where-Object { $_ -and $_ -ne 'Uncategorized' } | Select-Object -First 40)
+      if ($cn.Count) { $tb.Add("CATEGORIES on this site: $($cn -join '; '). A website draft here carries ""category"" (one of these names), ""niche"" (the product area, a few words) and ""content_type"" (money for a review, comparison or best-of post; informational otherwise).") }
+    } catch {}
+  }
   $rf = Join-Path $tDir 'rules.md'
   if (Test-Path $rf) { $tb.Add("TARGET RULES:`n" + (Get-Short1 (Get-Content $rf -Raw -Encoding UTF8) 3000)) }
   $nf = Join-Path $tDir 'notes.md'

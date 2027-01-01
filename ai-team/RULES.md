@@ -79,7 +79,8 @@ and [Name] from "to_name"; anything left keeps Approve off. Every email recipien
 throwaway domain, role address such as info@): a Bad address is not kept, Risky shows on the card. An affiliate or
 ecommerce website or listing draft (a target such as abestfive, abestever or buybestforyou, or any lead-ecommerce
 draft) must carry "category", "niche" and "content_type" ("money" for a money or review post, "informational"
-otherwise) besides "target"; without them it is not kept. A backlink pitch carries "pitch" (guest_post,
+otherwise) besides "target". Without "target" it is not kept; without the other three it waits in Review with Approve
+off until Mosharaf sets them on the card. The task lists the site's categories when the app knows them: use one. A backlink pitch carries "pitch" (guest_post,
 resource_page or broken_link), "placement" ("free", "paid" or "unknown") and "placement_note" (what the page says
 about cost); guest posts and links are free placements only, so a paid one is not kept and is listed in
 outbox\reports\<today>-paid-skipped.md as "Paid, skipped".
