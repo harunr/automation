@@ -223,6 +223,18 @@ if ($chain.Count -and $order.Count -gt 1) {
   if ($pref.Count) { $order = @($pref) + @($order | Where-Object { $pref -notcontains $_ }); Say "  $Agent prefers $($pref[0] -replace '^chain:', '')" }
 }
 if (-not $order.Count) { $order = @('claude') }
+# J19: checking a live page (meta, title, H1, schema, an audit or a URL) by an SEO agent runs on Claude or Gemini only,
+# never on an OpenAI-compatible engine (OmniRoute, FreeLLMAPI). A free model there wrote meta text the page doesn't
+# have. Picking OmniRoute yourself in the Engine list still uses it.
+$SeoAgents = @('lead-seo', 'worker-seo-page-check', 'worker-seo-technical', 'worker-seo-authority', 'worker-seo-citations', 'worker-seo-brief')
+if ($SeoAgents -contains $Agent -and $Engine -ne 'omniroute' -and $TaskAsGiven -match '(?i)https?://|\bmeta\b|title tag|seo title|\bh1\b|homepage|home page|page check|on-page|canonical|schema|\baudit') {
+  $dropped = @($order | Where-Object { $_ -eq 'omniroute' -or ($_ -like 'chain:*' -and "$($chainById[($_ -replace '^chain:', '')].type)" -eq 'openai-compatible') })
+  if ($dropped.Count) {
+    $order = @($order | Where-Object { $dropped -notcontains $_ })
+    if (-not $order.Count) { $order = @('claude') }
+    Say "PAGE CHECK: runs on Claude or Gemini only; left out $(($dropped | ForEach-Object { $_ -replace '^chain:', '' }) -join ', ')"
+  }
+}
 
 # Runs one engine from the list, with its own key and settings set only for this call.
 function Invoke-ChainEngine([string]$Id) {
@@ -1139,7 +1151,7 @@ $handoffs = @()
 if (-not $NoHandoff) {
   foreach ($hm in [regex]::Matches("$($result.text)", '(?m)^\W*HANDOFF:\s*([a-z][a-z-]+)\s*\|\s*(.+?)\s*$')) {
     if ($handoffs.Count -ge 3) { break }
-    $handoffs += [pscustomobject]@{ to = $hm.Groups[1].Value.ToLower(); task = ($hm.Groups[2].Value -replace '"', "'") }
+    $handoffs += [pscustomobject]@{ to = $hm.Groups[1].Value.ToLower(); task = ($hm.Groups[2].Value -replace '"', "'"); raw = $hm.Groups[2].Value }
   }
 }
 $chainRoot = if ("$env:WT_CHAIN_ROOT") { "$env:WT_CHAIN_ROOT" } else { $Agent }
@@ -1155,6 +1167,11 @@ foreach ($h in $handoffs) {
   elseif ((Get-BoardRunsToday $Target) -ge 6) { $why = "6 hand-off runs today on $(if ($Target) { $Target } else { 'the general board' })" }
   elseif (Test-PausedAll) { $why = 'Pause all is on' }
   elseif ($env:WT_SCHEDULED -eq '1' -and (Test-DayOff)) { $why = 'day off' }
+  elseif ($SeoAgents -contains $Agent) {
+    $qc = Test-HandoffQuotes "$($h.raw)" "$($targetCfg.site_url)"
+    if ($qc.skip) { $why = "J19 page text check: $($qc.skip)" }
+    elseif ($qc.note) { $h.task = "$($h.task) $($qc.note)"; Say "  $($qc.note)" }
+  }
   $bid = Add-BoardLine $Target $Agent $h.to $h.task $(if ($why) { 'skipped' } else { 'open' })
   if ($why) {
     Say "HANDOFF skipped: $Agent -> $($h.to) ($why)"

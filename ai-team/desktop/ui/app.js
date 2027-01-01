@@ -2074,9 +2074,19 @@
         const d = await invoke("get_instructions", { id });
         box.value = d.text || "";
         status.textContent = d.text ? `Saved ${d.updated}. Every run${id ? " on this project" : ""} reads it.` : "Nothing yet.";
+        del.disabled = true;
         hist.replaceChildren(el("option", { value: "", text: (d.versions || []).length ? "Earlier versions" : "No earlier versions" }), ...(d.versions || []).map((v) => el("option", { value: v.version, text: v.at + (v.preview ? " · " + v.preview : " · (empty)"), title: v.preview || "" })));
       } catch (e) { status.textContent = String(e); }
     };
+    // J20: delete an old version (asks first). The current instructions are not in this list, so they can't be deleted here.
+    const del = el("button", { class: "s danger-txt", type: "button", text: "Delete this version", disabled: true, title: "Pick an earlier version first. The current instructions can't be deleted here." });
+    del.addEventListener("click", async () => {
+      const v = hist.value; if (!v) return;
+      const label = hist.selectedOptions[0] ? hist.selectedOptions[0].textContent : v;
+      if (!confirm(`Delete this earlier version for good?\n\n${label}\n\nThe current instructions stay as they are.`)) return;
+      try { await call("delete_instructions_version", { id, version: v }); await load(); status.textContent = "Earlier version deleted. The current instructions are unchanged."; } catch (_) {}
+    });
+    hist.addEventListener("change", () => { del.disabled = !hist.value; });
     hist.addEventListener("change", async () => {
       if (!hist.value) return;
       try { box.value = await invoke("read_instructions_version", { id, version: hist.value }); status.textContent = "An earlier version is in the box. Press Save to use it again."; } catch (e) { status.textContent = String(e); }
@@ -2087,7 +2097,7 @@
       box,
       el("div", { class: "row" },
         el("button", { class: "primary", type: "button", text: "Save instructions", onclick: async () => { try { await call("save_instructions", { id, text: box.value }); await load(); if (window.wtToast) window.wtToast("ok", "Instructions saved", id ? "For " + id : "For the whole team"); } catch (_) {} } }),
-        hist));
+        hist, del));
     load();
     return card;
   }
