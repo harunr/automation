@@ -46,26 +46,39 @@ $skip = @()
 if (Test-Path $skipFile) { $skip = Get-Content $skipFile -Encoding UTF8 | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -and -not $_.StartsWith('#') } }
 
 $base = Get-ZohoBase
-$h = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken)" }
-$acct = $env:ZOHO_ACCOUNT_ID
-$folders = (Invoke-RestMethod -Uri "$base/accounts/$acct/folders" -Headers $h).data
-$sent = $folders | Where-Object { $_.folderType -eq 'Sent' -or $_.folderName -eq 'Sent' } | Select-Object -First 1
-if (-not $sent) { throw 'Could not find the Sent folder in Zoho.' }
-
-# Newest first; stop at the last sync time.
-$msgs = @(); $start = 1; $done = $false
-while (-not $done -and $start -le 1000) {
-  $page = (Invoke-RestMethod -Uri "$base/accounts/$acct/messages/view?folderId=$($sent.folderId)&start=$start&limit=100&sortBy=date&sortorder=false" -Headers $h).data
-  if (-not $page) { break }
-  foreach ($m in $page) {
-    $t = [long]$m.sentDateInGMT; if ($t -le 0) { $t = [long]$m.receivedTime }
-    if ($t -lt $since) { $done = $true; break }
-    $m | Add-Member -NotePropertyName ts -NotePropertyValue $t -Force
-    $msgs += $m
+# The Sent folder of every mailbox you send from (night test J18): mosharaf@ and hello@webtricker.com. Each box keeps
+# its own last-sync time, so a mailbox added later starts from -Days back.
+$boxes = @(Get-ZohoMailboxes)
+if (-not $boxes.Count) { throw 'No Zoho mailbox readable.' }
+$boxSync = @{}
+if ($state.PSObject.Properties.Name -contains 'boxes' -and $state.boxes) { foreach ($bp in $state.boxes.PSObject.Properties) { $boxSync[$bp.Name] = [long]$bp.Value } }
+$msgs = @()
+foreach ($box in $boxes) {
+  $bSince = if ($boxSync.ContainsKey($box.account_id)) { $boxSync[$box.account_id] } elseif ($box.how -like 'primary*') { $since } else { [DateTimeOffset]::UtcNow.AddDays(-$Days).ToUnixTimeMilliseconds() }
+  try { $folders = (Invoke-RestMethod -Uri "$base/accounts/$($box.account_id)/folders" -Headers $box.headers).data }
+  catch { Write-Log 'outreach' "Sent folder of $($box.address) not read: $_"; [Console]::Out.WriteLine("Sent folder of $($box.address) not read: $($_.Exception.Message)"); continue }
+  $sentF = $folders | Where-Object { $_.folderType -eq 'Sent' -or $_.folderName -eq 'Sent' } | Select-Object -First 1
+  if (-not $sentF) { [Console]::Out.WriteLine("No Sent folder in $($box.address)."); continue }
+  # Newest first; stop at this box's last sync time.
+  $start = 1; $done = $false; $bNewest = $bSince
+  while (-not $done -and $start -le 1000) {
+    $page = (Invoke-RestMethod -Uri "$base/accounts/$($box.account_id)/messages/view?folderId=$($sentF.folderId)&start=$start&limit=100&sortBy=date&sortorder=false" -Headers $box.headers).data
+    if (-not $page) { break }
+    foreach ($m in $page) {
+      $t = [long]$m.sentDateInGMT; if ($t -le 0) { $t = [long]$m.receivedTime }
+      if ($t -lt $bSince) { $done = $true; break }
+      if ($t -gt $bNewest) { $bNewest = $t }
+      $m | Add-Member -NotePropertyName ts -NotePropertyValue $t -Force
+      $m | Add-Member -NotePropertyName box -NotePropertyValue $box -Force
+      $m | Add-Member -NotePropertyName from_box -NotePropertyValue (Get-MailboxLabel $box $m) -Force
+      $msgs += $m
+    }
+    if (@($page).Count -lt 100) { break }
+    $start += 100
   }
-  if (@($page).Count -lt 100) { break }
-  $start += 100
+  $boxSync[$box.account_id] = $bNewest
 }
+$primAddr = "$($boxes[0].address)"
 
 $added = 0; $newest = $since
 # Oldest first, so steps count up in order.
@@ -108,11 +121,12 @@ foreach ($m in ($msgs | Sort-Object ts)) {
   if (-not $name -or $name -match '@') { $name = ($email -split '@')[0] }
   if ($earlier.Count -gt 0 -and $earlier[-1].name) { $name = $earlier[-1].name }
   $step = $earlier.Count + 1
-  $status = 'sent'
+  # Mail from the second mailbox says so in its status ("sent (hello@webtricker.com)"), so you can tell them apart.
+  $status = if ($m.from_box -and $m.from_box -ne $primAddr) { "sent ($($m.from_box))" } else { 'sent' }
   try {
-    $content = (Invoke-RestMethod -Uri "$base/accounts/$acct/folders/$($m.folderId)/messages/$id/content" -Headers $h).data.content
+    $content = (Invoke-RestMethod -Uri "$base/accounts/$($m.box.account_id)/folders/$($m.folderId)/messages/$id/content" -Headers $m.box.headers).data.content
     $text = "$($m.subject) " + ($content -replace '<[^>]+>', ' ')
-    if ($text -match '(?i)close the loop|closing the loop|last email|final email|last note from me') { $status = 'sent, closed' }
+    if ($text -match '(?i)close the loop|closing the loop|last email|final email|last note from me') { $status = $status -replace '^sent', 'sent, closed' }
   } catch { Write-Log 'outreach' "Could not read content of $id; logged without the closing check" }
   $name = $name -replace '\|', '/'
   Add-Content -Path $log -Encoding UTF8 -Value "| $date | $name | $email | $step | $status |"
@@ -132,7 +146,7 @@ if ($added -gt 0 -and (Use-Outcomora)) {
 
 # Keep the newest 2000 ids so the file stays small.
 $keep = @($seenList | Select-Object -Last 2000)
-[pscustomobject]@{ lastSync = $newest; seen = $keep } | ConvertTo-Json -Depth 3 | Set-Content -Path $stateFile -Encoding UTF8
+[pscustomobject]@{ lastSync = $newest; seen = $keep; boxes = [pscustomobject]$boxSync } | ConvertTo-Json -Depth 3 | Set-Content -Path $stateFile -Encoding UTF8
 Write-Log 'outreach' "Outreach sync: $added new row(s) from $(@($msgs).Count) sent mail(s)"
 [Console]::Out.WriteLine("Outreach sync: added $added row(s) to state\memory\outreach.md from $(@($msgs).Count) sent mail(s) since the last sync.")
 # Drafts you already sent from Zoho stop showing as Approved; bounced addresses go on the suppression list.

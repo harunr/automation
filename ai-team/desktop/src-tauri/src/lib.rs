@@ -33,7 +33,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const SCRIPTS: &[(&str, &str)] = &[
     ("zoho-fetch-inbox", "Fetch new Zoho mail into ai-team\\inbox"),
     ("zoho-sync-outreach", "Log mail you sent from Zoho into outreach.md (reads Sent only)"),
-    ("zoho-check", "Daily mail check, read only: Inbox (bounces, replies), Sent and Drafts against your leads; the follow-up list"),
+    ("zoho-check", "Daily mail check, read only: Inbox, Spam and Drafts of both mailboxes (mosharaf@ and hello@): bounces, replies, the follow-up list; new replies go to Telegram"),
     ("drafts-mark-sent", "Mark drafts you already sent from Zoho as Sent, reject leftover versions and drafts to suppressed addresses (this PC only)"),
     ("push-drafts", "Queue today's drafts for approval (Outcomora or approvals.csv)"),
     ("zoho-make-drafts", "Turn Approved emails into Zoho drafts (never sends)"),
@@ -3553,7 +3553,7 @@ fn connections_status(app: AppHandle, state: State<AppState>) -> serde_json::Val
     let t = team(&app, &state);
     let has = |k: &str| env_has_value(&t, k).1;
     let list: Vec<(&str, &str, &str, Vec<&str>)> = vec![
-        ("zoho", "Zoho Mail", "Reads Inbox, Sent and Drafts; saves drafts; sends only on your press", vec!["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET", "ZOHO_REFRESH_TOKEN", "ZOHO_ACCOUNT_ID", "ZOHO_FROM_ADDRESS"]),
+        ("zoho", "Zoho Mail", "Reads Inbox, Spam, Sent and Drafts of mosharaf@ and hello@; saves drafts; sends only on your press", vec!["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET", "ZOHO_REFRESH_TOKEN", "ZOHO_ACCOUNT_ID", "ZOHO_FROM_ADDRESS"]),
         ("tracker", "Google Sheets tracker", "Updates your tracker tabs and reads the Dashboard", vec!["TRACKER_WEBHOOK_URL", "TRACKER_WEBHOOK_SECRET"]),
         ("outcomora", "Outcomora", "90-day plan, today's tasks and run log", vec!["OUTCOMORA_URL", "AGENT_TOKEN"]),
         ("telegram", "Telegram alerts", "Blockers, failures and ready for review", vec!["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]),

@@ -152,6 +152,23 @@ It reads `config\.env` only to check whether `OUTCOMORA_URL` has a value. It nev
 - **Rejected drafts (J9):** Undo shows how many days are left; after 7 days the draft leaves Review (moved to that
   day's `cleared` folder, not deleted; approvals.csv keeps the row).
 
+## Two mailboxes (J18, 1 Jan 2027)
+The mail check (`zoho-check.ps1`, Today > **Check both mailboxes now**, and the daily run) and the sent sync
+(`zoho-sync-outreach.ps1`) read **mosharaf@webtricker.com** and **hello@webtricker.com**. Read only: they never send,
+move or delete mail. For each mailbox they read Inbox, Spam and Drafts, and Sent for the tracker. A reply is matched to
+the outreach it answers, counted, listed on Today (new ones first, with the mailbox it came to), sent to Telegram as a
+summary alert, and holds that lead's follow-ups. A reply found in Spam is marked "in Spam: move it to Inbox in Zoho".
+
+How the second mailbox is found, in this order:
+1. `ZOHO_REFRESH_TOKEN_2` in `config\.env` (Settings > Keys), made while signed in to Zoho as hello@webtricker.com,
+   with the same client ID and secret and the scopes `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ`.
+   `ZOHO_ACCOUNT_ID_2` is optional (found by address).
+2. An account the main key can read that has that address.
+3. An alias of the main account (then both addresses share one inbox, and replies to hello@ are still found).
+
+If none works, the go-live check shows a "Second mailbox (hello@)" warning. Each readable mailbox gets its own
+"Mailbox <address>" line in the go-live check. `ZOHO_ADDRESS_2=none` turns the second mailbox off.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".

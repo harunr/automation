@@ -241,13 +241,60 @@ function Invoke-Outcomora([string]$Method, [string]$Path, $Body = $null) {
     -Body ([Text.Encoding]::UTF8.GetBytes($json))
 }
 
-function Get-ZohoToken {
+function Get-ZohoToken([string]$RefreshToken = '') {
   $dc = if ($env:ZOHO_DC) { $env:ZOHO_DC } else { 'com' }
+  $rt = if ($RefreshToken) { $RefreshToken } else { $env:ZOHO_REFRESH_TOKEN }
   $r = Invoke-RestMethod -Method Post -Uri "https://accounts.zoho.$dc/oauth/v2/token" -Body @{
-    refresh_token = $env:ZOHO_REFRESH_TOKEN; client_id = $env:ZOHO_CLIENT_ID
+    refresh_token = $rt; client_id = $env:ZOHO_CLIENT_ID
     client_secret = $env:ZOHO_CLIENT_SECRET; grant_type = 'refresh_token' }
-  if (-not $r.access_token) { throw "Zoho token refresh failed: $($r | ConvertTo-Json -Compress)" }
+  if (-not $r.access_token) { throw "Zoho token refresh failed: $(("$($r | ConvertTo-Json -Compress)") -replace [regex]::Escape($rt), '***')" }
   return $r.access_token
+}
+
+# The mailboxes the mail check reads (night test J18, 1 Jan 2027): the primary one (ZOHO_ACCOUNT_ID with
+# ZOHO_REFRESH_TOKEN, mosharaf@webtricker.com) and a second one, ZOHO_ADDRESS_2 (hello@webtricker.com if unset). The
+# second is found in this order:
+#   1. its own key: ZOHO_REFRESH_TOKEN_2, made once while signed in to Zoho as that address (same client id and
+#      secret); its account is ZOHO_ACCOUNT_ID_2, or the one /accounts lists for that address
+#   2. an account the primary key can already read with that address (a shared or delegated mailbox)
+#   3. an alias of the primary account (the same mailbox): its mail is told apart by the address it went to or from
+# Each entry: address, account_id, headers (the Zoho header), how (primary | own key | shared | alias), also (the
+# alias address read in the same mailbox, or ''), note (why the second one could not be read, on the last entry).
+function Get-ZohoMailboxes {
+  if (-not $env:ZOHO_REFRESH_TOKEN -or -not $env:ZOHO_ACCOUNT_ID) { return @() }
+  $base = Get-ZohoBase
+  $h1 = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken)" }
+  $accs = @(); try { $accs = @((Invoke-RestMethod -Uri "$base/accounts" -Headers $h1 -TimeoutSec 60).data) } catch { $accs = @() }
+  $prim = $accs | Where-Object { "$($_.accountId)" -eq "$env:ZOHO_ACCOUNT_ID" } | Select-Object -First 1
+  $primAddr = "$env:ZOHO_FROM_ADDRESS".Trim().ToLower()
+  if (-not $primAddr -and $prim) { $primAddr = "$($prim.primaryEmailAddress)".Trim().ToLower() }
+  $addr2 = if ("$env:ZOHO_ADDRESS_2".Trim()) { "$env:ZOHO_ADDRESS_2".Trim().ToLower() } else { 'hello@webtricker.com' }
+  $list = New-Object System.Collections.Generic.List[object]
+  $one = [pscustomobject]@{ address = $primAddr; account_id = "$env:ZOHO_ACCOUNT_ID"; headers = $h1; how = 'primary'; also = ''; note = '' }
+  $list.Add($one)
+  if (-not $addr2 -or $addr2 -eq 'none' -or $addr2 -eq $primAddr) { return $list.ToArray() }
+  $hasAddr = { param($a) (($a | ConvertTo-Json -Depth 6 -Compress) -match [regex]::Escape($addr2)) }
+  if ($env:ZOHO_REFRESH_TOKEN_2) {
+    try {
+      $h2 = @{ Authorization = "Zoho-oauthtoken $(Get-ZohoToken $env:ZOHO_REFRESH_TOKEN_2)" }
+      $a2 = @((Invoke-RestMethod -Uri "$base/accounts" -Headers $h2 -TimeoutSec 60).data)
+      $pick = if ($env:ZOHO_ACCOUNT_ID_2) { $a2 | Where-Object { "$($_.accountId)" -eq "$env:ZOHO_ACCOUNT_ID_2" } | Select-Object -First 1 } else { $a2 | Where-Object { & $hasAddr $_ } | Select-Object -First 1 }
+      if (-not $pick) { $pick = $a2 | Select-Object -First 1 }
+      if ($pick) { $list.Add([pscustomobject]@{ address = $addr2; account_id = "$($pick.accountId)"; headers = $h2; how = 'own key'; also = ''; note = '' }); return $list.ToArray() }
+      $one.note = "ZOHO_REFRESH_TOKEN_2 works but lists no mail account"
+    } catch { $one.note = "ZOHO_REFRESH_TOKEN_2 did not work: $((Get-Short1 "$($_.Exception.Message)" 120))" }
+  }
+  $shared = $accs | Where-Object { "$($_.accountId)" -ne "$env:ZOHO_ACCOUNT_ID" -and (& $hasAddr $_) } | Select-Object -First 1
+  if ($shared) { $list.Add([pscustomobject]@{ address = $addr2; account_id = "$($shared.accountId)"; headers = $h1; how = 'shared'; also = ''; note = '' }); return $list.ToArray() }
+  if ($prim -and (& $hasAddr $prim)) { $one.also = $addr2; $one.how = 'primary (with its alias)'; return $list.ToArray() }
+  if (-not $one.note) { $one.note = "$addr2 is not readable with this key: make ZOHO_REFRESH_TOKEN_2 while signed in to Zoho as $addr2 (README, two mailboxes)" }
+  return $list.ToArray()
+}
+
+# Which of our mailboxes a message belongs to: the alias when it went to or from that address, else the box itself.
+function Get-MailboxLabel($Box, $Msg) {
+  if ($Box.also -and ("$($Msg.toAddress) $($Msg.fromAddress) $($Msg.ccAddress)" -match [regex]::Escape($Box.also))) { return $Box.also }
+  return $Box.address
 }
 
 # Your CVs: JOB_CV_DIR in config\.env is the folder that holds your base CVs (outside this repo, like D:\cv).

@@ -73,6 +73,19 @@ if (-not $env:ZOHO_REFRESH_TOKEN -or -not $env:ZOHO_CLIENT_ID) {
     if ($env:ZOHO_ACCOUNT_ID -and $ids -notcontains "$env:ZOHO_ACCOUNT_ID") { Add-Check 'Zoho Mail' 'bad' 'the key works, but ZOHO_ACCOUNT_ID is not one of its accounts' 'set ZOHO_ACCOUNT_ID to your account id (Zoho test shows it)' }
     else { Add-Check 'Zoho Mail' 'ok' "token refreshed; $($ids.Count) account(s) readable" }
   } catch { Add-Check 'Zoho Mail' 'bad' "token or account read failed: $(Clean-Err $_)" 'make a new Zoho refresh token (README, Zoho setup) and save it in Settings > Keys' }
+  # Both mailboxes you send from (J18): each one's folders must be readable for the daily mail check.
+  try {
+    $boxes = @(Get-ZohoMailboxes)
+    foreach ($b in $boxes) {
+      try {
+        $f = @((Invoke-RestMethod -Uri "$(Get-ZohoBase)/accounts/$($b.account_id)/folders" -Headers $b.headers -TimeoutSec 60).data)
+        $names = @($f | Where-Object { @('Inbox', 'Spam', 'Sent') -contains "$($_.folderType)" } | ForEach-Object { "$($_.folderType)" } | Select-Object -Unique)
+        Add-Check "Mailbox $($b.address)" 'ok' ("readable ($($b.how)$(if ($b.also) { ", $($b.also) read with it" })): " + ($names -join ', '))
+      } catch { Add-Check "Mailbox $($b.address)" 'bad' "folders not readable: $(Clean-Err $_)" 'the key needs ZohoMail.folders.READ and ZohoMail.messages.READ' }
+    }
+    $note2 = "$($boxes[-1].note)"
+    if ($note2) { Add-Check 'Second mailbox (hello@)' 'warn' $note2 'README, two mailboxes: make ZOHO_REFRESH_TOKEN_2 signed in as hello@webtricker.com and save it in Settings > Keys' }
+  } catch { Add-Check 'Second mailbox (hello@)' 'warn' "not checked: $(Clean-Err $_)" '' }
 }
 
 # 3. Google Sheets tracker
