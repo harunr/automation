@@ -1,4 +1,5 @@
-# Sends APPROVED website drafts (kind blog_post / blog_revision) to their target as UNPUBLISHED drafts.
+# Sends APPROVED website drafts (kind blog_post / blog_revision) to their target as UNPUBLISHED drafts, with the
+# category you set on the card (J25: matched by name, or added where the WordPress user may).
 # A new post you approved is then published only when the target allows 'publish' (Settings > Targets, agent-api
 # and WordPress sites) and the site itself has publishing on; the site allows 2 a day. Revisions are never applied here.
 # Never deletes or sends anything else. A target in mode dry-run only logs what it would send.
@@ -26,6 +27,25 @@ function Get-Payload($D) {
   if ($D.focus_keyword) { $p.focusKeyword = "$($D.focus_keyword)" }
   if ($D.excerpt) { $p.excerp = "$($D.excerpt)" }
   return $p
+}
+# J25: the card's category as a WordPress category id: an existing one with the same name (any case), else a new one
+# (only where the app password's user may add categories: Editor or Administrator). 0 when neither works.
+function Get-WpCategoryId($T, [hashtable]$H, [string]$Name, [string]$Id) {
+  $name = ("$Name" -replace '\s+', ' ').Trim()
+  if (-not $name) { return 0 }
+  $want = $name.ToLower()
+  try {
+    $found = Invoke-RestMethod -Method Get -Uri "$($T.site_url)/wp-json/wp/v2/categories?per_page=100&hide_empty=false&search=$([uri]::EscapeDataString($name))&_fields=id,name" -Headers $H -TimeoutSec 60
+    foreach ($c in @($found)) { if ([System.Net.WebUtility]::HtmlDecode("$($c.name)").Trim().ToLower() -eq $want) { return [int]$c.id } }
+  } catch { Write-Host "  category lookup failed: $($_.Exception.Message)" }
+  try {
+    $new = Send-Json 'Post' "$($T.site_url)/wp-json/wp/v2/categories" $H ([ordered]@{ name = $name })
+    if ($new.id) { Write-Host "  new category on the site: $name"; Write-Audit 'site_category_added' '' 'wordpress' $Id '' $name; return [int]$new.id }
+  } catch {
+    $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
+    Write-Host "  category '$name' is not on the site and could not be added ($code$(if ($code -eq 403) { ': this user may not add categories; add it in WordPress, or use an Editor or Administrator app password' })). The post goes without it."
+  }
+  return 0
 }
 function Send-Json([string]$Method, [string]$Uri, [hashtable]$Headers, $Body) {
   $json = $Body | ConvertTo-Json -Depth 6
@@ -112,6 +132,10 @@ foreach ($r in $rows) {
         $wpBody = [ordered]@{ title = $title; content = $payload.content; excerpt = "$($payload.excerp)"; status = $(if ($wpPublish) { 'publish' } else { 'draft' }) }
         if ($d.slug -and $action -eq 'draft') { $wpBody.slug = "$($d.slug)" }
         if ($feat) { $wpBody.featured_media = $feat }
+        if ("$($d.category)".Trim() -and $action -eq 'draft') {
+          $cid = Get-WpCategoryId $t $h "$($d.category)" $id
+          if ($cid) { $wpBody.categories = @($cid) }
+        }
         $res = Send-Json 'Post' "$($t.site_url)/wp-json/wp/v2/posts" $h $wpBody
         $where = "$($t.site_url)/wp-admin/post.php?post=$($res.id)&action=edit"
         if ($wpPublish -and "$($res.status)" -eq 'publish') {
