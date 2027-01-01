@@ -1486,10 +1486,25 @@
     box.replaceChildren(...list.map((t) => el("div", { class: "row" },
       el("b", { text: t.name || t.id }),
       el("span", { text: `${t.kind} · ${t.adapter} · ${t.privacy || "private"}` }),
-      el("span", { class: "flag", text: t.paused ? "paused" : t.mode }),
+      el("span", { class: "flag" + (t.mode === "live" ? " ok" : ""), text: t.paused ? "paused" : t.mode === "live" ? "live" : "practice" }),
       el("span", { text: "may: " + (t.allow.join(", ") || "nothing") }),
       t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: t.key_set ? "" : "bad", text: t.key_set ? "key set" : "key missing in .env" }) : null,
       t.posts != null ? el("span", { class: "muted", text: `${t.posts} posts, read ${String(t.snapshot_at).slice(0, 16).replace("T", " ")}` }) : null,
+      // J26: Live / Practice, no Notepad edit or restart.
+      t.adapter === "agent-api" || t.adapter === "wordpress" ? el("span", { class: "seg mode-seg", role: "group", "aria-label": "Live or practice" },
+        ...[["practice", "Practice"], ["live", "Live"]].map(([m, label]) => el("button", { class: "s" + ((t.mode === "live") === (m === "live") ? " on" : ""), type: "button", text: label,
+          "aria-pressed": String((t.mode === "live") === (m === "live")),
+          title: m === "live" ? "Approved drafts go to the site as unpublished drafts when you press Send approved website drafts (or at the next run)." : "Nothing is sent to the site: the run only lists what it would send.",
+          onclick: async () => {
+            const live = m === "live";
+            if (live === (t.mode === "live")) return;
+            if (live && !confirm(`Make ${t.name || t.id} live?\n\nDrafts you approve go to the site as unpublished drafts. Publishing stays off unless Publish after my Approve is on.${t.key_set ? "" : "\n\nIts key is missing in .env, so sending will fail until you add it."}`)) return;
+            if (!live && !confirm(`Put ${t.name || t.id} back on practice? Approved drafts stay in the app and nothing is sent.`)) return;
+            try { await invoke("set_target_mode", { id: t.id, live }); banner(`${t.name || t.id} is now ${live ? "live" : "on practice"}.`); }
+            catch (err) { banner(String(err)); }
+            await loadTargets();
+            if (!$("view-drafts").hidden) loadDrafts();
+          } }))) : null,
       t.adapter === "agent-api" || t.adapter === "wordpress" ? el("label", { class: "sm", title: t.adapter === "wordpress" ? "A new post you approve is published on the WordPress site about 2 minutes later (2 a day at most). Revisions stay drafts for you in WordPress." : "A new post you approve is published on the site about 2 minutes later (2 a day at most). The site must allow it too (WEBTRICKER_AGENT_PUBLISH=true on the server). Revisions always wait for you in the site's admin." },
         el("input", { type: "checkbox", checked: (t.allow || []).includes("publish"), onchange: async (e) => {
           const on = e.target.checked;

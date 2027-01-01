@@ -4530,6 +4530,27 @@ fn set_target_publish(app: AppHandle, state: State<AppState>, id: String, on: bo
     Ok(())
 }
 
+/// J26: Live or Practice for one site ("mode" in config\\targets.json: "live" or "dry-run"). Live lets
+/// push-target-drafts.ps1 send APPROVED drafts to the site as unpublished drafts (publishing keeps its own switch);
+/// Practice only logs what it would send. A copy of the old file is kept as targets.json.bak.
+fn target_mode_value(live: bool) -> &'static str { if live { "live" } else { "dry-run" } }
+#[tauri::command]
+fn set_target_mode(app: AppHandle, state: State<AppState>, id: String, live: bool) -> Result<(), String> {
+    if !target_id_ok(&id) { return Err("Bad target.".into()); }
+    let t = team(&app, &state);
+    let p = t.join("config").join("targets.json");
+    if let Ok(b) = fs::read(&p) { let _ = fs::write(t.join("config").join("targets.json.bak"), b); }
+    let mut v = read_json_bom(&p);
+    let e = v.get_mut(&id).and_then(|x| x.as_object_mut()).ok_or("That target is not in config\\targets.json.")?;
+    if live && !matches!(e.get("adapter").and_then(|a| a.as_str()), Some("agent-api") | Some("wordpress")) {
+        return Err("Only a site with its own agent API or WordPress access can be live: the others take drafts by hand.".into());
+    }
+    e.insert("mode".into(), serde_json::json!(target_mode_value(live)));
+    write_json_atomic(&p, &v)?;
+    write_audit(&t, &[("Action", if live { "target_live" } else { "target_practice" }), ("Target", id.as_str())]);
+    Ok(())
+}
+
 /// The website plans a target runs. No "schedule" key: sites the team can write drafts to get both (as run-plan.ps1).
 fn target_schedule(cfg: &serde_json::Value) -> Vec<String> {
     match cfg.get("schedule").and_then(|s| s.as_array()) {
@@ -5728,6 +5749,7 @@ pub fn run() {
             delete_instructions_version,
             comment_thread_start,
             set_draft_meta,
+            set_target_mode,
             target_categories,
             set_gaps,
             import_gaps,
@@ -5961,6 +5983,11 @@ mod tests {
         assert!(day.join("cleared").join("a.json").exists() && !day.join("a.json").exists());
         assert!(day.join("b.json").exists());
         let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn target_mode_values() {
+        assert_eq!((target_mode_value(true), target_mode_value(false)), ("live", "dry-run"));
     }
 
     #[test]
