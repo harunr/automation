@@ -476,6 +476,7 @@
     // A send changes the draft's status: the card leaves Waiting for you, and the counts on Review and Today update.
     if (runItem && runItem.kind === "send") { refreshPendingCount(); if (!$("view-drafts").hidden) loadDrafts(); if (typeof loadGlance === "function") loadGlance(); }
     if (runItem && runItem.kind === "script" && /^go-live/.test(runItem.script)) loadGoLive();
+    if (runItem && runItem.kind === "script" && runItem.script === "zoho-check") loadReplies();
     if (runItem && runItem.kind === "inspect") { loadProposals(); if (ok) out("Setup proposal ready: Settings > Targets > Waiting for your approval. Nothing is switched on until you approve it.", "sys"); }
     if (!/^(Done|Failed)/.test($("run-phase").textContent)) stopStatus(ok ? "Done" : "Finished with errors", ok ? "ok" : "bad");
     else clearInterval(statTimer);
@@ -2511,9 +2512,29 @@
   setTimeout(remoteTick, 20000);
   setInterval(remoteTick, 300000);
 
+  // Replies from leads (J18): the daily mail check reads both mailboxes (mosharaf@, hello@); new replies and replies
+  // that landed in Spam come first. Their follow-ups are held by the check. Read only.
+  async function loadReplies() {
+    let m = null;
+    try { m = await invoke("mail_check"); } catch (_) { m = null; }
+    const list = $("replies-list"), boxes = $("replies-boxes"), when = $("replies-when");
+    if (!list) return;
+    if (!m || !m.read_at) { list.replaceChildren(el("li", { class: "warn", text: "No mail check yet. It runs with the morning and evening runs, or press Check both mailboxes now." })); boxes.textContent = ""; when.textContent = ""; return; }
+    when.textContent = "Checked " + m.read_at;
+    const fresh = new Set((m.new_replies || []).map((r) => r.email + "|" + r.date));
+    const reps = (m.replied || []).slice().sort((x, y) => (y.folder === "Spam") - (x.folder === "Spam") || fresh.has(y.email + "|" + y.date) - fresh.has(x.email + "|" + x.date) || String(y.date).localeCompare(String(x.date))).slice(0, 12);
+    list.replaceChildren(...(reps.length ? reps.map((r) => el("li", { class: r.folder === "Spam" ? "no" : fresh.has(r.email + "|" + r.date) ? "warn" : "ok",
+      text: `${fresh.has(r.email + "|" + r.date) ? "New: " : ""}${r.name || r.email} <${r.email}> replied on ${r.date}${r.account ? " to " + r.account : ""}${r.folder === "Spam" ? " (in Spam: move it to Inbox in Zoho)" : ""}: ${r.subject || ""}` }))
+      : [el("li", { class: "ok", text: `No replies in the last ${m.days || 21} days.` })]));
+    const bx = (m.mailboxes || []).map((b) => `${b.address}${b.also ? " + " + b.also : ""}: ${b.ok ? `Inbox ${b.inbox}, Spam ${b.spam} read` : "not read (" + (b.error || "error") + ")"}`);
+    boxes.textContent = (bx.length ? "Mailboxes: " + bx.join(" · ") + "." : "") + (m.mailbox_note ? " Second mailbox: " + m.mailbox_note : "") + " Follow-ups to anyone who replied are held.";
+  }
+  $("replies-run").addEventListener("click", () => runScript("zoho-check", "read both mailboxes (read only)"));
+
   async function loadToday() {
     loadPlan();
     loadGlance();
+    loadReplies();
     let o;
     try { o = await invoke("overview"); } catch (e) { banner(String(e)); return; }
     $("st-pending").textContent = String(o.pending);
@@ -3078,7 +3099,7 @@
     $("mc-next").replaceChildren(...(next.length ? next.map((f) => el("li", { text: `${f.name || f.email}: email ${f.next_step} on ${f.due}` })) : none("Nothing coming up.")));
     $("mc-stale").replaceChildren(...(stale.length ? stale.map((d) => el("li", { class: "warn", text: `${d.to}: ${d.subject || "(no subject)"} · ${d.state}` })) : none("No leftover Zoho drafts.")));
     $("mc-rb").replaceChildren(...[
-      ...(m.replied || []).map((r) => el("li", { class: "ok", text: `Replied: ${r.name || r.email} on ${r.date} (${r.subject || ""})` })),
+      ...(m.replied || []).map((r) => el("li", { class: r.folder === "Spam" ? "no" : "ok", text: `Replied: ${r.name || r.email} on ${r.date}${r.account ? " to " + r.account : ""}${r.folder === "Spam" ? " (in Spam)" : ""} (${r.subject || ""})` })),
       ...(m.bounced || []).map((b) => el("li", { class: "bad rb-row" }, el("span", { class: "grow", text: `Bounced: ${b.email} on ${b.date} (dropped, no more drafts)` }),
         el("button", { class: "txt s", type: "button", text: "Find new address", title: "Asks lead-collections to look for a current published address on the company's own site. Read only; it drafts nothing.", onclick: () => findNewAddress(b.email) }))),
     ].concat((m.replied || []).length + (m.bounced || []).length ? [] : none("No replies or bounces in the last " + (m.days || 21) + " days.")));
