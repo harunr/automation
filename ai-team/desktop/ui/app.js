@@ -330,6 +330,7 @@
       else if (it.kind === "leads-import") id = await invoke("import_leads", { path: it.path });
       else if (it.kind === "open-pr") id = await invoke("open_pr", { date: it.date, file: it.file });
       else if (it.kind === "merge-pr") id = await invoke("merge_pr", { date: it.date, file: it.file });
+      else if (it.kind === "draft-cmd") id = await invoke(it.cmd, { date: it.date, file: it.file });
       else if (it.kind === "repo") id = await invoke("repo_step", { project: it.project, step: it.step, branch: it.branch || null, date: it.date || null, file: it.file || null });
       else id = await invoke("run_script", { name: it.script });
     } catch (e) {
@@ -473,6 +474,7 @@
     if (runItem && (runItem.kind === "tracker-undo" || (runItem.kind === "script" && /^(tracker-schema|push-tracker)$/.test(runItem.script)))) loadTracker();
     if (runItem && (runItem.kind === "open-pr" || runItem.kind === "merge-pr") && !$("view-drafts").hidden) loadDrafts();
     if (runItem && runItem.kind === "repo") loadCodeJobs();
+    if (runItem && runItem.kind === "draft-cmd" && !$("view-drafts").hidden) loadDrafts();
     // A send changes the draft's status: the card leaves Waiting for you, and the counts on Review and Today update.
     if (runItem && runItem.kind === "send") { refreshPendingCount(); if (!$("view-drafts").hidden) loadDrafts(); if (typeof loadGlance === "function") loadGlance(); }
     if (runItem && runItem.kind === "script" && /^go-live/.test(runItem.script)) loadGoLive();
@@ -1061,12 +1063,12 @@
     const copy = (text, label) => el("button", { text: label, onclick: () => copyText(text || "", label.replace("Copy ", "")) });
     const state = el("div", { class: "xs mut", text: v.folder ? "Checking the video folder..." : "No video folder yet: Approve makes it (or press Make video pack)." });
     const upload = el("button", { class: "tone t-green", text: "Upload to YouTube", disabled: true, title: "Approve the script and save the finished video as video.mp4 in its folder first" });
-    const voice = el("button", { text: "Make voiceover (ElevenLabs)", onclick: () => call("make_voiceover", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) });
+    const voice = el("button", { text: "Make voiceover (ElevenLabs)", onclick: (ev) => draftCmd(ev.currentTarget, "make_voiceover", d, "Make voiceover") });
     const folder = el("button", { text: "Open video folder", onclick: () => call("open_video_folder", { date: d.date, file: d.file }).catch(() => {}) });
-    const pack = el("button", { text: v.folder ? "Make video pack again" : "Make video pack", onclick: () => call("make_video_pack", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) });
+    const pack = el("button", { text: v.folder ? "Make video pack again" : "Make video pack", onclick: (ev) => draftCmd(ev.currentTarget, "make_video_pack", d, "Make video pack") });
     upload.onclick = () => {
       if (!confirm(`Upload "${d.subject}" to YouTube now (and your Facebook Page if that is on)? It goes up as you set YOUTUBE_PRIVACY (public unless you changed it).`)) return;
-      call("upload_video", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {});
+      draftCmd(clickAnchor, "upload_video", d, "Upload video");
     };
     if (v.folder) call("video_status", { date: d.date, file: d.file }).then((st) => {
       state.textContent = (st.voiceover ? "Voiceover: ready. " : "Voiceover: not made yet. ") + (st.video ? `Video: ${st.video} found.` : "Video: save the finished file as video.mp4 in the folder.");
@@ -1083,6 +1085,14 @@
       state, el("div", { class: "row" }, pack, voice, folder, upload));
   }
 
+  // J27: a draft's images, voiceover, video pack or upload runs in the queue with its output under the button you
+  // pressed (like other scripts), so you stay on Review.
+  const DRAFT_CMD_ALLOWED = ["make_draft_images", "make_voiceover", "make_video_pack", "upload_video"];
+  function draftCmd(btn, cmd, d, label) {
+    if (!DRAFT_CMD_ALLOWED.includes(cmd)) return;
+    const it = addItem({ kind: "draft-cmd", cmd, date: d.date, file: d.file, files: [], links: [], label: `${label}: ${d.subject || d.file}` });
+    if (btn && btn.isConnected) openPop(btn, it);
+  }
   // Images a post or page asks for: preview once made, SEO name, alt and title, your own instruction, Make images now.
   function imageBox(d) {
     const rows = d.images.map((im) => {
@@ -1100,7 +1110,7 @@
     const saveNote = el("button", { class: "tone t-blue", text: "Save instruction", onclick: async () => {
       try { await call("set_draft_image_note", { date: d.date, file: d.file, note: note.value }); banner("Saved. The images are made again with your instruction."); loadDrafts(); } catch (_) {}
     } });
-    const make = info.image_ready ? el("button", { class: "tone t-green", text: "Make images now", onclick: () => call("make_draft_images", { date: d.date, file: d.file }).then(() => goTab("command")).catch(() => {}) })
+    const make = info.image_ready ? el("button", { class: "tone t-green", text: "Make images now", onclick: (ev) => draftCmd(ev.currentTarget, "make_draft_images", d, "Make images") })
       : el("span", { class: "xs warn-text", text: "Images are off (IMAGE_ENGINE=none in .env): use the prompts in your own tool." });
     const folder = el("button", { text: "Open images folder", onclick: () => call("open_images_folder", { date: d.date }).catch(() => {}) });
     const where = d.kind === "linkedin_post" ? "LinkedIn: goes with the post when Outcomora posts it (the alt text as its description). If you post it yourself, add the image and the alt text." : d.kind === "facebook_post" ? "Facebook Page: posted with the post when Page publishing is on." : d.kind === "facebook_personal" ? "Personal Facebook: add this image yourself when you post (Open images folder)." : "Website: uploaded as the featured image on WordPress; other sites get it from the folder (IMAGES.md says where).";
@@ -2718,8 +2728,8 @@
   $("draft-days").addEventListener("change", loadDrafts);
   $("make-zoho").addEventListener("click", async () => {
     if (!confirm("Turn approved emails into Zoho drafts now? Nothing is sent. You still open Zoho, check each one and press Send.")) return;
-    document.querySelector('.tab[data-view="command"]').click();
-    runScript("zoho-make-drafts", "approved emails become Zoho drafts");
+    // J27: stays on Review; the output shows under the button.
+    runScript("zoho-make-drafts", "approved emails become Zoho drafts", $("make-zoho"));
   });
 
   // ---------- logs ----------
