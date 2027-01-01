@@ -125,6 +125,27 @@ if ($newSupp.Count) {
 }
 function Test-Dropped([string]$A) { $d = ($A -split '@')[-1]; return ($suppressed.ContainsKey($A) -or $suppressed.ContainsKey($d) -or $suppressed.ContainsKey("@$d")) }
 
+# ---------- Replies you logged yourself (Work > I did it > Got a reply, for WhatsApp or LinkedIn) ----------
+# They count as replied, so that lead's email follow-ups are held like after a mail reply. Matched by the email you
+# typed, or by a name that fits exactly one lead you emailed. They don't go to Telegram (you logged them).
+$wl = Join-Path $Team 'state\work-log.jsonl'
+if (Test-Path $wl) {
+  $wrows = @(); $wrem = @{}
+  foreach ($line in Get-Content $wl -Encoding UTF8) { try { $w = $line | ConvertFrom-Json } catch { continue }; if ($w.removed) { $wrem["$($w.removed)"] = $true } elseif ("$($w.kind)" -eq 'reply') { $wrows += $w } }
+  $cut = (Get-Date).AddDays(-$Days).ToString('yyyy-MM-dd')
+  foreach ($w in $wrows) {
+    if ($wrem.ContainsKey("$($w.id)") -or "$($w.date)" -lt $cut) { continue }
+    $e = "$($w.fields.email)".Trim().ToLower()
+    if (-not $e -and "$($w.fields.lead)") {
+      $nm = "$($w.fields.lead)".Trim().ToLower()
+      $hits = @($sent.Keys | Where-Object { "$($sent[$_][-1].name)".Trim().ToLower() -eq $nm })
+      if ($hits.Count -eq 1) { $e = $hits[0] }
+    }
+    if (-not $e -or $replied.ContainsKey($e)) { continue }
+    $replied[$e] = [pscustomobject]@{ email = $e; date = "$($w.date)"; subject = "$($w.fields.platform) reply (you logged it)"; name = "$($w.fields.lead)"; account = "$($w.fields.platform)"; folder = 'logged'; id = "$($w.id)" }
+  }
+}
+
 # ---------- Follow-ups ----------
 $fu = New-Object System.Collections.Generic.List[object]
 foreach ($e in $sent.Keys) {
@@ -146,7 +167,7 @@ $out['mailbox_note'] = "$($boxes[-1].note)"
 $prevFile = Join-Path $Team 'state\zoho-check.json'
 $prevKeys = @{}
 if (Test-Path $prevFile) { try { foreach ($r in @((Get-Content $prevFile -Raw -Encoding UTF8 | ConvertFrom-Json).replied)) { $prevKeys["$($r.email)|$($r.date)"] = $true } } catch {} }
-$fresh = @($repSorted | Where-Object { -not $prevKeys.ContainsKey("$($_.email)|$($_.date)") })
+$fresh = @($repSorted | Where-Object { $_.folder -ne 'logged' -and -not $prevKeys.ContainsKey("$($_.email)|$($_.date)") })
 $out['new_replies'] = $fresh
 $inSpam = @($repSorted | Where-Object { $_.folder -eq 'Spam' })
 $out['spam_replies'] = $inSpam

@@ -51,7 +51,7 @@ if (Test-Path $wf) {
   $rows = @(); $removed = @{}
   foreach ($line in Get-Content $wf -Encoding UTF8) { try { $w = $line | ConvertFrom-Json } catch { continue }; if ($w.removed) { $removed["$($w.removed)"] = $true } else { $rows += $w } }
   foreach ($w in $rows) {
-    if ($removed.ContainsKey("$($w.id)") -or @('call', 'won') -notcontains "$($w.kind)") { continue }
+    if ($removed.ContainsKey("$($w.id)") -or @('call', 'won', 'proposal') -notcontains "$($w.kind)") { continue }
     $e = "$($w.fields.email)"
     if (-not $e -and "$($w.fields.lead)") {
       # No email logged: match the name you typed with one lead of that name.
@@ -61,7 +61,7 @@ if (Test-Path $wf) {
     }
     if (-not $e) { continue }
     $l = Get-Lead $e "$($w.fields.name)"; if (-not $l) { continue }
-    if ("$($w.kind)" -eq 'call') { $l.call = Max-Date $l.call "$($w.date)" } else { $l.won = Max-Date $l.won "$($w.date)" }
+    if ("$($w.kind)" -eq 'call') { $l.call = Max-Date $l.call "$($w.date)" } elseif ("$($w.kind)" -eq 'proposal') { $l.proposal = Max-Date $l.proposal "$($w.date)" } else { $l.won = Max-Date $l.won "$($w.date)" }
   }
 }
 # 4. Proposals you approved (kind proposal, to the lead's address)

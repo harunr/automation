@@ -17,7 +17,7 @@ $end = $Now.Date; $start = $end.AddDays(-6)
 $planStart = [datetime]'2026-12-01'; if ("$env:PLAN_START" -match '^\d{4}-\d{2}-\d{2}$') { $planStart = [datetime]$env:PLAN_START }
 $s7 = $start.ToString('yyyy-MM-dd'); $e7 = $end.ToString('yyyy-MM-dd'); $sp = $planStart.ToString('yyyy-MM-dd')
 $m = [ordered]@{}
-foreach ($k in 'emails_sent', 'replies', 'calls_booked', 'clients_won', 'posts_published', 'job_apps', 'li_requests') { $m[$k] = [ordered]@{ week = 0; plan = 0 } }
+foreach ($k in 'emails_sent', 'replies', 'calls_booked', 'proposals_sent', 'clients_won', 'posts_published', 'job_apps', 'li_requests', 'links_placed', 'comment_replies_personal', 'comment_replies_company') { $m[$k] = [ordered]@{ week = 0; plan = 0 } }
 function Add([string]$K, [string]$Date, [int]$N = 1) {
   if ($Date -notmatch '^\d{4}-\d{2}-\d{2}') { return }
   $d = $Date.Substring(0, 10)
@@ -38,6 +38,8 @@ if (Test-Path $of) {
 }
 $zf = Join-Path $Team 'state\zoho-check.json'
 if (Test-Path $zf) { try { foreach ($r in @((Get-Content $zf -Raw -Encoding UTF8 | ConvertFrom-Json).replied)) { Add 'replies' "$($r.date)" } } catch {} }
+# Replies you logged yourself are in zoho-check.json when they carry a lead's email (folder 'logged'); the ones
+# without an email are counted from the work log below.
 # Things you did yourself (Work > I did it)
 $wf = Join-Path $Team 'state\work-log.jsonl'
 if (Test-Path $wf) {
@@ -51,6 +53,10 @@ if (Test-Path $wf) {
       'connected' { Add 'li_requests' "$($w.date)" }
       'call' { Add 'calls_booked' "$($w.date)" }
       'won' { Add 'clients_won' "$($w.date)" }
+      'proposal' { Add 'proposals_sent' "$($w.date)" }
+      'link' { Add 'links_placed' "$($w.date)" }
+      'reply' { if (-not "$($w.fields.email)") { Add 'replies' "$($w.date)" } }
+      'comment_reply' { if ("$($w.fields.account)" -eq 'company') { Add 'comment_replies_company' "$($w.date)" } else { Add 'comment_replies_personal' "$($w.date)" } }
     }
   }
 }
@@ -87,11 +93,11 @@ if (Test-Path $tf) {
   foreach ($line in Get-Content $tf -Encoding UTF8) {
     if ($line -notmatch '^\s*-\s*(.+?):\s*(\d+)') { continue }
     $label = $Matches[1].ToLower(); $n = [int]$Matches[2]
-    $k = if ($label -match 'email') { 'emails_sent' } elseif ($label -match 'repl') { 'replies' } elseif ($label -match 'call|meeting') { 'calls_booked' } elseif ($label -match 'client|won') { 'clients_won' } elseif ($label -match 'post') { 'posts_published' } elseif ($label -match 'job|appl') { 'job_apps' } elseif ($label -match 'connect|request') { 'li_requests' } else { '' }
+    $k = if ($label -match 'comment') { if ($label -match 'company|webtricker|page') { 'comment_replies_company' } else { 'comment_replies_personal' } } elseif ($label -match 'proposal|quote') { 'proposals_sent' } elseif ($label -match 'link|backlink|guest') { 'links_placed' } elseif ($label -match 'email') { 'emails_sent' } elseif ($label -match 'repl') { 'replies' } elseif ($label -match 'call|meeting') { 'calls_booked' } elseif ($label -match 'client|won') { 'clients_won' } elseif ($label -match 'post') { 'posts_published' } elseif ($label -match 'job|appl') { 'job_apps' } elseif ($label -match 'connect|request') { 'li_requests' } else { '' }
     if ($k) { $tg[$k] = $n }
   }
 }
-$labels = [ordered]@{ emails_sent = 'Emails sent'; replies = 'Replies'; calls_booked = 'Calls or meetings booked'; clients_won = 'Clients won'; posts_published = 'Posts published'; job_apps = 'Job applications'; li_requests = 'LinkedIn requests' }
+$labels = [ordered]@{ emails_sent = 'Emails sent'; replies = 'Replies'; calls_booked = 'Calls or meetings booked'; proposals_sent = 'Proposals or quotes sent'; clients_won = 'Clients won'; posts_published = 'Posts published'; job_apps = 'Job applications'; li_requests = 'LinkedIn requests'; links_placed = 'Links placed (free)'; comment_replies_personal = 'Comment replies (Mosharaf)'; comment_replies_company = 'Comment replies (Webtricker page)' }
 $weeksSoFar = [Math]::Max(1, [Math]::Ceiling((($end - $planStart).TotalDays + 1) / 7))
 $planDay = [int](($end - $planStart).TotalDays) + 1
 $rowsOut = @(); $md = New-Object System.Collections.Generic.List[string]
