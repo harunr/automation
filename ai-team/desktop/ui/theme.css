@@ -542,3 +542,7 @@ input.sw:focus-visible { outline:2px solid var(--pri); outline-offset:2px; }
 .meta-edit { gap:6px; flex-wrap:wrap; }
 .meta-edit input[type=text] { min-width:160px; flex:1; }
 .flag.miss { border-color:var(--bad-t); color:var(--bad-t); }
+/* J29: values the app filled */
+.autofill { border:1px solid var(--warn-t, #b7791f); border-radius:8px; padding:6px 10px; margin:6px 0; }
+.autofill ul { margin:4px 0 0; padding-left:18px; }
+mark, mark.filled { background:#fde68a; color:#1a1a1a; border-radius:3px; padding:0 2px; }

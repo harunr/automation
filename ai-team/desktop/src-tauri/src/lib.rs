@@ -266,6 +266,8 @@ struct Draft {
     thread_id: String,
     li_account: String,
     thread: Vec<serde_json::Value>,
+    /// Placeholders the app filled from your sources (J29): {placeholder, value, source}, for you to check.
+    auto_filled: Vec<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -940,6 +942,8 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     thread_id: { let x = jstr(&v, "thread_id"); if thread_id_ok(&x) { x } else { String::new() } },
                     li_account: li_account_norm(&jstr(&v, "li_account")).to_string(),
                     thread: comment_thread(&t, &v, 0),
+                    auto_filled: v.get("auto_filled").and_then(|a| a.as_array()).map(|a| a.iter().take(12).map(|x| serde_json::json!({
+                        "placeholder": clip(&jstr(x, "placeholder"), 60), "value": clip(&jstr(x, "value"), 300), "source": clip(&jstr(x, "source"), 300) })).collect()).unwrap_or_default(),
                     date: date.clone(),
                     file,
                     agent: jstr(&v, "agent"),
@@ -1021,6 +1025,7 @@ fn list_drafts(app: AppHandle, state: State<AppState>, days: Option<u32>) -> Res
                     thread_id: String::new(),
                     li_account: String::new(),
                     thread: vec![],
+                    auto_filled: vec![],
                 }),
             }
         }
@@ -1134,28 +1139,116 @@ const REJECTED_KEEP_DAYS: i64 = 7;
 /// [Name], [price], [company]... left in the text. A markdown link "[text](url)", "[1]" and a checkbox "[ ]" are not
 /// placeholders.
 fn placeholders(text: &str) -> Vec<String> {
+    // J29, the same rules as lib.ps1 Get-Placeholders: [square] unless a link's text, a number or a shortcode
+    // (= or a leading /); {curly} and {{curly}} unless code (: ; = quotes); (round) only when it reads like one.
     let c: Vec<char> = text.chars().collect();
     let mut out: Vec<String> = vec![];
+    let mut push = |p: String| { if !out.contains(&p) { out.push(p); } };
     let mut i = 0;
     while i < c.len() {
-        if c[i] == '[' {
-            let mut j = i + 1;
-            while j < c.len() && j - i <= 41 && c[j] != ']' && c[j] != '[' && c[j] != '\n' { j += 1; }
-            if j < c.len() && c[j] == ']' {
-                let inner: String = c[i + 1..j].iter().collect();
-                let link = c.get(j + 1) == Some(&'(');
-                if !link && inner.trim().chars().count() >= 2 && inner.chars().any(|x| x.is_alphabetic()) {
-                    let p = format!("[{}]", inner.trim());
-                    if !out.contains(&p) { out.push(p); }
-                }
-                i = j + 1;
-                continue;
-            }
+        let (open, close) = match c[i] { '[' => ('[', ']'), '{' => ('{', '}'), '(' => ('(', ')'), _ => { i += 1; continue; } };
+        let mut s = i + 1;
+        if open == '{' && c.get(s) == Some(&'{') { s += 1; }
+        let mut j = s;
+        while j < c.len() && j - s <= 40 && c[j] != close && c[j] != open && c[j] != '\n' { j += 1; }
+        if j < c.len() && c[j] == close && j > s {
+            let inner: String = c[s..j].iter().collect();
+            let t = inner.trim();
+            let letters = t.chars().any(|x| x.is_alphabetic()) && t.chars().count() >= 2;
+            let ok = letters && match open {
+                '[' => c.get(j + 1) != Some(&'(') && !t.contains('=') && !t.starts_with('/'),
+                '{' => !t.contains([':', ';', '=', '"', '\'', '(']),
+                _ => round_placeholder(t),
+            };
+            if ok { push(format!("{open}{t}{close}")); }
+            i = if open == '{' && c.get(j + 1) == Some(&'}') { j + 2 } else { j + 1 };
+            continue;
         }
         i += 1;
     }
     out
 }
+
+/// A (round) placeholder: "(insert ...)", "(your price)", "(link)", "(TBD)", or ALL CAPS words such as (YOUR NAME).
+fn round_placeholder(t: &str) -> bool {
+    let l = t.trim().to_lowercase();
+    if ["insert ", "add ", "enter ", "put ", "fill in", "replace with"].iter().any(|p| l.starts_with(p)) { return true; }
+    if ["tbd", "tba", "todo"].contains(&l.as_str()) || (l.len() >= 2 && l.chars().all(|x| x == 'x')) { return true; }
+    let rest = ["your ", "our ", "my ", "the ", "client's ", "clients ", "client ", "their ", "his ", "her "].iter().find_map(|p| l.strip_prefix(p)).unwrap_or(&l);
+    const WORDS: &[&str] = &["first name", "last name", "full name", "name", "company", "company name", "business name", "price", "pricing", "rate", "hourly rate", "amount", "budget", "quote", "estimate", "cost", "fee", "link", "url", "website", "portfolio", "portfolio link", "github link", "calendar link", "booking link", "date", "deadline", "email", "email address", "phone", "phone number", "number", "title", "job title", "role", "city", "country"];
+    if WORDS.contains(&rest) { return true; }
+    let tt = t.trim();
+    tt.chars().count() >= 5 && (tt.contains(' ') || tt.contains('_')) && tt.chars().all(|x| x.is_ascii_uppercase() || x == ' ' || x == '_')
+        && tt.starts_with(|x: char| x.is_ascii_uppercase()) && tt.ends_with(|x: char| x.is_ascii_uppercase())
+}
+
+/// Whole-word match (letters and digits as word characters).
+fn has_word(hay: &str, w: &str) -> bool {
+    let mut from = 0;
+    while let Some(p) = hay[from..].find(w) {
+        let a = from + p; let b = a + w.len();
+        let before = hay[..a].chars().last().map(|x| x.is_alphanumeric()).unwrap_or(false);
+        let after = hay[b..].chars().next().map(|x| x.is_alphanumeric()).unwrap_or(false);
+        if !before && !after { return true; }
+        from = a + w.len().max(1);
+        if from >= hay.len() { break; }
+    }
+    false
+}
+
+/// Sample text left in (J29): lorem ipsum, example.com, "Your Name", "XYZ Company", TBD, $XX.
+fn sample_text(text: &str) -> Vec<String> {
+    let low = text.to_lowercase();
+    let mut out = vec![];
+    for w in ["lorem ipsum", "dolor sit amet", "example.com", "example.org", "example.net"] { if low.contains(w) { out.push(w.to_string()); } }
+    for w in ["Your Name", "Your Company", "Your Business", "Company Name", "John Doe", "Jane Doe", "TBD", "TBA", "TODO"] { if has_word(text, w) { out.push(w.to_string()); } }
+    for a in ["XYZ", "ABC"] { for b in ["Company", "Corp", "Corporation", "Inc", "Ltd", "Agency", "LLC"] { let w = format!("{a} {b}"); if has_word(text, &w) { out.push(w); } } }
+    let cs: Vec<char> = text.chars().collect();
+    for i in 0..cs.len() {
+        if cs[i] == '$' {
+            let mut j = i + 1; if cs.get(j) == Some(&' ') { j += 1; }
+            let mut n = 0; while cs.get(j + n) == Some(&'X') { n += 1; }
+            if n >= 1 && !cs.get(j + n).map(|x| x.is_alphanumeric()).unwrap_or(false) { out.push(cs[i..j + n].iter().collect()); break; }
+        }
+    }
+    out.dedup();
+    out
+}
+
+/// A message that states a price ("our rate is", "the quote would be") but gives no amount (J29).
+fn price_missing(text: &str) -> bool {
+    let low = text.to_lowercase();
+    let words: Vec<String> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
+    const DET: &[&str] = &["our", "my", "the", "your", "a", "an"];
+    const NOUN: &[&str] = &["rate", "rates", "price", "prices", "pricing", "quote", "quotes", "estimate", "estimates", "cost", "costs", "fee", "fees", "budget", "budgets"];
+    let mut states = false;
+    for i in 0..words.len() {
+        if !DET.contains(&words[i].as_str()) { continue; }
+        let mut k = i + 1;
+        if words.get(k).map(|w| w == "hourly").unwrap_or(false) { k += 1; }
+        if !words.get(k).map(|w| NOUN.contains(&w.as_str())).unwrap_or(false) { continue; }
+        let v1 = words.get(k + 1).map(|s| s.as_str()).unwrap_or("");
+        let v2 = words.get(k + 2).map(|s| s.as_str()).unwrap_or("");
+        if ["is", "are", "comes", "of"].contains(&v1) || ((v1 == "would" || v1 == "will") && v2 == "be") || (["starts", "starting"].contains(&v1) && v2 == "at") { states = true; break; }
+    }
+    if !states { return false; }
+    let cs: Vec<char> = low.chars().collect();
+    for i in 0..cs.len() {
+        if "$€£৳".contains(cs[i]) {
+            let mut j = i + 1; if cs.get(j) == Some(&' ') { j += 1; }
+            if cs.get(j).map(|x| x.is_ascii_digit()).unwrap_or(false) { return false; }
+        }
+    }
+    for (n, w) in words.iter().enumerate() {
+        if n > 0 && words[n - 1].chars().all(|x| x.is_ascii_digit()) && ["usd", "aud", "cad", "eur", "gbp", "bdt", "tk", "taka", "dollar", "dollars", "euro", "euros", "pound", "pounds"].contains(&w.as_str()) { return false; }
+        if w.len() > 3 && w.chars().take_while(|x| x.is_ascii_digit()).count() > 0 && ["usd", "aud", "bdt", "tk"].iter().any(|c| w.ends_with(c)) { return false; }
+    }
+    true
+}
+/// Kinds that are code or a video script: their brackets are not placeholders.
+const NO_BRACKET_KINDS: &[&str] = &["pull_request", "video_script"];
+/// Kinds where a stated price must carry an amount.
+const PRICE_KINDS: &[&str] = &["email", "follow_up", "proposal", "chat_reply", "whatsapp", "invoice_reminder", "linkedin_comment", "job_application"];
 
 /// "money" for a money or review post, "informational" for an informational one; None for anything else.
 fn content_type_norm(s: &str) -> Option<&'static str> {
@@ -1217,9 +1310,16 @@ fn email_check_of(v: &serde_json::Value) -> (String, String) {
 fn draft_blockers(t: &Path, v: &serde_json::Value) -> Vec<(String, String)> {
     let mut out = vec![];
     let kind = jstr(v, "kind");
-    if MESSAGE_KINDS.contains(&kind.as_str()) {
-        let p = placeholders(&format!("{}\n{}", jstr(v, "subject"), jstr(v, "body")));
+    // J29: every kind but code and video scripts, on every path (Approve, copy & open, send, publish).
+    if !NO_BRACKET_KINDS.contains(&kind.as_str()) {
+        let all = ["subject", "body", "seo_title", "seo_description", "excerpt"].iter().map(|k| jstr(v, k)).collect::<Vec<_>>().join("\n");
+        let p = placeholders(&all);
         if !p.is_empty() { out.push(("placeholder_check".to_string(), format!("fill {} in the text first", p.join(", ")))); }
+        let sm = sample_text(&all);
+        if !sm.is_empty() { out.push(("sample_text".to_string(), format!("replace the sample text ({})", sm.join(", ")))); }
+        if p.is_empty() && PRICE_KINDS.contains(&kind.as_str()) && price_missing(&format!("{}\n{}", jstr(v, "subject"), jstr(v, "body"))) {
+            out.push(("price_missing".to_string(), "it talks about a price but gives none: add the amount".to_string()));
+        }
     }
     if is_affiliate_draft(t, v) {
         let mut miss = vec![];
@@ -5932,6 +6032,44 @@ mod tests {
         assert_eq!(placeholders("Hi [Name], our rate is [price]. See [our work](https://x.y) and note [1]. [ ] done"), vec!["[Name]", "[price]"]);
         assert!(placeholders("Hi Sam, thanks.").is_empty());
         assert_eq!(placeholders("[ company name ] and [company name]"), vec!["[company name]"]);
+        // J29: curly and round brackets, and what is not a placeholder
+        assert_eq!(placeholders("Hi {first_name}, see {{portfolio link}}"), vec!["{first_name}", "{portfolio link}"]);
+        assert_eq!(placeholders("Cost: (your price), more at (link) or (INSERT DATE)"), vec!["(your price)", "(link)", "(INSERT DATE)"]);
+        assert_eq!(placeholders("Pay (YOUR NAME) by (TBD)"), vec!["(YOUR NAME)", "(TBD)"]);
+        assert!(placeholders("We work in the (USA) and (as you asked) fast. <p style=\"color:red\">{color:red}</p> [aawp box=\"B01\"] [/aawp]").is_empty());
+        assert!(placeholders("Pick any plan (your choice) today").is_empty());
+    }
+
+    #[test]
+    fn sample_and_price_checks() {
+        assert_eq!(sample_text("Lorem ipsum dolor"), vec!["lorem ipsum"]);
+        assert!(sample_text("Regards,\nYour Name").contains(&"Your Name".to_string()));
+        assert!(sample_text("We worked with XYZ Company").contains(&"XYZ Company".to_string()));
+        assert!(sample_text("Price: $XX per hour").iter().any(|x| x.starts_with('$')));
+        assert!(sample_text("For example, what is your name? Start date TBDs").is_empty());
+        assert!(price_missing("Our rate is very fair for this work."));
+        assert!(price_missing("The quote would be sent soon"));
+        assert!(!price_missing("Our rate is $25 to $65 an hour."));
+        assert!(!price_missing("The price is 590 AUD for the first phase."));
+        assert!(!price_missing("Would you like a quote? Happy to send one."));
+    }
+
+    #[test]
+    fn output_gate_each_kind() {
+        let t = std::env::temp_dir().join(format!("wt-gate29-{}", std::process::id()));
+        let flags = |v: serde_json::Value| draft_blockers(&t, &v).into_iter().map(|(f, _)| f).collect::<Vec<_>>();
+        // every output path: email (Zoho), chat reply (copy & open), LinkedIn comment, Facebook and LinkedIn posts, blog post
+        assert!(flags(serde_json::json!({ "kind": "email", "to": "sam@acme.com", "subject": "Hi", "body": "Hi {first_name}" })).contains(&"placeholder_check".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "chat_reply", "body": "Our price is fair, see (link)" })).contains(&"placeholder_check".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "chat_reply", "body": "Our price is fair for this." })).contains(&"price_missing".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "linkedin_comment", "body": "Great post, Your Name" })).contains(&"sample_text".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "facebook_post", "body": "New offer for [service]" })).contains(&"placeholder_check".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "linkedin_post", "body": "Lorem ipsum" })).contains(&"sample_text".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "blog_post", "target": "x", "subject": "T", "body": "<p>Buy at [price]</p>", "seo_title": "Best {keyword}" })).contains(&"placeholder_check".to_string()));
+        // a blog post may talk about prices without amounts (affiliate rules); code and video scripts keep their brackets
+        assert!(!flags(serde_json::json!({ "kind": "blog_post", "target": "x", "subject": "T", "body": "<p>The price is fair.</p>" })).contains(&"price_missing".to_string()));
+        assert!(flags(serde_json::json!({ "kind": "pull_request", "body": "fn x() { [a] }" })).is_empty());
+        assert!(flags(serde_json::json!({ "kind": "video_script", "body": "[pause] (YOUR NAME)" })).is_empty());
     }
 
     #[test]

@@ -58,9 +58,15 @@ if (Use-OutcomoraApprovals) {
   foreach ($r in $rows) {
     if ($r.Status -ne 'Approved' -or -not (Test-MailDraft "$($r.Kind)" "$($r.To)" "$($r.Flags)")) { continue }
     if (Test-Suppressed $r.To) { $r.Status = 'Rejected'; continue }
-    # Night test J7: no Zoho draft while a [placeholder] is left in the text; it stays Approved for you to fix.
-    if (@(Get-Placeholders "$($r.Subject)`n$($r.Body)").Count) {
-      Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File 'a [placeholder] is still in the text'
+    # Night test J7, J29: no Zoho draft while a placeholder, sample text or a missing price is left; it stays
+    # Approved for you to fix. Checked on the draft file itself, which the card edits.
+    $gd = [pscustomobject]@{ kind = "$($r.Kind)"; subject = "$($r.Subject)"; body = "$($r.Body)" }
+    $gf = Join-Path $Team "outbox\drafts\$($r.Date)\$($r.File)"
+    if (Test-Path $gf) { try { $gd = Get-Content $gf -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
+    $held = Test-OutputGate $gd
+    if ($held) {
+      Write-Host "$($r.File): held, not made a Zoho draft: $held"
+      Write-Audit 'zoho_draft_skipped' $r.Agent 'zoho' '' $r.File (Get-Short1 $held 160)
       continue
     }
     $key = "$($r.To)".Trim().ToLower()

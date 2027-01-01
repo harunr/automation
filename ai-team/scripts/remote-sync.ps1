@@ -153,9 +153,12 @@ if (-not (Use-OutcomoraApprovals)) {
           try { $d = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
           if (-not $d -or -not "$($d.body)".Trim()) { continue }
           if ($d.to -and (Test-Suppressed "$($d.to)")) { continue }
+          if (Test-OutputGate $d) { continue }   # J29: not on the phone while a placeholder or sample text is left
           $new += [ordered]@{ pc_ref = $ref; source_file = $f.Name; kind = "$($d.kind)"; channel = "$($d.channel)"; to = "$($d.to)"; subject = "$($d.subject)"
             body = "$($d.body)"; agent = "$($d.agent)"; why = "$($d.why)"; risk_flags = @($d.risk_flags | Where-Object { $_ }); target_url = "$($d.target_url)" }
         } elseif ($mir[$ref] -ne $st) {
+          # J29: an Approve goes to Outcomora (which posts LinkedIn) only while the draft passes the output check.
+          if ($st -eq 'Approved') { try { $gd = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json; $held = Test-OutputGate $gd; if ($held) { Write-Log 'remote' "$ref held, not sent as approved: $held"; continue } } catch {} }
           $changes += [ordered]@{ pc_ref = $ref; pc_status = $st; _st = $st }
         }
       }
@@ -254,6 +257,8 @@ if ($Apply -and @($res.decisions).Count -and -not (Test-PausedAll)) {
       $d = Get-Content $dp -Raw -Encoding UTF8 | ConvertFrom-Json
       $row = $rows | Where-Object { $_.Date -eq $date -and $_.File -eq $file } | Select-Object -First 1
       if ($row -and "$($row.Status)" -ne 'Pending') { continue }
+      # J29: a phone Approve doesn't count while the draft still has a placeholder, sample text or a missing price.
+      if ("$($x.status)" -eq 'Approved') { $held = Test-OutputGate $d; if ($held) { Write-Log 'remote' "phone approve of $file held: $held"; Write-Audit 'approve_held' "$($d.agent)" 'outcomora' "$($d.target)" $file (Get-Short1 $held 160); continue } }
       if (-not $row) {
         $row = [pscustomobject]@{ Id = [guid]::NewGuid().ToString().Substring(0, 8); Date = $date; Agent = "$($d.agent)"; Kind = "$($d.kind)"; Channel = "$($d.channel)"
           To = "$($d.to)"; Subject = "$($d.subject)"; Body = "$($d.body)"; Why = "$($d.why)"; Flags = (@($d.risk_flags) -join ';'); Status = 'Pending'; File = $file }

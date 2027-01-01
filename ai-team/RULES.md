@@ -73,8 +73,11 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
   "send_after": "2026-12-21T10:00:00+06:00",
   "problem_id": "id of the approved problem it names (state\\memory\\problems.md), or leave it out"
 }
-Checks before Review (the runner, night test 31 Dec): never leave a [placeholder] such as [Name], [price] or
-[company] in a message; write the real words. The runner fills [price] and [your name] from config\pricing.json
+Checks before Review (the runner, night test 31 Dec; 1 Jan J29): never leave a placeholder such as [Name], {price},
+(your link) or [company], sample text (lorem ipsum, Your Name, XYZ Company, TBD, $XX) or a stated price with no amount
+("our rate is ...") in any draft; write the real words. The runner fills what it can from Mosharaf's own sources
+(config\pricing.json, webtricker.com's pricing pages, his public GitHub) and lists each fill on the card; anything
+left keeps Approve off, and every send or publish checks again. The runner fills [price] and [your name] from config\pricing.json
 and [Name] from "to_name"; anything left keeps Approve off. Every email recipient is checked (format, MX record,
 throwaway domain, role address such as info@): a Bad address is not kept, Risky shows on the card. An affiliate or
 ecommerce website or listing draft (a target such as abestfive, abestever or buybestforyou, or any lead-ecommerce
