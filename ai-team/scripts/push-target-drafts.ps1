@@ -85,7 +85,7 @@ foreach ($r in $rows) {
   if ($r.Kind -eq 'blog_revision' -and -not $d.slug) { Write-Host "$($r.File): revision has no slug, skipped"; continue }
 
   if ("$($t.mode)" -ne 'live') {
-    Write-Host "DRY RUN $id ${action}: '$($payload.title)'$(if ($d.slug) { " ($($d.slug))" }) - not sent. Set mode to live in targets.json to send."
+    Write-Host "DRY RUN $id ${action}: '$($payload.title)'$(if ($d.slug) { " ($($d.slug))" }) - not sent. It is on Practice: switch it to Live in Settings > Targets to send."
     Write-Log 'targets' "dry-run $action $id $($r.File)"; $dry++; continue
   }
   $wpDone = $false
