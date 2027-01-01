@@ -3388,6 +3388,22 @@ fn read_instructions_version(app: AppHandle, state: State<AppState>, id: String,
     fs::read_to_string(p.parent().ok_or("Bad path.")?.join("instructions-history").join(version)).map_err(|_| "That version is gone.".to_string())
 }
 
+fn version_name_ok(v: &str) -> bool { v.len() == 18 && v.ends_with(".md") && v[..15].chars().all(|c| c.is_ascii_digit() || c == '-') }
+
+/// Deletes one old version (J20). Only files in instructions-history\ can go: the live instructions.md is never
+/// touched here, so the version every run reads can't be deleted. The UI asks first.
+#[tauri::command]
+fn delete_instructions_version(app: AppHandle, state: State<AppState>, id: String, version: String) -> Result<(), String> {
+    let t = team(&app, &state);
+    let p = instructions_path(&t, &id).ok_or("Bad project name.")?;
+    if !version_name_ok(&version) { return Err("Bad version.".into()); }
+    let f = p.parent().ok_or("Bad path.")?.join("instructions-history").join(&version);
+    if !f.is_file() { return Err("That version is gone.".into()); }
+    fs::remove_file(&f).map_err(|e| e.to_string())?;
+    write_audit(&t, &[("Action", "instructions_version_deleted"), ("Target", id.as_str()), ("Note", version.as_str())]);
+    Ok(())
+}
+
 /// Tabs that config\tracker-rules.json writes to.
 fn tracker_rule_tabs(t: &Path) -> Vec<String> {
     let rules = read_json_bom(&t.join("config").join("tracker-rules.json"));
@@ -5535,6 +5551,7 @@ pub fn run() {
             get_instructions,
             save_instructions,
             read_instructions_version,
+            delete_instructions_version,
             set_gaps,
             import_gaps,
             project_sources,
@@ -5781,6 +5798,7 @@ mod tests {
         let _ = fs::create_dir_all(&h);
         for n in ["20261231-090000.md", "20261231-100000.md", "notes.md", "2026-bad.md"] { let _ = fs::write(h.join(n), "x"); }
         assert_eq!(instruction_versions(&h), vec!["20261231-100000.md", "20261231-090000.md"]);
+        assert!(version_name_ok("20261231-100000.md") && !version_name_ok("instructions.md") && !version_name_ok("../20261231-1000.md"));
         assert_eq!(version_preview("Post daily.\n\nNo   prices."), "Post daily. No prices.");
         let long = version_preview(&"word ".repeat(30));
         assert!(long.ends_with('…') && long.chars().count() <= 61 && !long.contains("  "));

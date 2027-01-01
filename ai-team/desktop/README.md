@@ -169,6 +169,19 @@ How the second mailbox is found, in this order:
 If none works, the go-live check shows a "Second mailbox (hello@)" warning. Each readable mailbox gets its own
 "Mailbox <address>" line in the go-live check. `ZOHO_ADDRESS_2=none` turns the second mailbox off.
 
+## Fixes from the 1 Jan retest (J19 to J21)
+- **Page text is checked (J19):** an SEO agent checking a live page (a URL, meta, title, H1, schema, an audit) runs on
+  Claude or Gemini only; OpenAI-compatible engines such as OmniRoute are left out (the run says "PAGE CHECK"). Picking
+  OmniRoute yourself in the Engine list still uses it. A hand-off from an SEO agent about a page's text must carry
+  `SOURCE: <url> "<exact text>"`; the runner fetches the page and hands over only when the text is on it (otherwise
+  the board shows the hand-off as skipped, with why). When the page can't be read, the hand-off goes with a note to
+  check the text first.
+- **Delete an earlier version (J20):** Projects > Instructions: pick an earlier version, then **Delete this version**
+  (asks first). The current instructions are not in that list, so they can't be deleted there.
+- **No duplicate drafts (J21):** a blog_post, landing_page, listing, facebook_post, video_script or linkedin_post draft
+  with the same kind, site and slug or title as one from the last 30 days is not kept (it goes to that day's `skipped`
+  folder with why). Drafts you rejected don't count, so a new try after a Reject is kept.
+
 ## Build and run on Windows (first time, about 20 minutes)
 1. Install the Tauri prerequisites once:
    - Microsoft C++ Build Tools: "Desktop development with C++".

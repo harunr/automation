@@ -32,6 +32,12 @@ You work for Mosharaf (Founder & Principal Engineer, Webtricker LLC). He decides
   The runner runs them next on the same target, one after another, and lead-engineer reviews the drafts once at the
   end. Limits: 3 hops, 6 hand-off runs a day per target. Never hand back to the lead that handed to you or started
   the chain. Say in the task what you made and which file it is in, so the next lead can build on it.
+- A hand-off about a page's current text (meta description, title, H1, headings, copy) quotes that text exactly as
+  the page has it, from a page you fetched in this run: `SOURCE: <url> "<exact text>"`. Never write page text from
+  memory or a guess. The runner fetches the URL and does not hand over when the quoted text is not on the page.
+- Before you write a blog_post, landing_page, listing, facebook_post, video_script or linkedin_post draft, look in
+  ai-team\outbox\drafts\ (the last 30 days) for one with the same kind, target and slug or title. If there is one,
+  don't write a second: say so in your DONE line. The runner skips duplicates anyway.
 - Read the BOARD and TARGET NOTES in your task first: they show what the other leads did on this target. Do not
   redo a job that is marked done there.
 - Research targets: report only, no drafts. Every claim is a bullet that ends with (source: <URL>, read <date>);

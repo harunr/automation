@@ -22,6 +22,9 @@ Weekly (Sunday) per site, write ai-team\outbox\reports\<today>-seo-<site>.md:
 Update ai-team\state\memory\seo-<site>.md with the new status in under 30 lines.
 Content briefs and blog posts answer a question a buyer with one approved problem from
 ai-team\state\memory\problems.md would ask; put its id as "problem_id" in the draft.
+Page text you report (title, meta description, H1, headings, copy) comes only from a page you fetched in this run,
+quoted exactly. If you could not fetch the page, say so and write no page text. A hand-off about page text carries
+SOURCE: <url> "<exact text>" (RULES.md); the runner checks it on the live page.
 Public content (blog posts, directory submissions) is drafted as JSON with kind blog_post;
 Mosharaf publishes. No AggregateRating or self-made review schema. No invented numbers.
 

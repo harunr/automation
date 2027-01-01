@@ -706,9 +706,77 @@ function Add-DraftCheck($D, [string]$Flag, [string]$Note) {
   Set-DraftField $D 'check_note' $(if ($old) { "$old; $Note" } else { $Note })
 }
 
+# J19: an SEO hand-off that talks about a page's current text (meta, title, H1, heading, copy) must carry the line as
+# the page has it: SOURCE: <url> "<exact text>". The runner fetches that page and hands over only if the text is there,
+# so a model that invents page text (seen with a free OmniRoute model on 1 Jan) can't send another lead after it.
+function Get-QuoteNorm([string]$T) {
+  $d = [System.Net.WebUtility]::HtmlDecode("$T")
+  return (($d.ToLower() -replace '[^\p{L}\p{N}]+', ' ').Trim())
+}
+function Test-HandoffQuotes([string]$Raw, [string]$SiteUrl) {
+  $src = @([regex]::Matches($Raw, '(?i)SOURCE:\s*(https?://[^\s"<>]+)\s*["\u201C]([^"\u201D]{8,300})["\u201D]'))
+  $talksText = $Raw -match '(?i)\b(meta|title tag|seo title|h1|h2|heading|description|tagline|wording|copy)\b'
+  if (-not $src.Count) {
+    if ($talksText) { return @{ skip = 'it names page text without the line from the page (needs SOURCE: <url> "<exact text>")'; note = '' } }
+    return @{ skip = ''; note = '' }
+  }
+  $pages = @{}
+  $checked = @()
+  foreach ($m in $src | Select-Object -First 3) {
+    $u = $m.Groups[1].Value.TrimEnd('.', ',', ';', ')')
+    $q = Get-QuoteNorm $m.Groups[2].Value
+    if (-not $q) { continue }
+    if (-not $pages.ContainsKey($u)) {
+      try {
+        $r = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 25 -MaximumRedirection 5 -Headers @{ 'User-Agent' = 'Mozilla/5.0 (WebtrickerAI page check)' }
+        $pages[$u] = Get-QuoteNorm "$($r.Content)"
+      } catch { $pages[$u] = $null }
+    }
+    if ($null -eq $pages[$u]) { return @{ skip = ''; note = "QUOTE NOT CHECKED: $u could not be read, so check the quoted text on the live page before you change anything." } }
+    if (-not $pages[$u].Contains($q)) { return @{ skip = "the quoted text is not on $u (`"$(Get-Short1 $m.Groups[2].Value 80)`")"; note = '' } }
+    $checked += $u
+  }
+  if (-not $checked.Count) { return @{ skip = ''; note = '' } }
+  return @{ skip = ''; note = "The runner checked the quoted text on $(@($checked | Select-Object -Unique) -join ', ') at $(Get-Date -Format 'yyyy-MM-dd HH:mm'): it is on the live page." }
+}
+
+# J21: the same website, Facebook or video draft made twice for one site (same kind and slug, or the same title,
+# in the last 30 days of outbox\drafts). Drafts you rejected don't count, so a new try after a Reject is kept.
+function Get-DraftTitleKey([string]$T) { return (("$T".ToLower() -replace '[^a-z0-9]+', ' ').Trim()) }
+function Find-DuplicateDraft($D, [string]$Path) {
+  $kind = "$($D.kind)"
+  if (@('blog_post', 'landing_page', 'listing', 'facebook_post', 'video_script', 'linkedin_post') -notcontains $kind) { return '' }
+  $tg = "$($D.target)"
+  $slug = (Get-DraftTitleKey "$($D.slug)")
+  $titles = @(@("$($D.seo_title)", "$($D.subject)", "$($D.title)") | ForEach-Object { Get-DraftTitleKey $_ } | Where-Object { $_.Length -ge 12 })
+  if (-not $slug -and -not $titles.Count) { return '' }
+  $rejected = @{}
+  $csv = Join-Path $Team 'outbox\approvals.csv'
+  if (Test-Path $csv) { foreach ($r in @(Import-Csv $csv -Encoding UTF8)) { if ("$($r.Status)" -eq 'Rejected') { $rejected["$($r.Date)|$($r.File)"] = $true } } }
+  $root = Join-Path $Team 'outbox\drafts'
+  $since = (Get-Date).AddDays(-30).ToString('yyyy-MM-dd')
+  $self = [IO.Path]::GetFullPath($Path)
+  $dirs = @(Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and $_.Name -ge $since })
+  foreach ($dir in $dirs) {
+    foreach ($f in @(Get-ChildItem $dir.FullName -Filter *.json -File -ErrorAction SilentlyContinue)) {
+      if ([IO.Path]::GetFullPath($f.FullName) -eq $self) { continue }
+      if ($rejected.ContainsKey("$($dir.Name)|$($f.Name)")) { continue }
+      try { $o = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+      if ("$($o.kind)" -ne $kind -or "$($o.target)" -ne $tg) { continue }
+      $oslug = Get-DraftTitleKey "$($o.slug)"
+      if ($slug -and $oslug -and $slug -eq $oslug) { return "duplicate of $($dir.Name)\$($f.Name) (same slug)" }
+      $ot = @(@("$($o.seo_title)", "$($o.subject)", "$($o.title)") | ForEach-Object { Get-DraftTitleKey $_ } | Where-Object { $_.Length -ge 12 })
+      foreach ($t in $titles) { if ($ot -contains $t) { return "duplicate of $($dir.Name)\$($f.Name) (same title)" } }
+    }
+  }
+  return ''
+}
+
 function Test-DraftGate($D, [string]$Path) {
   $kind = "$($D.kind)"
   $changed = $false
+  $dup = Find-DuplicateDraft $D $Path
+  if ($dup) { return @{ skip = "Duplicate: $dup"; changed = $false } }
   # J8: affiliate or ecommerce content
   if (@('blog_post', 'blog_revision', 'landing_page', 'listing') -contains $kind) {
     $tg = "$($D.target)"
