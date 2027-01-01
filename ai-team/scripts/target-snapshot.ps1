@@ -73,9 +73,16 @@ foreach ($id in $ids) {
         $r = Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/posts?per_page=100&status=publish,draft,pending&context=edit&_fields=id,slug,status,title,modified,link" -Headers @{ Authorization = $auth } -TimeoutSec 60
         $posts = @($r | ForEach-Object { [ordered]@{ id = $_.id; title = "$($_.title.raw)"; slug = $_.slug; published = ($_.status -eq 'publish'); updated = $_.modified; url = $_.link } })
         # The site's categories (J24): the Review card offers them for "category", and the task names them.
+        # J25: Windows PowerShell passes a JSON array down a pipe as ONE object, so the answer is kept in a variable
+        # first (that gave one "category" holding every name). Up to 5 pages of 100.
         try {
-          $cats = @(Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/categories?per_page=100&_fields=id,name,slug,count" -Headers @{ Authorization = $auth } -TimeoutSec 60 |
-            ForEach-Object { [ordered]@{ id = $_.id; name = [System.Net.WebUtility]::HtmlDecode("$($_.name)"); slug = $_.slug; count = $_.count } })
+          $cats = @()
+          for ($pg = 1; $pg -le 5; $pg++) {
+            $cr = Invoke-RestMethod -Method Get -Uri "$($t.site_url)/wp-json/wp/v2/categories?per_page=100&page=$pg&hide_empty=false&_fields=id,name,slug,count" -Headers @{ Authorization = $auth } -TimeoutSec 60
+            $batch = @($cr)
+            foreach ($c in $batch) { if ($c.id) { $cats += [ordered]@{ id = $c.id; name = [System.Net.WebUtility]::HtmlDecode("$($c.name)"); slug = "$($c.slug)"; count = $c.count } } }
+            if ($batch.Count -lt 100) { break }
+          }
           $co = [ordered]@{ target = $id; read_at = (Get-Date).ToString('s'); categories = $cats }
           [IO.File]::WriteAllText((Join-Path $dir 'categories.json'), ($co | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
           Write-Host "${id}: $($cats.Count) categories"
