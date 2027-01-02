@@ -308,14 +308,19 @@
 // ---------- Review: the status list shown as the design's segmented buttons, with counts ----------
 (() => {
   "use strict";
-  const NAMES = { Pending: "Waiting", InZoho: "In Zoho", InSite: "On site", all: "All" };
+  const NAMES = { Pending: "Waiting for you", done: "Done", InZoho: "In Zoho", InSite: "On site", all: "All" };
   let counts = {};
   function draw() {
     const sel = document.getElementById("draft-filter"), seg = document.getElementById("draft-seg");
     if (!sel || !seg) return;
-    seg.replaceChildren(...[...sel.options].map((o) => {
+    // Three buttons (simpler Review, 2 Jan 2027): Waiting, Done and All. Which done items is a small list beside them.
+    const SUB = ["done", "Approved", "InZoho", "Sent", "InSite", "Published", "Rejected"];
+    const sub = document.getElementById("draft-done");
+    if (sub) { sub.hidden = !SUB.includes(sel.value); if (SUB.includes(sel.value)) sub.value = sel.value; }
+    seg.replaceChildren(...[...sel.options].filter((o) => ["Pending", "done", "all"].includes(o.value)).map((o) => {
       const b = document.createElement("button"); b.type = "button"; b.dataset.v = o.value;
-      b.setAttribute("aria-pressed", o.value === sel.value ? "true" : "false");
+      const on = o.value === sel.value || (o.value === "done" && SUB.includes(sel.value));
+      b.setAttribute("aria-pressed", on ? "true" : "false");
       b.append(document.createTextNode((NAMES[o.value] || o.textContent) + " "));
       const n = document.createElement("span"); n.className = "num dim"; n.textContent = counts[o.value] != null ? String(counts[o.value]) : "0";
       b.append(n);

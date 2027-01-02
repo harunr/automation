@@ -30,6 +30,7 @@
     <span class="date" id="today"></span>
     <span class="tpct" title="Today's completion: plan items and today's drafts done or decided (Today tab)"><span>Today</span><span class="wbar" role="img" aria-label="Today's completion"><i id="top-pct-fill"></i></span><b id="top-pct">&ndash;</b></span>
     <span class="sp"></span>
+    <button id="find-open" class="find-open" type="button" title="Find anything and go there: a tab, a setting, a draft, a project, a script, or give the team a task (Ctrl+K)">Find or command <kbd>Ctrl K</kbd></button>
     <span class="engines" id="top-engines" aria-label="Engine status"></span>
     <button id="pause-all" class="pause-all" type="button" title="Stops the run going now and every scheduled run until you press Resume all">Pause all</button>
   </header>
@@ -125,9 +126,9 @@
         <div class="card">
           <h2>Drafts waiting</h2>
           <div class="stats">
-            <div><span class="big" id="st-pending">0</span><span class="muted small">drafts to approve</span></div>
-            <div><span class="big warn" id="st-old">0</span><span class="muted small">waiting over 24 hours</span></div>
-            <div><span class="big" id="st-approved">0</span><span class="muted small">approved, not yet in Zoho</span></div>
+            <div class="st-go" data-go="Pending" role="button" tabindex="0" title="Open these in Review"><span class="big" id="st-pending">0</span><span class="muted small">drafts to approve</span></div>
+            <div class="st-go" data-go="Pending" role="button" tabindex="0" title="Open these in Review"><span class="big warn" id="st-old">0</span><span class="muted small">waiting over 24 hours</span></div>
+            <div class="st-go" data-go="Approved" role="button" tabindex="0" title="Open these in Review"><span class="big" id="st-approved">0</span><span class="muted small">approved, not yet in Zoho</span></div>
           </div>
           <div class="row">
             <button id="approve-safe" class="tone t-green" data-runs="1">Approve all without risk flags</button>
@@ -399,8 +400,29 @@
           <option value="InZoho">In Zoho</option>
           <option value="Sent">Sent</option>
           <option value="InSite">On site (unpublished)</option>
+          <option value="Published">Published</option>
           <option value="all">All</option>
         </select>
+        <select id="draft-done" aria-label="Which completed items" title="Which completed items" hidden>
+          <option value="done">Any completed</option>
+          <option value="Approved">Approved</option>
+          <option value="InZoho">In Zoho</option>
+          <option value="Sent">Sent</option>
+          <option value="InSite">On site</option>
+          <option value="Published">Published</option>
+          <option value="Rejected">Rejected</option>
+        </select>
+        <select id="draft-type" aria-label="Type" title="Show one type of item">
+          <option value="all">All types</option>
+          <option value="mail">Emails</option>
+          <option value="web">Website</option>
+          <option value="social">Social posts and comments</option>
+          <option value="jobs">Jobs</option>
+          <option value="video">Video</option>
+          <option value="code">Code</option>
+          <option value="other">Other</option>
+        </select>
+        <input id="draft-q" type="search" placeholder="Find: name, email, subject" aria-label="Find in Review" spellcheck="false">
         <span class="sp"></span>
         <select id="draft-agent" title="Which lead (with its workers)" aria-label="Lead"><option value="all">All leads</option></select>
         <select id="draft-days" aria-label="Days">
@@ -700,8 +722,16 @@
   </div>
   </div>
 
+  <div class="finder" id="finder" hidden>
+    <div class="finder-box" role="dialog" aria-label="Find or command">
+      <input id="finder-q" type="search" placeholder="Type where to go, what to find, or a task for the team" spellcheck="false" autocomplete="off">
+      <ul id="finder-list" class="finder-list" role="listbox"></ul>
+      <p class="xs mut">Up and Down to pick, Enter to go, Esc to close. Nothing is sent or approved from here.</p>
+    </div>
+  </div>
   <script src="ui-state.js"></script>
   <script src="route.js"></script>
   <script src="app.js"></script>
+
 </body>
 </html>

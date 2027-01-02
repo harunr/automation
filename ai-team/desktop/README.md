@@ -218,6 +218,12 @@ instead of being dropped.
   and company from `config\fill-sources.json` (copy `fill-sources.example.json`). The card lists each fill with its
   source and highlights it in the text; check it before you approve. Anything it can't fill keeps Approve off.
 
+## Finding things (simpler app, 2 Jan 2027)
+- **Find or command** (top bar, or Ctrl+K): type where to go or what you want. It finds a tab, a Settings card (Keys, Targets, Schedule...), a draft by name, email or subject, a project, a lead to give a task, or a script. If nothing fits, it offers your words as a task for the team and fills the Command box. It never runs, approves or sends anything by itself: you still press the button.
+- **Alt+1 to Alt+8** open the tabs in their order: Today, Command, Work, Review, Projects, Team, Logs, Settings.
+- **Review** has three buttons, Waiting for you, Done and All. Under Done, a small list picks Approved, In Zoho, Sent, On site, Published or Rejected. Type (Emails, Website, Social, Jobs, Video, Code, Other) and Find narrow the list.
+- **Today**: the numbers (drafts to approve, waiting over 24 hours, approved not in Zoho) open Review on those items.
+
 ## Code on this PC and stuck runs (night test, 2 Jan 2027)
 - git in the app never waits on a prompt. If GitHub isn't signed in, the step stops with: run `git credential-manager github login` in PowerShell, then press the button again. fetch, pull and push stop after 2 to 3 minutes.
 - Approve & deploy stays off until Approve & merge of a branch that passed the pre-merge check; it deploys only that commit of main.

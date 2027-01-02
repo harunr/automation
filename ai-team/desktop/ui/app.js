@@ -881,16 +881,51 @@
     const mineOnly = who === "all" ? all : all.filter((d) => d.agent === who || d.agent.startsWith("worker-" + short + "-"));
     // Waiting for you shows only what still needs you: an item leaves it the moment you approve, send or reject it.
     // Completed lists those, newest first, each with its status.
-    const list = filter === "all" ? mineOnly
+    const byStatus = filter === "all" ? mineOnly
       : filter === "done" ? mineOnly.filter((d) => d.status !== "Pending").sort((a, b) => (b.date + b.file).localeCompare(a.date + a.file))
       : mineOnly.filter((d) => d.status === filter);
+    // Simpler Review (2 Jan 2027): one list, narrowed by type and by what you type in Find.
+    const type = $("draft-type") ? $("draft-type").value : "all";
+    const words = ($("draft-q") ? $("draft-q").value : "").toLowerCase().split(/\s+/).filter(Boolean);
+    const list = byStatus.filter((d) => (type === "all" || draftGroup(d) === type) && (!words.length || words.every((w) => draftText(d).includes(w))));
     if (window.wtDraftCounts) { const n = { all: mineOnly.length }; for (const d of mineOnly) n[d.status] = (n[d.status] || 0) + 1; n.done = mineOnly.length - (n.Pending || 0); window.wtDraftCounts(n); }
     $("review-sub").textContent = approveMode() === "send"
       ? "Nothing leaves this PC until you approve it. An email you approve is sent from your Zoho 10 seconds later, and Undo stops it."
       : "Nothing leaves this PC until you approve it. Approved emails become Zoho drafts that you send from Zoho, unless you press Approve & send.";
     const box = $("drafts");
-    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: filter === "Pending" ? "Nothing waiting for you. Done items are under Completed." : "No drafts here." })); return; }
-    box.replaceChildren(...list.map(renderDraft));
+    if (!list.length) { box.replaceChildren(el("div", { class: "empty", text: words.length || type !== "all" ? "Nothing matches. Clear Find or pick All types." : filter === "Pending" ? "Nothing waiting for you. Done items are under Done." : "No drafts here." })); return; }
+    box.replaceChildren(...list.map((d) => { const c = renderDraft(d); c.dataset.key = d.date + "|" + d.file; return c; }));
+  }
+  // The type a draft is shown under in Review's Type list.
+  function draftGroup(d) {
+    const k = d.kind || "";
+    if (isMailDraft(d)) return "mail";
+    if (["blog_post", "blog_revision", "landing_page", "website_new_post", "website_refresh"].includes(k)) return "web";
+    if (/linkedin|facebook|comment|reply|instagram|twitter|x_post|social/.test(k)) return "social";
+    if (/job|cv_/.test(k)) return "jobs";
+    if (/video/.test(k)) return "video";
+    if (k === "pull_request" || /code/.test(k)) return "code";
+    return "other";
+  }
+  function draftText(d) { return [d.subject, d.to, d.kind, d.agent, d.target, d.file, d.channel].map((x) => String(x || "")).join(" ").toLowerCase(); }
+  // Opens Review on one draft and points at it (from Find, Today or any list that names a draft).
+  window.wtOpenDraft = async (date, file, status) => {
+    goTab("drafts");
+    $("draft-agent").value = "all"; $("draft-days").value = "30";
+    if ($("draft-type")) $("draft-type").value = "all";
+    if ($("draft-q")) $("draft-q").value = "";
+    $("draft-filter").value = status === "Pending" ? "Pending" : "all";
+    $("draft-filter").dispatchEvent(new Event("change"));
+    await loadDrafts();
+    const card = [...document.querySelectorAll("#drafts [data-key]")].find((c) => c.dataset.key === date + "|" + file);
+    if (card) { card.scrollIntoView({ block: "center" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500); }
+    return !!card;
+  };
+  // Today's numbers open Review on those items.
+  for (const t of document.querySelectorAll(".st-go")) {
+    const go = () => { goTab("drafts"); $("draft-agent").value = "all"; $("draft-filter").value = t.dataset.go; $("draft-filter").dispatchEvent(new Event("change")); loadDrafts(); };
+    t.addEventListener("click", go);
+    t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
 
   function updateCount(all) {
@@ -2752,6 +2787,9 @@
   $("draft-filter").addEventListener("change", loadDrafts);
   $("draft-agent").addEventListener("change", loadDrafts);
   $("draft-days").addEventListener("change", loadDrafts);
+  $("draft-type").addEventListener("change", loadDrafts);
+  $("draft-done").addEventListener("change", () => { $("draft-filter").value = $("draft-done").value; $("draft-filter").dispatchEvent(new Event("change")); });
+  { let qt = null; $("draft-q").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(loadDrafts, 250); }); }
   $("make-zoho").addEventListener("click", async () => {
     if (!confirm("Turn approved emails into Zoho drafts now? Nothing is sent. You still open Zoho, check each one and press Send.")) return;
     // J27: stays on Review; the output shows under the button.
@@ -3485,6 +3523,65 @@
   $("save-root").addEventListener("click", async () => {
     await call("set_root", { path: $("root").value });
     await loadInfo();
+  });
+
+
+  // ---------- Find or command (Ctrl+K; 2 Jan 2027, "easy to pick, find, go and command") ----------
+  // One box to go anywhere: a tab, a Settings card, a draft, a project, a lead, a script, or a task for the team.
+  // It only moves you or fills the Command box; approving, sending and publishing stay on their own buttons.
+  const TABS = [["today", "Today"], ["command", "Command"], ["work", "Work"], ["drafts", "Review"], ["projects", "Projects"], ["team", "Team"], ["logs", "Logs"], ["settings", "Settings"]];
+  const SETTINGS_CARDS = ["Schedule", "Targets", "Reliability", "Automation folder", "AI engine", "Approvals", "When you approve an email", "Approval mode", "Connections", "Engines / Models", "Keys", "Tracker (Google Sheets)", "Backups"];
+  let finderItems = [], finderPick = 0, finderDrafts = null;
+  function goSettingsCard(title) {
+    goTab("settings");
+    const h = [...document.querySelectorAll("#view-settings h2")].find((x) => x.textContent.trim() === title);
+    const card = h && (h.closest(".card") || h.parentElement);
+    if (card) { card.scrollIntoView({ block: "start" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500); }
+  }
+  function finderAll(q) {
+    const out = [];
+    for (const [v, n] of TABS) out.push({ kind: "Go to", text: n, go: () => goTab(v) });
+    for (const c of SETTINGS_CARDS) out.push({ kind: "Settings", text: c, go: () => goSettingsCard(c) });
+    for (const a of (info && info.agents) || []) out.push({ kind: "Give a task to", text: a, go: () => { goTab("command"); $("agent").value = a; $("task").focus(); } });
+    for (const sc of (info && info.scripts) || []) out.push({ kind: "Run script", text: sc.name + ": " + sc.label, go: () => { if (confirm(`Run ${sc.name} now?\n\n${sc.label}`)) { goTab("command"); runScript(sc.name, sc.label); } } });
+    try { for (const p of pjList()) out.push({ kind: "Project", text: p.name + (p.kind === "client" ? " (client)" : ""), go: () => { goTab("projects"); pjOpen = p.id; pjStageView = null; renderProjectPage(); } }); } catch (_) { /* projects not read yet */ }
+    for (const d of finderDrafts || []) out.push({ kind: "Draft", text: `${d.subject || d.file} · ${d.kind}${d.to ? " to " + d.to : ""} · ${(DRAFT_STATUS[d.status] || ["", d.status])[1]} · ${d.date}`, go: () => window.wtOpenDraft(d.date, d.file, d.status) });
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = words.length ? out.filter((x) => words.every((w) => (x.kind + " " + x.text).toLowerCase().includes(w))) : out.filter((x) => x.kind === "Go to");
+    if (q.trim().length >= 3) hits.push({ kind: "Task for the team", text: q.trim(), go: () => { goTab("command"); $("agent").value = "auto"; $("task").value = q.trim(); $("task").focus(); }, note: "Fills the Command box. You press Run agent." });
+    return hits.slice(0, 40);
+  }
+  function finderDraw() {
+    const q = $("finder-q").value;
+    finderItems = finderAll(q);
+    finderPick = Math.min(finderPick, Math.max(0, finderItems.length - 1));
+    $("finder-list").replaceChildren(...(finderItems.length ? finderItems.map((x, i) => el("li", { class: "finder-it" + (i === finderPick ? " on" : ""), role: "option", "aria-selected": i === finderPick ? "true" : "false",
+      onclick: () => { finderPick = i; finderGo(); } }, el("span", { class: "fk", text: x.kind }), el("span", { class: "ft", text: x.text }), x.note ? el("span", { class: "xs mut", text: " " + x.note }) : null))
+      : [el("li", { class: "finder-it mut", text: "Nothing found. Type at least 3 letters to hand it to the team as a task." })]));
+    const on = $("finder-list").querySelector(".on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+  }
+  function finderClose() { $("finder").hidden = true; }
+  function finderGo() { const x = finderItems[finderPick]; finderClose(); if (x) x.go(); }
+  async function finderOpen() {
+    $("finder").hidden = false; $("finder-q").value = ""; finderPick = 0; finderDraw(); $("finder-q").focus();
+    try { finderDrafts = await invoke("list_drafts", { days: 30 }); } catch (_) { finderDrafts = draftsCache || []; }
+    try { if (!pjList().length) await loadProjectsData(); } catch (_) { /* fine */ }
+    if (!$("finder").hidden) finderDraw();
+  }
+  window.wtFinder = finderOpen;
+  $("find-open").addEventListener("click", finderOpen);
+  $("finder-q").addEventListener("input", () => { finderPick = 0; finderDraw(); });
+  $("finder-q").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); finderPick = Math.min(finderPick + 1, finderItems.length - 1); finderDraw(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); finderPick = Math.max(finderPick - 1, 0); finderDraw(); }
+    else if (e.key === "Enter") { e.preventDefault(); finderGo(); }
+    else if (e.key === "Escape") { e.preventDefault(); finderClose(); }
+  });
+  $("finder").addEventListener("click", (e) => { if (e.target === $("finder")) finderClose(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); if ($("finder").hidden) finderOpen(); else finderClose(); }
+    // Alt+1 to Alt+8 open the tabs in their order on the left.
+    else if (e.altKey && !e.ctrlKey && /^[1-8]$/.test(e.key)) { e.preventDefault(); goTab(TABS[Number(e.key) - 1][0]); }
   });
 
   loadInfo().then(loadReliability).then(loadToday).then(() => $("task").focus()).then(runSelfTest).catch(() => {});
