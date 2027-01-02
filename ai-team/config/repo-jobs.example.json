@@ -1,5 +1,5 @@
 {
-  "_about": "Copy to repo-jobs.json (git-ignored) and edit. One entry per repo on this PC that the app may work in (night test J17). The app runs only these commands, only the allowlisted programs (git, pnpm, npm, yarn, shopify, wp, composer, php, and a .sh script inside the repo through Git Bash), on a claude/ branch. Merge into main and deploy run only when you press Approve in the app, after a passing pre-merge check.",
+  "_about": "Copy to repo-jobs.json (git-ignored) and edit. One entry per repo on this PC that the app may work in (night test J17). The app runs only these commands, only the allowlisted programs (git, pnpm, npm, yarn, shopify, wp, composer, php, and a .sh script inside the repo through Git Bash), on a claude/ branch. Merge into main and deploy run only when you press Approve in the app, after a passing pre-merge check, and Approve & deploy only after that merge. A project whose path is not a git repo on this PC shows as Not on this PC with no buttons. First time: run  git credential-manager github login  once in PowerShell, so git can fetch and push without a prompt.",
   "projects": {
     "webtricker": {
       "name": "webtricker.com",

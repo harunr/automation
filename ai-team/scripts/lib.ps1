@@ -215,15 +215,30 @@ function Enter-Lock([string]$Name, [int]$WaitMinutes = 30) {
   if ($Name -notmatch '^[a-z0-9-]{1,60}$') { return $null }
   $dir = Join-Path $Team 'state\locks'; New-Item -ItemType Directory -Force $dir | Out-Null
   $path = Join-Path $dir "$Name.lock"
+  $ownerPath = Join-Path $dir "$Name.owner.json"
+  # A run you start in the app waits 5 minutes at most, so one busy site never holds the app's queue for half an
+  # hour at "Starting" (night test, 2 Jan 2027). Scheduled runs keep the longer wait.
+  if ("$env:WT_FROM_APP" -eq '1' -and $WaitMinutes -gt 5) { $WaitMinutes = 5 }
   $until = (Get-Date).AddMinutes($WaitMinutes); $said = $false
   while ($true) {
     try {
       $fs = [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')
       $b = [Text.Encoding]::ASCII.GetBytes("$PID $(Get-Date -Format s)"); $fs.SetLength(0); $fs.Write($b, 0, $b.Length); $fs.Flush()
+      $who = [ordered]@{ pid = $PID; job = "$env:WT_JOB_ID"; agent = "$(Get-Variable -Name Agent -ValueOnly -ErrorAction SilentlyContinue)"; started = (Get-Date).ToString('s'); from_app = ("$env:WT_FROM_APP" -eq '1') }
+      try { [IO.File]::WriteAllText($ownerPath, ($who | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding $false)) } catch {}
       return $fs
     } catch {
       if ((Get-Date) -gt $until) { return $null }
-      if (-not $said) { [Console]::Out.WriteLine("WAIT: another job is using $Name; this one waits (up to $WaitMinutes min)"); $said = $true }
+      if (-not $said) {
+        $by = 'another job'
+        try {
+          $o = Get-Content $ownerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+          $by = "$(if ($o.agent) { $o.agent } else { 'a job' }) (PID $($o.pid), since $("$($o.started)".Substring(11, 5))$(if (-not $o.from_app) { ', started outside this window: a scheduled run or a restart retry' }))"
+        } catch {}
+        if ($Name -like 'target-*') { [Console]::Out.WriteLine("PHASE: waiting for $($Name.Substring(7))") }
+        [Console]::Out.WriteLine("WAIT: $by is using $Name. This run waits up to $WaitMinutes min, then stops. To stop the other one, press Pause all (top right), then Resume all.")
+        $said = $true
+      }
       Start-Sleep -Seconds 5
     }
   }

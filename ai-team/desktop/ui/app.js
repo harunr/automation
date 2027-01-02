@@ -90,6 +90,7 @@
     else if (p.startsWith("handing over to")) phase("Handing over to " + p.slice(16));
     else if (p.startsWith("chain done")) phase("Chain done " + p.slice(11), "ok");
     else if (p === "paused") phase("Pause all is on", "bad");
+    else if (p.startsWith("waiting for ")) phase("Waiting: another job is using " + p.slice(12) + " (5 min at most)", "warn");
     else phase(PHASES[p] || p);
   }
 
@@ -2262,7 +2263,12 @@
     const approvedPrs = [];
     try { for (const d of await invoke("list_drafts", { days: 14 })) if (d.kind === "pull_request" && d.status === "Approved") approvedPrs.push(d); } catch (_) { /* none */ }
     const rows = list.map((p) => {
+      // A project whose folder isn't a git repo on this PC (like the samples in the example file) gets no buttons.
+      if (p.repo_ok === false) return el("div", { class: "code-job off" },
+        el("div", { class: "row between" }, el("strong", { text: p.name || p.id }), el("span", { class: "st-chip s-needs", text: "Not on this PC" })),
+        el("p", { class: "xs mut", text: `${p.path || "(no path)"} is not a git repo here. Fix its path in ai-team\\config\\repo-jobs.json, or delete this entry.` }));
       const ck = p.check && p.check.branch ? p.check : null;
+      const dep = p.deploy_ready && p.deploy_ready.ok ? p.deploy_ready : null;
       const status = ck ? `${ck.ok ? "Ready" : "Not ready"}: ${ck.branch} at ${String(ck.at || "").replace("T", " ").slice(0, 16)}` : "No pre-merge check yet.";
       const step = (stepName, extra) => (ev) => {
         const it = addItem(Object.assign({ kind: "repo", project: p.id, step: stepName, files: [], links: [], label: `Code ${p.name || p.id}: ${stepName}` }, extra || {}));
@@ -2288,8 +2294,8 @@
           el("button", { class: "tone t-green", type: "button", text: "Approve & merge", disabled: !(ck && ck.ok),
             title: ck && ck.ok ? `Merges ${ck.branch} into ${p.main} and pushes ${p.main}.` : "Needs a passing pre-merge check.",
             onclick: (ev) => { if (!confirm(`Merge ${ck.branch} into ${p.main} in ${p.path} and push ${p.main} to GitHub?\n\nIf this repo deploys from ${p.main} on its own (Vercel, Netlify), the change goes live.`)) return; step("merge")(ev); } }),
-          p.deploy ? el("button", { class: "tone t-amber", type: "button", text: "Approve & deploy",
-            title: "Runs: " + p.deploy.join(" "),
+          p.deploy ? el("button", { class: "tone t-amber", type: "button", text: "Approve & deploy", disabled: !dep,
+            title: dep ? `Runs: ${p.deploy.join(" ")} from ${p.main} at ${String(dep.sha || "").slice(0, 7)} (merged ${String(dep.at || "").replace("T", " ").slice(0, 16)}).` : "Needs Approve & merge of a branch that passed the pre-merge check first.",
             onclick: (ev) => { if (!confirm(`Deploy ${p.name || p.id} from ${p.main}?\n\nIt runs: ${p.deploy.join(" ")}`)) return; step("deploy")(ev); } }) : null));
     });
     box.replaceChildren(el("section", { class: "card col" }, head, ...rows));

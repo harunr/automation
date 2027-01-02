@@ -31,6 +31,8 @@ $repo = "$($p.path)"
 if (-not $repo -or -not (Test-Path (Join-Path $repo '.git'))) { Stop-Run "$repo is not a git repo" }
 $main = if ("$($p.main)" -match '^[A-Za-z0-9._/-]{1,60}$') { "$($p.main)" } else { 'main' }
 $checkFile = Join-Path $Team "state\repo-checks\$Project.json"
+# Written after an approved merge: main at that commit passed the pre-merge check, so Approve & deploy may run it.
+$deployFile = Join-Path $Team "state\repo-checks\$Project.deploy.json"
 
 # ---------- the allowlist ----------
 # Program -> the first words it may start with. Anything else is refused before it runs. No shell, so ; | & > and
@@ -79,21 +81,60 @@ function Invoke-Allowed([object[]]$Cmd, [string]$What) {
     return $LASTEXITCODE
   } finally { Pop-Location }
 }
-function Git([string[]]$GitArgs) {
-  $ErrorActionPreference = 'Continue'
-  Push-Location $repo
-  try { $o = & git @GitArgs 2>&1; return @{ code = $LASTEXITCODE; out = (@($o) | ForEach-Object { "$_" }) } } finally { Pop-Location }
+# git runs by the full path of git.exe. A function named Git would call itself (PowerShell finds functions before
+# programs, and names are not case sensitive), which was the K9 "call depth overflow" on 2 Jan 2027.
+# It never waits on a prompt: no terminal prompt, no Git Credential Manager window, and a time limit per call.
+$GitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$env:GIT_TERMINAL_PROMPT = '0'; $env:GCM_INTERACTIVE = 'never'
+function ConvertTo-WinArg([string]$A) {
+  if ($A -ne '' -and $A -notmatch '[\s"]') { return $A }
+  $sb = New-Object System.Text.StringBuilder; [void]$sb.Append('"'); $bs = 0
+  foreach ($ch in $A.ToCharArray()) {
+    if ($ch -eq [char]92) { $bs++; continue }
+    if ($ch -eq [char]34) { [void]$sb.Append(('\' * ($bs * 2 + 1)) + '"'); $bs = 0; continue }
+    [void]$sb.Append(('\' * $bs) + $ch); $bs = 0
+  }
+  [void]$sb.Append(('\' * ($bs * 2)) + '"'); return $sb.ToString()
 }
-function Get-Head { return ((Git @('rev-parse', 'HEAD')).out | Select-Object -First 1) }
-function Get-CurrentBranch { return ((Git @('rev-parse', '--abbrev-ref', 'HEAD')).out | Select-Object -First 1) }
-function Test-Clean { return -not @((Git @('status', '--porcelain')).out | Where-Object { "$_".Trim() }).Count }
+function Invoke-Git([string[]]$GitArgs, [int]$TimeoutSec = 90) {
+  if (-not $GitExe) { Stop-Run 'git is not installed or not on PATH. Install Git for Windows, then open the app again.' }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $GitExe
+  $psi.Arguments = (@($GitArgs | ForEach-Object { ConvertTo-WinArg "$_" }) -join ' ')
+  $psi.WorkingDirectory = $repo
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
+  $psi.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0'; $psi.EnvironmentVariables['GCM_INTERACTIVE'] = 'never'
+  $pr = [System.Diagnostics.Process]::Start($psi)
+  $pr.StandardInput.Close()
+  $so = $pr.StandardOutput.ReadToEndAsync(); $se = $pr.StandardError.ReadToEndAsync()
+  if (-not $pr.WaitForExit($TimeoutSec * 1000)) {
+    try { $pr.Kill() } catch {}
+    return @{ code = 124; out = @("git $($GitArgs[0]) did not finish in $TimeoutSec seconds and was stopped") }
+  }
+  $pr.WaitForExit()
+  $lines = @((("$($so.Result)" -split "`r?`n") + ("$($se.Result)" -split "`r?`n")) | Where-Object { "$_".Trim() })
+  return @{ code = $pr.ExitCode; out = $lines }
+}
+# Why a fetch or push failed, in words he can act on. A missing GitHub sign-in shows up as a prompt git was not
+# allowed to show, or as Git Credential Manager's "Value cannot be null".
+function Get-GitWhy($R) {
+  $all = (@($R.out) -join ' ')
+  if ($all -match 'could not read (Username|Password)|terminal prompts disabled|Authentication failed|Value cannot be null|cannot prompt|Invalid username or password|credential|did not finish in') {
+    return "git needs a GitHub sign-in on this PC. In PowerShell run: git credential-manager github login  (then press the button again). git said: $(@($R.out) | Select-Object -Last 1)"
+  }
+  return "$(@($R.out) | Select-Object -Last 1)"
+}
+function Get-Head { return ((Invoke-Git @('rev-parse', 'HEAD')).out | Select-Object -First 1) }
+function Get-CurrentBranch { return ((Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')).out | Select-Object -First 1) }
+function Test-Clean { return -not @((Invoke-Git @('status', '--porcelain')).out | Where-Object { "$_".Trim() }).Count }
 
 switch ($Step) {
   'branch' {
     if ($Branch -notmatch '^[a-z0-9][a-z0-9-]{1,50}$') { Stop-Run 'branch name: lower-case words joined by hyphens' }
     if (-not (Test-Clean)) { Stop-Run "$repo has changes that are not committed; commit or stash them first (nothing was changed)" }
-    $f = Git @('fetch', 'origin', $main); if ($f.code) { Stop-Run "git fetch failed: $($f.out | Select-Object -Last 1)" }
-    $b = Git @('switch', '-c', "claude/$Branch", "origin/$main"); if ($b.code) { Stop-Run "could not make the branch: $($b.out | Select-Object -Last 1)" }
+    $f = Invoke-Git @('fetch', 'origin', $main) 120; if ($f.code) { Stop-Run "git fetch failed: $(Get-GitWhy $f)" }
+    $b = Invoke-Git @('switch', '-c', "claude/$Branch", "origin/$main"); if ($b.code) { Stop-Run "could not make the branch: $($b.out | Select-Object -Last 1)" }
     Write-Audit 'repo_branch' 'lead-developer' '' $Project '' "claude/$Branch from origin/$main"
     Say "DONE: on the new branch claude/$Branch in $repo (from origin/$main). Nothing pushed."
   }
@@ -121,11 +162,11 @@ switch ($Step) {
       $rel = "$del".Trim()
       if (-not $rel) { continue }
       if ($rel -match '(^|[\\/])\.\.([\\/]|$)|^[A-Za-z]:|^[\\/]|^\.git') { Stop-Run "refused delete path $rel" }
-      $g = Git @('rm', '-q', '--', $rel); if ($g.code) { Say "  not deleted (not in git): $rel" }
+      $g = Invoke-Git @('rm', '-q', '--', $rel); if ($g.code) { Say "  not deleted (not in git): $rel" }
     }
-    $a = Git @('add', '-A'); if ($a.code) { Stop-Run 'git add failed' }
+    $a = Invoke-Git @('add', '-A'); if ($a.code) { Stop-Run 'git add failed' }
     $msg = (Get-Short1 "$($d.subject)" 70); if (-not $msg) { $msg = 'Changes from the AI team' }
-    $c = Git @('commit', '-q', '-m', $msg, '-m', "From draft $Date $File, approved in the Webtricker AI team app."); if ($c.code) { Stop-Run "git commit failed: $($c.out | Select-Object -Last 1)" }
+    $c = Invoke-Git @('commit', '-q', '-m', $msg, '-m', "From draft $Date $File, approved in the Webtricker AI team app."); if ($c.code) { Stop-Run "git commit failed: $($c.out | Select-Object -Last 1)" }
     Write-Audit 'repo_apply' 'lead-developer' '' $Project $File "$n file(s) on $cur"
     Say "DONE: $n file(s) from the draft committed on $cur. Next: Run pre-merge check."
   }
@@ -133,10 +174,10 @@ switch ($Step) {
     $cur = Get-CurrentBranch
     if ($cur -notlike 'claude/*') { Stop-Run "the repo is on $cur; the check runs on a claude/ branch" }
     $results = New-Object System.Collections.Generic.List[object]
-    $f = Git @('fetch', 'origin', $main)
-    $ahead = [int](((Git @('rev-list', '--count', "origin/$main..HEAD")).out | Select-Object -First 1) -as [int])
+    $f = Invoke-Git @('fetch', 'origin', $main) 120; if ($f.code) { Stop-Run "git fetch failed: $(Get-GitWhy $f)" }
+    $ahead = [int](((Invoke-Git @('rev-list', '--count', "origin/$main..HEAD")).out | Select-Object -First 1) -as [int])
     $results.Add([pscustomobject]@{ name = "commits ahead of $main"; ok = ($ahead -gt 0); note = "$ahead" })
-    $mt = Git @('merge-tree', '--write-tree', "origin/$main", 'HEAD')
+    $mt = Invoke-Git @('merge-tree', '--write-tree', "origin/$main", 'HEAD')
     $results.Add([pscustomobject]@{ name = "merges into $main without a conflict"; ok = ($mt.code -eq 0); note = $(if ($mt.code) { 'conflict (or git older than 2.38)' } else { 'ok' }) })
     foreach ($cmd in @($p.checks)) {
       $c = @($cmd)
@@ -161,27 +202,33 @@ switch ($Step) {
     if ("$($ck.branch)" -ne $cur -or "$($ck.sha)" -ne (Get-Head)) { Stop-Run 'the branch changed after the check; run the check again' }
     if (((Get-Date) - [datetime]"$($ck.at)").TotalHours -gt 24) { Stop-Run 'the check is over 24 hours old; run it again' }
     if (-not (Test-Clean)) { Stop-Run 'the working tree has changes' }
-    $s = Git @('push', '-u', 'origin', $cur); if ($s.code) { Stop-Run "could not push $cur`: $($s.out | Select-Object -Last 1)" }
-    $s = Git @('switch', $main); if ($s.code) { Stop-Run "could not switch to $main" }
-    $s = Git @('pull', '--ff-only', 'origin', $main); if ($s.code) { Stop-Run "$main could not fast-forward; nothing merged" }
-    $s = Git @('merge', '--no-ff', '-m', "Merge $cur (approved in the Webtricker AI team app)", $cur)
-    if ($s.code) { Git @('merge', '--abort') | Out-Null; Stop-Run "merge stopped (conflict?); $main is as it was" }
-    $s = Git @('push', 'origin', $main); if ($s.code) { Stop-Run "merged here but could not push $main`: $($s.out | Select-Object -Last 1)" }
+    $s = Invoke-Git @('push', '-u', 'origin', $cur) 180; if ($s.code) { Stop-Run "could not push $cur`: $(Get-GitWhy $s)" }
+    $s = Invoke-Git @('switch', $main); if ($s.code) { Stop-Run "could not switch to $main" }
+    $s = Invoke-Git @('pull', '--ff-only', 'origin', $main) 120; if ($s.code) { Stop-Run "$main could not fast-forward; nothing merged. $(Get-GitWhy $s)" }
+    $s = Invoke-Git @('merge', '--no-ff', '-m', "Merge $cur (approved in the Webtricker AI team app)", $cur)
+    if ($s.code) { Invoke-Git @('merge', '--abort') | Out-Null; Stop-Run "merge stopped (conflict?); $main is as it was" }
+    $s = Invoke-Git @('push', 'origin', $main) 180; if ($s.code) { Stop-Run "merged here but could not push $main`: $(Get-GitWhy $s)" }
     Write-Audit 'repo_merge' 'lead-developer' '' $Project '' "$cur into $main after your Approve"
     Remove-Item $checkFile -Force -ErrorAction SilentlyContinue
+    $dep = [ordered]@{ project = $Project; branch = $cur; sha = (Get-Head); ok = $true; at = (Get-Date).ToString('s') }
+    [IO.File]::WriteAllText($deployFile, ($dep | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
     Say "DONE: $cur merged into $main and pushed. Deploy is a separate Approve."
   }
   'deploy' {
     if (-not $Approved) { Stop-Run 'deploy runs only from the Approve & deploy button' }
     if (-not $p.deploy) { Stop-Run 'this project has no deploy command in config\repo-jobs.json' }
+    # Only a main that came from an approved merge after a passing pre-merge check (night test, 2 Jan 2027).
+    if (-not (Test-Path $deployFile)) { Stop-Run 'nothing to deploy yet: deploy runs after Approve & merge of a checked branch' }
+    $dk = Get-Content $deployFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $cur = Get-CurrentBranch
     if ($cur -ne $main) { Stop-Run "the repo is on $cur; deploy runs from $main" }
-    $null = Git @('fetch', 'origin', $main)
-    $behind = ((Git @('rev-list', '--count', "HEAD..origin/$main")).out | Select-Object -First 1)
-    $aheadN = ((Git @('rev-list', '--count', "origin/$main..HEAD")).out | Select-Object -First 1)
+    if ("$($dk.sha)" -ne (Get-Head)) { Stop-Run "$main changed after the approved merge; run a new branch, check and merge first" }
+    $f = Invoke-Git @('fetch', 'origin', $main) 120; if ($f.code) { Stop-Run "git fetch failed: $(Get-GitWhy $f)" }
+    $behind = ((Invoke-Git @('rev-list', '--count', "HEAD..origin/$main")).out | Select-Object -First 1)
+    $aheadN = ((Invoke-Git @('rev-list', '--count', "origin/$main..HEAD")).out | Select-Object -First 1)
     if ("$behind" -ne '0' -or "$aheadN" -ne '0') { Stop-Run "$main here is not the same as origin/$main; pull or push first" }
     $code = Invoke-Allowed @($p.deploy) 'deploy'
     Write-Audit 'repo_deploy' 'lead-developer' '' $Project '' "exit $code after your Approve"
-    if ($code -eq 0) { Say "DONE: deployed $Project from $main." } else { Say "FAILED: the deploy command ended with exit $code."; exit 1 }
+    if ($code -eq 0) { Remove-Item $deployFile -Force -ErrorAction SilentlyContinue; Say "DONE: deployed $Project from $main." } else { Say "FAILED: the deploy command ended with exit $code."; exit 1 }
   }
 }

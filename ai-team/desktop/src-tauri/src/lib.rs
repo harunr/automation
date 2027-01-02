@@ -541,6 +541,11 @@ fn powershell(root: &Path, script: &str, args: &[String]) -> Command {
         .arg(root.join("ai-team").join("scripts").join(format!("{script}.ps1")))
         .args(args)
         .current_dir(root)
+        // git never waits on a sign-in prompt nobody can see (night test K9, 2 Jan 2027), and the scripts know the
+        // run came from this window (a run here waits 5 minutes at most for a busy site).
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("WT_FROM_APP", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -553,7 +558,7 @@ fn powershell(root: &Path, script: &str, args: &[String]) -> Command {
     c
 }
 
-fn pump<R: Read + Send + 'static>(app: AppHandle, id: u64, stream: &'static str, r: R) -> thread::JoinHandle<()> {
+fn pump<R: Read + Send + 'static>(app: AppHandle, id: u64, stream: &'static str, r: R, lines: Arc<std::sync::atomic::AtomicU64>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(r);
         let mut buf = Vec::new();
@@ -563,6 +568,7 @@ fn pump<R: Read + Send + 'static>(app: AppHandle, id: u64, stream: &'static str,
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+                    lines.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let _ = app.emit("run-line", RunLine { id, stream: stream.to_string(), line });
                 }
             }
@@ -606,13 +612,30 @@ fn start(app: AppHandle, state: &State<AppState>, script: &str, args: Vec<String
     let mut child = cmd.spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
-    let h1 = pump(app.clone(), id, "out", out);
-    let h2 = pump(app.clone(), id, "err", err);
+    let lines = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let h1 = pump(app.clone(), id, "out", out, lines.clone());
+    let h2 = pump(app.clone(), id, "err", err, lines.clone());
     *slot = Some(RunningJob { id, child, job_id });
     drop(slot);
 
     let running = state.running.clone();
     let team_dir = r.join("ai-team");
+    // Start watchdog (night test, 2 Jan 2027): a run that prints nothing at all in its first 3 minutes is stuck
+    // before it began (PowerShell, a lock, a prompt), so it is stopped and the queue moves on.
+    {
+        let (running, app, team_dir, lines) = (running.clone(), app.clone(), team_dir.clone(), lines.clone());
+        thread::spawn(move || {
+            for _ in 0..START_TIMEOUT_SECS {
+                thread::sleep(std::time::Duration::from_secs(1));
+                if lines.load(std::sync::atomic::Ordering::Relaxed) > 0 { return; }
+                if running.lock().unwrap().as_ref().map(|j| j.id != id).unwrap_or(true) { return; }
+            }
+            if running.lock().unwrap().as_ref().map(|j| j.id == id).unwrap_or(false) {
+                let _ = app.emit("run-line", RunLine { id, stream: "err".into(), line: format!("STOPPED: this run printed nothing in {} minutes, so it was stuck before it started. Nothing was changed. Press Run again, or check Logs.", START_TIMEOUT_SECS / 60) });
+                kill_job(&running, &team_dir, "failed", "did not start in 3 minutes");
+            }
+        });
+    }
     thread::spawn(move || {
         let _ = h1.join();
         let _ = h2.join();
@@ -760,13 +783,18 @@ fn stop_run(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 
 /// Stops the app's own run (if any) and marks its job file, so a restart check never runs it again.
 fn stop_current(state: &State<AppState>, t: &Path, status: &str) {
-    let mut g = state.running.lock().unwrap();
+    kill_job(&state.running, t, status, "by you in the app");
+}
+
+/// Stops the app's run: marks its job, then kills the whole tree (PowerShell and the claude / gemini / node
+/// processes it started).
+fn kill_job(running: &Arc<Mutex<Option<RunningJob>>>, t: &Path, status: &str, note: &str) {
+    let mut g = running.lock().unwrap();
     if let Some(mut job) = g.take() {
         if let Some(jid) = &job.job_id {
             mark_job(t, jid, status);
-            write_audit(t, &[("Job", jid.as_str()), ("Action", &format!("run_{status}")), ("Note", "by you in the app")]);
+            write_audit(t, &[("Job", jid.as_str()), ("Action", &format!("run_{status}")), ("Note", note)]);
         }
-        // Kill the whole tree: PowerShell, and the claude / gemini / node processes it started.
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -781,6 +809,9 @@ fn stop_current(state: &State<AppState>, t: &Path, status: &str) {
         let _ = job.child.wait();
     }
 }
+
+/// Seconds a run may print nothing at all after it starts before the app stops it.
+const START_TIMEOUT_SECS: u64 = 180;
 
 // ---------- drafts and approvals.csv ----------
 
@@ -1376,8 +1407,20 @@ fn repo_check_state(t: &Path, id: &str) -> serde_json::Value {
     read_json_bom(&t.join("state").join("repo-checks").join(format!("{id}.json")))
 }
 
+/// Written by repo-run.ps1 after an approved merge of a checked branch: main at that commit may be deployed.
+fn repo_deploy_state(t: &Path, id: &str) -> serde_json::Value {
+    if !target_id_ok(id) { return serde_json::Value::Null; }
+    read_json_bom(&t.join("state").join("repo-checks").join(format!("{id}.deploy.json")))
+}
+
+/// The project's folder is a git repo on this PC (a sample path from the example file is not).
+fn repo_path_is_git(path: &str) -> bool {
+    let p = path.trim();
+    !p.is_empty() && Path::new(p).join(".git").exists()
+}
+
 /// The arguments for one repo-run.ps1 step, or why it can't run.
-fn repo_step_args(cfg: &serde_json::Value, check: &serde_json::Value, project: &str, step: &str, branch: &str, date: &str, file: &str) -> Result<Vec<String>, String> {
+fn repo_step_args(cfg: &serde_json::Value, check: &serde_json::Value, deploy_ok: &serde_json::Value, project: &str, step: &str, branch: &str, date: &str, file: &str) -> Result<Vec<String>, String> {
     if !target_id_ok(project) { return Err("Bad project name.".into()); }
     let p = cfg.get("projects").and_then(|x| x.get(project)).ok_or("That project is not in config\\repo-jobs.json.")?;
     if jstr(p, "path").trim().is_empty() { return Err("That project has no path in config\\repo-jobs.json.".into()); }
@@ -1399,6 +1442,7 @@ fn repo_step_args(cfg: &serde_json::Value, check: &serde_json::Value, project: &
         }
         "deploy" => {
             if p.get("deploy").and_then(|x| x.as_array()).map(|x| x.is_empty()).unwrap_or(true) { return Err("That project has no deploy command.".into()); }
+            if deploy_ok.get("ok").and_then(|x| x.as_bool()) != Some(true) { return Err("Nothing to deploy yet: deploy runs after Approve & merge of a branch that passed the pre-merge check.".into()); }
             a.push("-Approved".into());
         }
         _ => return Err("Unknown step.".into()),
@@ -1416,13 +1460,18 @@ fn repo_jobs(app: AppHandle, state: State<AppState>) -> Vec<serde_json::Value> {
         "checks": p.get("checks").cloned().unwrap_or(serde_json::json!([])),
         "deploy": p.get("deploy").cloned().unwrap_or(serde_json::Value::Null),
         "check": repo_check_state(&t, id),
+        "deploy_ready": repo_deploy_state(&t, id),
+        "repo_ok": repo_path_is_git(&jstr(p, "path")),
     }) }).collect()
 }
 
 #[tauri::command]
 fn repo_step(app: AppHandle, state: State<AppState>, project: String, step: String, branch: Option<String>, date: Option<String>, file: Option<String>) -> Result<u64, String> {
     let t = team(&app, &state);
-    let args = repo_step_args(&repo_jobs_cfg(&t), &repo_check_state(&t, &project), &project, &step, branch.as_deref().unwrap_or(""), date.as_deref().unwrap_or(""), file.as_deref().unwrap_or(""))?;
+    let cfg = repo_jobs_cfg(&t);
+    let path = cfg.get("projects").and_then(|x| x.get(&project)).map(|p| jstr(p, "path")).unwrap_or_default();
+    if !repo_path_is_git(&path) { return Err(format!("{path} is not a git repo on this PC. Fix its path in config\\repo-jobs.json.")); }
+    let args = repo_step_args(&cfg, &repo_check_state(&t, &project), &repo_deploy_state(&t, &project), &project, &step, branch.as_deref().unwrap_or(""), date.as_deref().unwrap_or(""), file.as_deref().unwrap_or(""))?;
     if step == "merge" || step == "deploy" {
         write_audit(&t, &[("Agent", "lead-developer"), ("Action", &format!("repo_{step}_approved")), ("Target", &project), ("Note", "you pressed Approve in the app")]);
     }
@@ -5956,8 +6005,17 @@ pub fn run() {
             drop_lead,
             mail_check
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Webtricker AI Team app");
+        .build(tauri::generate_context!())
+        .expect("error while running the Webtricker AI Team app")
+        .run(|app, ev| {
+            // Closing the app stops its run too, so no hidden PowerShell keeps a site locked for the next run
+            // (night test, 2 Jan 2027). It is marked stopped, not interrupted, so it is not started again unseen.
+            if let tauri::RunEvent::Exit = ev {
+                let state = app.state::<AppState>();
+                let t = team(app, &state);
+                kill_job(&state.running, &t, "stopped", "the app was closed");
+            }
+        });
 }
 
 #[cfg(test)]
@@ -6014,17 +6072,22 @@ mod tests {
         let cfg = serde_json::json!({ "projects": { "webtricker": { "path": "D:\\x", "deploy": ["bash", "deploy/deploy.sh"] }, "nodeploy": { "path": "D:\\y" } } });
         let none = serde_json::Value::Null;
         let pass = serde_json::json!({ "ok": true });
-        assert_eq!(repo_step_args(&cfg, &none, "webtricker", "branch", "fix-nav", "", "").unwrap(), vec!["-Step", "branch", "-Project", "webtricker", "-Branch", "fix-nav"]);
-        assert!(repo_step_args(&cfg, &none, "webtricker", "branch", "Fix Nav", "", "").is_err());
-        assert!(repo_step_args(&cfg, &none, "webtricker", "branch", "main; rm", "", "").is_err());
-        assert!(repo_step_args(&cfg, &none, "other", "check", "", "", "").is_err());
-        assert!(repo_step_args(&cfg, &none, "webtricker", "merge", "", "", "").is_err(), "no merge without a passing check");
-        assert!(repo_step_args(&cfg, &serde_json::json!({ "ok": false }), "webtricker", "merge", "", "", "").is_err());
-        assert!(repo_step_args(&cfg, &pass, "webtricker", "merge", "", "", "").unwrap().contains(&"-Approved".to_string()));
-        assert!(repo_step_args(&cfg, &none, "nodeploy", "deploy", "", "", "").is_err());
-        assert!(repo_step_args(&cfg, &none, "webtricker", "push", "", "", "").is_err());
-        assert!(repo_step_args(&cfg, &none, "webtricker", "apply", "", "2026-12-31", "../x.json").is_err());
-        assert!(!repo_step_args(&cfg, &none, "webtricker", "check", "", "", "").unwrap().contains(&"-Approved".to_string()));
+        assert_eq!(repo_step_args(&cfg, &none, &none, "webtricker", "branch", "fix-nav", "", "").unwrap(), vec!["-Step", "branch", "-Project", "webtricker", "-Branch", "fix-nav"]);
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "branch", "Fix Nav", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "branch", "main; rm", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, &none, "other", "check", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "merge", "", "", "").is_err(), "no merge without a passing check");
+        assert!(repo_step_args(&cfg, &serde_json::json!({ "ok": false }), &none, "webtricker", "merge", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &pass, &none, "webtricker", "merge", "", "", "").unwrap().contains(&"-Approved".to_string()));
+        assert!(repo_step_args(&cfg, &none, &none, "nodeploy", "deploy", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "push", "", "", "").is_err());
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "apply", "", "2026-12-31", "../x.json").is_err());
+        assert!(!repo_step_args(&cfg, &none, &none, "webtricker", "check", "", "", "").unwrap().contains(&"-Approved".to_string()));
+        // Approve & deploy needs an approved merge of a checked branch first (night test, 2 Jan 2027).
+        assert!(repo_step_args(&cfg, &none, &none, "webtricker", "deploy", "", "", "").is_err(), "no deploy before a checked merge");
+        assert!(repo_step_args(&cfg, &none, &pass, "webtricker", "deploy", "", "", "").unwrap().contains(&"-Approved".to_string()));
+        assert!(!repo_path_is_git("D:\\Clients\\shop-theme"));
+        assert!(!repo_path_is_git(""));
     }
 
     #[test]

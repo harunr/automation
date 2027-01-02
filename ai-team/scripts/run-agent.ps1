@@ -95,13 +95,14 @@ if ($Target) {
 $targetLock = $null
 if ($Target) {
   $targetLock = Enter-Lock "target-$Target" 30
+  $lockMin = if ("$env:WT_FROM_APP" -eq '1') { 5 } else { 30 }
   if (-not $targetLock) {
-    Say "Another job kept target $Target busy for 30 minutes; this run stops without doing anything."
+    Say "Another job kept target $Target busy for $lockMin minutes; this run stops without doing anything. Run it again when that job ends."
     Say 'PHASE: failed'
     Write-Log 'runner' "$Agent skipped: target $Target busy"
     Save-JobState $JobId @{ status = 'failed'; why = "target $Target busy" }
-    Write-Audit 'run_failed' $Agent '' $Target '' 'target busy for 30 minutes'
-    if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = 'The site was busy for 30 minutes. Try again later.' } }
+    Write-Audit 'run_failed' $Agent '' $Target '' "target busy for $lockMin minutes"
+    if ($TodoId) { Set-TodoItem $TodoId @{ status = 'blocked'; note = "The site was busy for $lockMin minutes. Try again later." } }
     if ($TodoId) { Set-GapFromTodo $TodoId 'blocked' }
     exit 1
   }
