@@ -39,7 +39,7 @@ foreach ($f in Get-ChildItem $dir -Filter *.json -File -ErrorAction SilentlyCont
     $args2 = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (Join-Path $PSScriptRoot 'run-agent.ps1'),
       '-Agent', "$($j.agent)", '-Task', ("$($j.task)" -replace '"', "'" -replace '[\r\n]+', ' '))
     if ($j.target) { $args2 += @('-Target', "$($j.target)") }
-    $env:WT_JOB_ID = $newId; $env:WT_JOB_ATTEMPT = '2'
+    $env:WT_JOB_ID = $newId; $env:WT_JOB_ATTEMPT = '2'; $env:WT_FROM_APP = ''
     Start-Process -FilePath 'powershell.exe' -ArgumentList ($args2 | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -WindowStyle Hidden
     $env:WT_JOB_ID = ''; $env:WT_JOB_ATTEMPT = ''
     Save-JobState $j.id @{ retried_as = $newId }

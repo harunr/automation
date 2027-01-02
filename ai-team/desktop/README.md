@@ -218,6 +218,13 @@ instead of being dropped.
   and company from `config\fill-sources.json` (copy `fill-sources.example.json`). The card lists each fill with its
   source and highlights it in the text; check it before you approve. Anything it can't fill keeps Approve off.
 
+## Code on this PC and stuck runs (night test, 2 Jan 2027)
+- git in the app never waits on a prompt. If GitHub isn't signed in, the step stops with: run `git credential-manager github login` in PowerShell, then press the button again. fetch, pull and push stop after 2 to 3 minutes.
+- Approve & deploy stays off until Approve & merge of a branch that passed the pre-merge check; it deploys only that commit of main.
+- A project whose path isn't a git repo on this PC shows as Not on this PC, with no buttons.
+- A run that prints nothing in its first 3 minutes is stopped as stuck, so the queue moves on. A run started here waits at most 5 minutes for a site another job is using, and says which job (agent, PID, since when) has it. Closing the app stops its run.
+- `test-scripts.ps1` also flags a function that has a program's name (like `Git`), because it would call itself.
+
 ## Script check (after the 2f23a37 build break)
 `ai-team\scripts\test-scripts.ps1` checks every .ps1 the way Windows PowerShell 5.1 reads a file with no byte-order
 mark: every byte must be plain ASCII, and every file must parse. Exit code 1 on any problem. Write a euro sign, pound
