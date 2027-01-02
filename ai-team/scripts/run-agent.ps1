@@ -934,6 +934,8 @@ if ($newDrafts.Count) {
       }
       $txt = "$($d.subject)`n$($d.body)`n$($d.why)"
       $why = @()
+      # Values the app filled in from your own sources (J29) are not new to you: leave them out of this check.
+      foreach ($af in @($d.auto_filled)) { $v = "$($af.value)"; if ($v.Length -ge 4) { $txt = $txt.Replace($v, ' ') } }
       # Blog posts cite outside sources and citations name directories, so only emails, messages and proposals are
       # checked for new links. A citation's phone and address are still checked against company-facts.md.
       $linkText = if (@('blog_post', 'blog_revision', 'landing_page', 'citation') -contains "$($d.kind)") { '' } else { $txt }

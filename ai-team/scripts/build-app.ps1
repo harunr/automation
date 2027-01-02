@@ -17,6 +17,13 @@ if (-not $NoPull) {
   git pull --ff-only
   if ($LASTEXITCODE -ne 0) { Say 'git pull failed: see the lines above.'; exit 1 }
 }
+# Check the scripts as Windows PowerShell 5.1 reads them, in a fresh PowerShell (this one loaded the old lib.ps1),
+# before spending minutes on a build (2 Jan 2027, after the 2f23a37 break).
+$ps = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+foreach ($t in 'test-scripts.ps1', 'test-gate.ps1') {
+  & $ps -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $t)
+  if ($LASTEXITCODE -ne 0) { Say "$t found a problem (lines above), so nothing was built. Your installed app is unchanged."; exit 1 }
+}
 $sha = (git rev-parse --short HEAD).Trim()
 Set-Location (Join-Path $Team 'desktop')
 Say "Building the app at commit $sha ..."

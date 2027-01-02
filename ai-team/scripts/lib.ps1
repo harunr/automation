@@ -1024,8 +1024,12 @@ function Test-DraftGate($D, [string]$Path) {
         $af = Get-AutoFill $p $D $pr $(if ($src) { $src } else { $null })
         if ($af -and "$($af.value)") { $fill[$p] = "$($af.value)"; $auto += [ordered]@{ placeholder = $p; value = "$($af.value)"; source = "$($af.source)" } }
       }
+      # Every fill is listed (and marked on the card), the pricing-rule and name fills too; only fills from your
+      # sources ask for a check.
+      $ruleFills = @(@($fill.Keys) | Where-Object { $k = $_; -not @($auto | Where-Object { $_.placeholder -eq $k }).Count } | ForEach-Object {
+        [ordered]@{ placeholder = $_; value = "$($fill[$_])"; source = $(if ("$($fill[$_])" -eq $first) { 'the lead''s name' } else { 'your pricing rule (config\pricing.json)' }) } })
+      if ($auto.Count -or $ruleFills.Count) { Set-DraftField $D 'auto_filled' @(@($D.auto_filled | Where-Object { $_ }) + $ruleFills + $auto) }
       if ($auto.Count) {
-        Set-DraftField $D 'auto_filled' @(@($D.auto_filled | Where-Object { $_ }) + $auto)
         Add-DraftCheck $D 'autofill_check' "the app filled $(@($auto | ForEach-Object { $_.placeholder }) -join ', '): check each value and its source before you approve"
       }
       if ($fill.Count) {
